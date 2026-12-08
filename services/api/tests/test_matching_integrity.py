@@ -100,6 +100,7 @@ async def test_workload_clips_to_week_and_does_not_double_count_target(
     _, plan_id = await make_client_with_plan(tenant_a, service_code=None)
     monday = datetime(2026, 12, 7, tzinfo=UTC)
     async with tenant_session(tenant_a.agency_id) as session:
+
         def row(start, end, status=VisitStatus.assigned):
             return ScheduledVisit(
                 agency_id=tenant_a.agency_id,
