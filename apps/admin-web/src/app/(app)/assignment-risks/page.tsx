@@ -43,7 +43,7 @@ export default async function AssignmentRisksPage({
           <Link className="button button--secondary" href="/scheduling">{t("navScheduling")}</Link>
         </header>
         <Card>
-          <form method="get" action="/assignment-risks">
+          <form method="get" action="/assignment-risks" className="workforce-filter">
             <div className="field">
               <label className="field__label" htmlFor="horizon">{t("riskHorizon")}</label>
               <input className="field__input" type="number" id="horizon" name="horizon" min={1} max={90} defaultValue={horizon} required />
