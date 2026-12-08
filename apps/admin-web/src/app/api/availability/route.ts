@@ -1,0 +1,56 @@
+import { NextResponse } from "next/server";
+import { api, type AvailabilityWindow } from "@/lib/api";
+import { getSession } from "@/lib/session";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function utcInterval(value: FormDataEntryValue | null): string {
+  const text = String(value ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(text)) throw new Error("Invalid UTC time");
+  const parsed = new Date(text + ":00Z");
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 16) !== text) {
+    throw new Error("Invalid UTC time");
+  }
+  return parsed.toISOString();
+}
+
+export async function POST(request: Request) {
+  const session = await getSession();
+  if (!session) return NextResponse.redirect(new URL("/login", request.url), { status: 303 });
+  const form = await request.formData();
+  const caregiver = String(form.get("caregiver") ?? "");
+  const destination = new URL("/availability", request.url);
+  if (UUID.test(caregiver)) destination.searchParams.set("caregiver", caregiver);
+
+  try {
+    if (!UUID.test(caregiver) || !["owner_admin", "scheduler"].includes(session.role)) throw new Error("Invalid request");
+    const expected = JSON.parse(String(form.get("expected") ?? "")) as AvailabilityWindow[];
+    if (!Array.isArray(expected) || expected.length > 100) throw new Error("Invalid snapshot");
+    let windows: AvailabilityWindow[];
+    const operation = form.get("operation");
+    if (operation === "add") {
+      if (expected.length >= 100 || !["true", "false"].includes(String(form.get("available")))) {
+        throw new Error("Invalid interval");
+      }
+      windows = [...expected, {
+        start: utcInterval(form.get("start")),
+        end: utcInterval(form.get("end")),
+        available: form.get("available") === "true",
+      }];
+    } else if (operation === "remove") {
+      const raw = String(form.get("index") ?? "");
+      const index = Number(raw);
+      if (!/^\d+$/.test(raw) || !Number.isInteger(index) || index < 0 || index >= expected.length) {
+        throw new Error("Invalid interval index");
+      }
+      windows = expected.filter((_, i) => i !== index);
+    } else {
+      throw new Error("Invalid operation");
+    }
+    await api.replaceAvailability(session.token, caregiver, windows, expected);
+    destination.searchParams.set("saved", "1");
+  } catch {
+    destination.searchParams.set("error", "1");
+  }
+  return NextResponse.redirect(destination, { status: 303 });
+}
