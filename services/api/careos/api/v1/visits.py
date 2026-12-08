@@ -91,7 +91,9 @@ async def _load_visit(
         raise NotFoundError("Visit not found")
     # Minimum-necessary access (HIPAA; `08_Security_Architecture.md` Section 1): a caregiver
     # may only reach visits assigned to them, not the agency's whole schedule.
-    if principal.role is Role.caregiver and visit.caregiver_id != principal.caregiver_id:
+    if principal.role is Role.caregiver and (
+        principal.caregiver_id is None or visit.caregiver_id != principal.caregiver_id
+    ):
         raise PermissionDeniedError("You can only access visits assigned to you")
     return visit
 
@@ -137,6 +139,8 @@ async def list_visits(
 
     # A caregiver's list is narrowed to their own visits regardless of the query they sent.
     if principal.role is Role.caregiver:
+        if principal.caregiver_id is None:
+            raise PermissionDeniedError("Caregiver account is not linked to a caregiver record")
         filters.append(ScheduledVisit.caregiver_id == principal.caregiver_id)
 
     total = (
