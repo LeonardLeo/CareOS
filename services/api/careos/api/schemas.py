@@ -14,7 +14,15 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from careos.modules.agency.models import Role
 from careos.modules.platform.models import PlatformRole
@@ -369,6 +377,44 @@ class CaregiverOut(ORMModel):
     exclusion_check_status: str
     exclusion_checked_at: datetime | None
     created_at: datetime
+
+
+class AvailabilityWindow(BaseModel):
+    start: AwareDatetime
+    end: AwareDatetime
+    available: bool
+
+    @model_validator(mode="after")
+    def validate_interval(self) -> AvailabilityWindow:
+        if self.end <= self.start:
+            raise ValueError("Availability interval must end after it starts")
+        return self
+
+
+class AvailabilityUpdate(BaseModel):
+    windows: list[AvailabilityWindow] = Field(max_length=100)
+
+    @model_validator(mode="after")
+    def validate_windows(self) -> AvailabilityUpdate:
+        ordered = sorted(self.windows, key=lambda window: window.start)
+        if any(left.end > right.start for left, right in zip(ordered, ordered[1:])):
+            raise ValueError("Availability intervals must not overlap")
+        self.windows = ordered
+        return self
+
+
+class AssignmentRiskOut(BaseModel):
+    visit_id: uuid.UUID
+    caregiver_id: uuid.UUID
+    scheduled_start: datetime
+    scheduled_end: datetime
+    reason: str
+
+
+class AssignmentRiskPage(BaseModel):
+    items: list[AssignmentRiskOut]
+    scanned: int
+    next_offset: int | None
 
 
 class ExclusionCheckResult(BaseModel):
