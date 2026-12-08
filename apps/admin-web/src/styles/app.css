@@ -1637,3 +1637,34 @@ main:focus-visible {
   width: 100%;
   height: auto;
 }
+
+
+/* Workforce review: keep the visit facts compact and confirmation controls readable. */
+.nav-toggle { display: none; }
+.assignment-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+}
+.assignment-summary dd { margin: var(--space-1) 0 0; }
+.handover-confirmation {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  cursor: pointer;
+}
+.handover-confirmation input { width: 20px; height: 20px; margin: 0; }
+@media (max-width: 64rem) {
+  .nav-toggle { display: flex; justify-content: space-between; width: 100%; min-height: 44px; white-space: normal; }
+  .nav-toggle > span:nth-child(2) { margin-left: auto; color: var(--accent); }
+  .nav--collapsible[data-open="false"] { display: none; }
+  .sidebar:has(.nav--collapsible) { gap: var(--space-3); }
+  .sidebar:has(.nav--collapsible[data-open="false"]) .sidebar__footer { display: none; }
+  .page-header { flex-direction: column; align-items: stretch; gap: var(--space-3); }
+  .page-header .button { align-self: flex-start; white-space: normal; min-height: 44px; }
+  .assignment-summary { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .suggestion form .button { width: 100%; min-height: 44px; white-space: normal; }
+}
