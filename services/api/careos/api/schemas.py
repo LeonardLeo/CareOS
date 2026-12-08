@@ -428,6 +428,14 @@ class VisitPage(BaseModel):
     page: Page
 
 
+class VisitSummaryOut(BaseModel):
+    as_of: datetime
+    total: int
+    upcoming: int
+    assigned: int
+    daily_visits: list[int]
+
+
 # --- Recruiting (Epic 1.2) --------------------------------------------------------------
 
 
