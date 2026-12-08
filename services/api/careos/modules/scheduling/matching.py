@@ -23,7 +23,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from careos.core.errors import NotFoundError
+from careos.core.errors import ComplianceGateError, NotFoundError
 from careos.integrations.routing.base import GeoPoint, RoutingAdapter
 from careos.integrations.routing.registry import get_routing_adapter
 from careos.modules.credentialing.models import Caregiver, Credential, EmploymentStatus
@@ -213,6 +213,8 @@ async def suggest_caregivers(
     """
     from careos.modules.scheduling.service import assert_assignable
 
+    if visit.status not in {VisitStatus.open, VisitStatus.assigned, VisitStatus.confirmed}:
+        return []
     routing = routing or get_routing_adapter()
 
     care_plan = await session.get(CarePlan, visit.care_plan_id)
@@ -250,7 +252,7 @@ async def suggest_caregivers(
             # than reimplementing its conditions — is what keeps suggestions and assignment
             # from drifting apart as the rules change.
             await assert_assignable(session, caregiver=caregiver, visit=visit)
-        except Exception:  # noqa: BLE001 - any gate failure means "not offerable"
+        except ComplianceGateError:
             continue
 
         context = await _build_context(
