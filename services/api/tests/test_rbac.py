@@ -49,6 +49,13 @@ EXPECTED_ACCESS: dict[str, list[str]] = {
         "owner_admin",
         "scheduler",
     ],
+    "GET /v1/caregivers/{caregiver_id}/availability": [
+        "auditor",
+        "clinical_supervisor",
+        "owner_admin",
+        "scheduler",
+    ],
+    "PATCH /v1/caregivers/{caregiver_id}/availability": ["owner_admin", "scheduler"],
     "GET /v1/caregivers/{caregiver_id}/credentials": [
         "auditor",
         "clinical_supervisor",
@@ -82,6 +89,7 @@ EXPECTED_ACCESS: dict[str, list[str]] = {
     "GET /v1/reports/recruiting-funnel": ["auditor", "owner_admin", "scheduler"],
     "GET /v1/visits": ["auditor", "caregiver", "clinical_supervisor", "owner_admin", "scheduler"],
     "GET /v1/visits/gaps": ["owner_admin", "scheduler"],
+    "GET /v1/visits/assignment-risks": ["owner_admin", "scheduler"],
     "GET /v1/visits/summary": ["owner_admin", "scheduler"],
     "GET /v1/visits/{visit_id}": [
         "auditor",
