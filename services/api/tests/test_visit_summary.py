@@ -82,9 +82,7 @@ async def test_summary_counts_beyond_first_page(
     assert sum(other.json()["daily_visits"]) == 2
 
 
-async def test_summary_empty_and_role_gate(
-    client: AsyncClient, tenant_a: TenantFixture
-) -> None:
+async def test_summary_empty_and_role_gate(client: AsyncClient, tenant_a: TenantFixture) -> None:
     response = await client.get("/v1/visits/summary", headers=tenant_a.headers())
     assert response.status_code == 200
     assert response.json()["total"] == 0
@@ -96,9 +94,7 @@ async def test_summary_empty_and_role_gate(
         denied = await client.get("/v1/visits/summary", headers=tenant_a.headers(role))
         assert denied.status_code == 403
 
-    scheduler = await client.get(
-        "/v1/visits/summary", headers=tenant_a.headers(Role.scheduler)
-    )
+    scheduler = await client.get("/v1/visits/summary", headers=tenant_a.headers(Role.scheduler))
     assert scheduler.status_code == 200
     unauthenticated = await client.get("/v1/visits/summary")
     assert unauthenticated.status_code == 401
