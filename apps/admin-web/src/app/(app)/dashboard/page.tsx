@@ -38,30 +38,16 @@ export default async function DashboardPage() {
       api.gaps(session.token, 72),
       api.credentialExpirations(session.token, 60),
       api.caregivers(session.token),
-      api.visits(session.token, "?page_size=200"),
+      api.visitSummary(session.token),
     ]);
 
     const expired = expiring.filter((c) => c.already_expired);
     const unscreened = caregivers.filter((c) => c.exclusion_check_status !== "cleared");
     const activeCaregivers = caregivers.filter((c) => c.employment_status === "active");
 
-    const upcoming = visits.items.filter((v) => new Date(v.scheduled_start) >= new Date());
-    const filled = upcoming.filter((v) => v.caregiver_id !== null).length;
-
-    // A genuine 14-day series from the visit rows we already hold — not a snapshot table
-    // and not fabricated. It answers "is our schedule growing or thinning", which is the
-    // question a count alone cannot.
-    const dailyVisits = Array.from({ length: 14 }, (_, offset) => {
-      const day = new Date();
-      day.setHours(0, 0, 0, 0);
-      day.setDate(day.getDate() - (13 - offset));
-      return visits.items.filter(
-        (v) => new Date(v.scheduled_start).toDateString() === day.toDateString(),
-      ).length;
-    });
-    // Only plot a trend once there is something to see; a flat line at zero is noise
-    // dressed up as information.
-    const visitTrend = dailyVisits.some((n) => n > 0) ? dailyVisits : undefined;
+    const upcoming = visits.upcoming;
+    const filled = visits.assigned;
+    const visitTrend = visits.daily_visits.some((n) => n > 0) ? visits.daily_visits : undefined;
 
     // Attention is the sum of things a person must act on today. It is the hero because it
     // is the number that decides whether anything else on this page matters right now.
@@ -112,11 +98,11 @@ export default async function DashboardPage() {
             <Meter
               label={t("shiftsCovered")}
               value={filled}
-              total={upcoming.length}
+              total={upcoming}
               severity={
-                upcoming.length === 0 || filled === upcoming.length
+                upcoming === 0 || filled === upcoming
                   ? "good"
-                  : filled / upcoming.length < 0.8
+                  : filled / upcoming < 0.8
                     ? "critical"
                     : "warning"
               }
@@ -140,7 +126,7 @@ export default async function DashboardPage() {
           />
           <StatTile
             label={t("scheduledVisits")}
-            value={visits.page.total}
+            value={visits.total}
             hint={t("last14DaysPlotted")}
             trend={visitTrend}
           />
