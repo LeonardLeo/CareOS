@@ -260,6 +260,7 @@ class VisitOut(ORMModel):
 
 class AssignRequest(BaseModel):
     caregiver_id: uuid.UUID
+    expected_unassigned: bool = False
 
 
 class GeoPoint(BaseModel):
