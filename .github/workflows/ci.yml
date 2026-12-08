@@ -191,6 +191,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -223,24 +225,9 @@ jobs:
           # Drift between them is how a table quietly ends up without RLS in production.
           alembic check
       - name: Reject destructive operations without sign-off
-        run: |
-          # Dropping a column or table in a compliance-sensitive system needs two-person
-          # approval (12_Engineering_Handoff_Guide.md Section 4). CI blocks it unless the
-          # migration carries an explicit, reviewable acknowledgement.
-          if git diff --name-only origin/${{ github.base_ref || 'main' }}...HEAD \
-               -- 'services/api/alembic/versions/*.py' | grep -q .; then
-            CHANGED=$(git diff --name-only origin/${{ github.base_ref || 'main' }}...HEAD \
-                      -- 'services/api/alembic/versions/*.py')
-            for f in $CHANGED; do
-              if grep -qE '^\s*op\.(drop_table|drop_column)\(' "$f" \
-                 && ! grep -q 'DESTRUCTIVE-MIGRATION-APPROVED' "$f"; then
-                echo "::error file=$f::Destructive migration without sign-off."
-                echo "Add a 'DESTRUCTIVE-MIGRATION-APPROVED: <reviewer>' comment explaining"
-                echo "the data-loss assessment, and get a second approval on the PR."
-                exit 1
-              fi
-            done
-          fi
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash scripts/check_migration_safety.sh "$BASE_SHA"
 
   alert-rules:
     name: Alert rules
