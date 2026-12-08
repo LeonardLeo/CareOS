@@ -11,7 +11,9 @@
  * parsing messages.
  */
 
-const API_URL = process.env.CAREOS_API_URL ?? "http://localhost:8000";
+function apiUrl(): string {
+  return process.env.CAREOS_API_URL ?? "http://localhost:8000";
+}
 
 export class ApiError extends Error {
   constructor(
@@ -81,7 +83,7 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   if (options.token) headers["Authorization"] = `Bearer ${options.token}`;
   if (options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey;
 
-  const response = await fetch(`${API_URL}${path}`, {
+  const response = await fetch(`${apiUrl()}${path}`, {
     method: options.method ?? "GET",
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
@@ -89,6 +91,8 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
     // serving one agency's PHI from another's request.
     cache: options.revalidate === undefined ? "no-store" : undefined,
     next: options.revalidate === undefined ? undefined : { revalidate: options.revalidate },
+  }).catch(() => {
+    throw new ApiError(503, "API_UNAVAILABLE", "The CareOS API could not be reached. Try again.");
   });
 
   if (response.status === 204) return undefined as T;
