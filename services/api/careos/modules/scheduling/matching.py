@@ -33,6 +33,7 @@ from careos.modules.scheduling.models import CarePlan, Client, ScheduledVisit, V
 from careos.modules.scheduling.service import (
     assert_assignable,
     credential_covers_visit,
+    find_overlapping_visit,
     required_credential_types,
 )
 
@@ -126,21 +127,7 @@ async def _build_context(
     client: Client,
     routing: RoutingAdapter,
 ) -> _CaregiverContext:
-    conflict = (
-        (
-            await session.execute(
-                select(ScheduledVisit.id).where(
-                    ScheduledVisit.caregiver_id == caregiver.id,
-                    ScheduledVisit.id != visit.id,
-                    ScheduledVisit.status.notin_([VisitStatus.cancelled, VisitStatus.missed]),
-                    ScheduledVisit.scheduled_start < visit.scheduled_end,
-                    ScheduledVisit.scheduled_end > visit.scheduled_start,
-                )
-            )
-        )
-        .scalars()
-        .first()
-    )
+    conflict = await find_overlapping_visit(session, caregiver_id=caregiver.id, visit=visit)
 
     prior = (
         await session.execute(
