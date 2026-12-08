@@ -8,13 +8,16 @@ from pathlib import Path
 
 import httpx
 
+from careos.core.security import create_token
 from careos.db.session import tenant_session
+from careos.modules.agency.models import Role
 from careos.modules.credentialing.models import Caregiver, EmploymentStatus, ExclusionCheckStatus
 from careos.modules.scheduling.models import ScheduledVisit, VisitStatus
 from tests.conftest import TenantFixture, make_client_with_plan
 
 ROOT = Path(__file__).resolve().parents[3]
 WEB = ROOT / "apps" / "admin-web"
+MOBILE = ROOT / "apps" / "caregiver-app"
 
 
 async def wait_ready(url: str) -> None:
@@ -67,6 +70,13 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path) -> Non
     env.update(
         CAREOS_API_URL="http://127.0.0.1:8100",
         WORKFORCE_BROWSER_SESSION=tenant_a.token(),
+        WORKFORCE_REPLACEMENT_SESSION=create_token(
+            user_id=tenant_a.owner_id,
+            agency_id=tenant_a.agency_id,
+            role=Role.caregiver,
+            token_type="access",
+            caregiver_id=alternative_id,
+        ),
         WORKFORCE_CAREGIVER=str(original_id),
         WORKFORCE_VISIT=str(visit_id),
         WORKFORCE_START=start.strftime("%Y-%m-%dT%H:%M"),
@@ -107,6 +117,23 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path) -> Non
                 )
             )
             await wait_ready("http://127.0.0.1:3100/login")
+            processes.append(
+                await asyncio.create_subprocess_exec(
+                    "node",
+                    "node_modules/vite/bin/vite.js",
+                    "preview",
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    "3001",
+                    "--strictPort",
+                    cwd=MOBILE,
+                    env=env,
+                    stdout=web_log,
+                    stderr=web_log,
+                )
+            )
+            await wait_ready("http://127.0.0.1:3001/")
             browser = await asyncio.create_subprocess_exec(
                 "node", "scripts/check-workforce-browser.mjs", cwd=WEB, env=env
             )
@@ -116,7 +143,7 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path) -> Non
                 updated = await session.get(ScheduledVisit, visit_id)
                 assert updated is not None
                 assert updated.caregiver_id == alternative_id
-                assert updated.status == VisitStatus.assigned
+                assert updated.status == VisitStatus.confirmed
         except Exception:
             # Disposable synthetic data only. Include server diagnostics on failed CI runs.
             print((tmp_path / "api.log").read_text()[-8000:])
