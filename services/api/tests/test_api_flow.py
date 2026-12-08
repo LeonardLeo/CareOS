@@ -329,12 +329,13 @@ async def test_scheduler_sees_all_agency_visits(
     _client_id, plan_id = await make_client_with_plan(tenant_a)
     async with tenant_session(tenant_a.agency_id) as session:
         plan = await session.get(CarePlan, plan_id)
+        assert plan is not None
         await scheduling.generate_visits(
             session,
             principal=tenant_a.principal(),
             care_plan=plan,
             window=scheduling.GenerationWindow(
-                start=datetime.now(UTC).date(),
+                start=plan.effective_start,
                 end=(datetime.now(UTC) + timedelta(days=7)).date(),
             ),
             duration_minutes=60,
