@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select
@@ -29,16 +29,17 @@ from careos.integrations.routing.registry import get_routing_adapter
 from careos.modules.credentialing.models import Caregiver, Credential, EmploymentStatus
 from careos.modules.recruiting.ranking import Score, shift_scorer
 from careos.modules.scheduling.models import CarePlan, Client, ScheduledVisit, VisitStatus
+from careos.modules.scheduling.service import (
+    assert_assignable,
+    credential_covers_visit,
+    required_credential_types,
+)
 
 #: Weekly hours beyond which assigning another visit risks overtime. A default, not a legal
 #: constant: `06_Compliance_and_Regulatory_Requirements.md` Section 5 notes wage-and-hour
 #: rules for home-care workers vary by jurisdiction, so this belongs in agency configuration
 #: before it is relied on for pay decisions.
 DEFAULT_OVERTIME_THRESHOLD_HOURS = 40.0
-
-#: Window used to compute a caregiver's current committed hours.
-_HOURS_LOOKBACK_DAYS = 7
-
 
 @dataclass(slots=True)
 class CaregiverSuggestion:
@@ -63,38 +64,56 @@ class CaregiverSuggestion:
 class _CaregiverContext:
     caregiver: Caregiver
     has_conflict: bool
-    committed_hours: float
+    projected_week_hours: float
     prior_visits_with_client: int
     valid_credentials: set[str]
     distance_miles: float | None
     travel_minutes: float | None
 
 
-async def _committed_hours(session: AsyncSession, caregiver_id: uuid.UUID, around: Any) -> float:
-    """Hours already scheduled in the week surrounding the visit."""
-    window_start = around - timedelta(days=_HOURS_LOOKBACK_DAYS)
-    window_end = around + timedelta(days=_HOURS_LOOKBACK_DAYS)
-    total = (
-        await session.execute(
-            select(
-                func.coalesce(
-                    func.sum(
-                        func.extract(
-                            "epoch",
-                            ScheduledVisit.scheduled_end - ScheduledVisit.scheduled_start,
-                        )
-                    ),
-                    0,
+def _week_start(at: datetime) -> datetime:
+    day = at.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    return day - timedelta(days=day.weekday())
+
+
+async def _projected_week_hours(
+    session: AsyncSession, caregiver_id: uuid.UUID, visit: ScheduledVisit
+) -> float:
+    """Highest projected scheduled hours in a UTC Monday-Sunday week touched by the visit.
+
+    This is a planning estimate, not a payroll or statutory overtime calculation.
+    Clip each interval to its week, and exclude the proposed visit from existing hours.
+    """
+    week = _week_start(visit.scheduled_start)
+    highest = 0.0
+    while week < visit.scheduled_end:
+        end = week + timedelta(days=7)
+        total = (
+            await session.execute(
+                select(
+                    func.coalesce(
+                        func.sum(
+                            func.extract(
+                                "epoch",
+                                func.least(ScheduledVisit.scheduled_end, end)
+                                - func.greatest(ScheduledVisit.scheduled_start, week),
+                            )
+                        ),
+                        0,
+                    )
+                ).where(
+                    ScheduledVisit.caregiver_id == caregiver_id,
+                    ScheduledVisit.id != visit.id,
+                    ScheduledVisit.status.notin_([VisitStatus.cancelled, VisitStatus.missed]),
+                    ScheduledVisit.scheduled_start < end,
+                    ScheduledVisit.scheduled_end > week,
                 )
-            ).where(
-                ScheduledVisit.caregiver_id == caregiver_id,
-                ScheduledVisit.status.notin_([VisitStatus.cancelled, VisitStatus.missed]),
-                ScheduledVisit.scheduled_start >= window_start,
-                ScheduledVisit.scheduled_start <= window_end,
             )
-        )
-    ).scalar_one()
-    return float(total) / 3600.0
+        ).scalar_one()
+        proposed = min(visit.scheduled_end, end) - max(visit.scheduled_start, week)
+        highest = max(highest, (float(total) + proposed.total_seconds()) / 3600.0)
+        week = end
+    return highest
 
 
 async def _build_context(
@@ -130,17 +149,17 @@ async def _build_context(
                 ScheduledVisit.caregiver_id == caregiver.id,
                 CarePlan.client_id == client.id,
                 ScheduledVisit.status == VisitStatus.completed,
+                ScheduledVisit.scheduled_end <= visit.scheduled_start,
             )
         )
     ).scalar_one()
 
-    service_date = visit.scheduled_start.date()
     credentials = (
         (await session.execute(select(Credential).where(Credential.caregiver_id == caregiver.id)))
         .scalars()
         .all()
     )
-    valid = {c.credential_type.upper() for c in credentials if c.is_valid_on(service_date)}
+    valid = {c.credential_type.upper() for c in credentials if credential_covers_visit(c, visit)}
 
     # Distance needs both endpoints geocoded. Either may be missing — a caregiver may not
     # have supplied an address, and a client record may not be geocoded yet — in which case
@@ -165,7 +184,7 @@ async def _build_context(
     return _CaregiverContext(
         caregiver=caregiver,
         has_conflict=conflict is not None,
-        committed_hours=await _committed_hours(session, caregiver.id, visit.scheduled_start),
+        projected_week_hours=await _projected_week_hours(session, caregiver.id, visit),
         prior_visits_with_client=prior,
         valid_credentials=valid,
         distance_miles=distance,
@@ -177,7 +196,6 @@ def _build_shift_features(
     context: _CaregiverContext,
     *,
     required_credentials: list[str],
-    visit_hours: float,
     overtime_threshold: float,
 ) -> dict[str, Any]:
     """Assemble allowlisted features for shift matching."""
@@ -190,10 +208,9 @@ def _build_shift_features(
     if context.distance_miles is not None:
         features["geo_proximity_miles"] = context.distance_miles
 
-    features["availability_overlap"] = 0.0 if context.has_conflict else 1.0
     features["continuity_of_care"] = 1.0 if context.prior_visits_with_client > 0 else 0.0
 
-    projected = context.committed_hours + visit_hours
+    projected = context.projected_week_hours
     features["overtime_headroom"] = 1.0 if projected <= overtime_threshold else 0.0
     return features
 
@@ -211,8 +228,6 @@ async def suggest_caregivers(
     Candidates that would fail a hard compliance gate are omitted rather than ranked, so
     everything returned is safe to offer in one tap.
     """
-    from careos.modules.scheduling.service import assert_assignable
-
     if visit.status not in {VisitStatus.open, VisitStatus.assigned, VisitStatus.confirmed}:
         return []
     routing = routing or get_routing_adapter()
@@ -238,12 +253,7 @@ async def suggest_caregivers(
         .all()
     )
 
-    required = [
-        task.get("required_credential")
-        for task in (care_plan.authorized_tasks or [])
-        if isinstance(task, dict) and task.get("required_credential")
-    ]
-    visit_hours = (visit.scheduled_end - visit.scheduled_start).total_seconds() / 3600.0
+    required = sorted(required_credential_types(visit))
 
     suggestions: list[CaregiverSuggestion] = []
     for caregiver in candidates:
@@ -264,24 +274,25 @@ async def suggest_caregivers(
 
         features = _build_shift_features(
             context,
-            required_credentials=[c for c in required if c],
-            visit_hours=visit_hours,
+            required_credentials=required,
             overtime_threshold=overtime_threshold,
         )
         score: Score = shift_scorer.score(features)
 
-        warnings: list[str] = []
+        warnings = [
+            "Availability is not recorded. Confirm with the caregiver before assignment."
+        ]
         if features.get("overtime_headroom") == 0.0:
-            projected = context.committed_hours + visit_hours
+            projected = context.projected_week_hours
             warnings.append(
-                f"Assigning this visit would put them at ~{projected:.1f}h this week, "
-                f"above the {overtime_threshold:.0f}h overtime threshold"
+                f"Projected scheduled time is {projected:.1f}h in a UTC calendar week, "
+                f"above the {overtime_threshold:.0f}h planning threshold. Verify actual hours."
             )
         if context.travel_minutes is not None and context.travel_minutes > 45:
             warnings.append(
                 f"Estimated ~{context.travel_minutes:.0f} min travel "
-                f"(~{context.distance_miles:.0f} mi), which may mean significant unpaid "
-                "travel time"
+                f"(~{context.distance_miles:.0f} mi) from recorded caregiver location. "
+                "Confirm travel feasibility."
             )
 
         suggestions.append(
@@ -294,7 +305,7 @@ async def suggest_caregivers(
             )
         )
 
-    suggestions.sort(key=lambda s: s.score, reverse=True)
+    suggestions.sort(key=lambda s: (-s.score, str(s.caregiver_id)))
     return suggestions[:limit]
 
 
@@ -304,8 +315,6 @@ async def detect_gaps(session: AsyncSession, *, within_hours: int = 48) -> list[
     Ordered soonest-first: `09_UX...` principle 3 makes the exception queue a scheduler's
     default view, and the most urgent gap is the one that should be at the top of it.
     """
-    from datetime import datetime
-
     now = datetime.now(UTC)
     horizon = now + timedelta(hours=within_hours)
     return list(
