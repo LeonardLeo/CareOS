@@ -388,6 +388,8 @@ async def assign_caregiver(
     visit: ScheduledVisit,
     caregiver: Caregiver,
     expected_unassigned: bool = False,
+    expected_caregiver_id: uuid.UUID | None = None,
+    replacement_reason: str | None = None,
 ) -> ScheduledVisit:
     """Assign a caregiver to a visit, after the compliance gates pass."""
     # Lock visit first, then caregiver. Concurrent assignments of distinct visits to the
@@ -395,6 +397,21 @@ async def assign_caregiver(
     visit = await _lock_visit(session, visit=visit, principal=principal)
     if expected_unassigned and visit.caregiver_id not in {None, caregiver.id}:
         raise ConflictError("This visit has already been assigned. Refresh the schedule.")
+    if expected_caregiver_id is not None and visit.caregiver_id != expected_caregiver_id:
+        raise ConflictError("The assigned caregiver has changed. Refresh the schedule.")
+    replacing = visit.caregiver_id is not None and visit.caregiver_id != caregiver.id
+    if replacing:
+        if expected_caregiver_id is None or not (replacement_reason or "").strip():
+            raise ConflictError("Replacement requires the current caregiver and a reason")
+        if visit.scheduled_start <= datetime.now(UTC):
+            raise ConflictError("An already-started visit cannot be reassigned here")
+        evv_id = (
+            await session.execute(
+                select(EVVRecord.id).where(EVVRecord.scheduled_visit_id == visit.id)
+            )
+        ).scalar_one_or_none()
+        if evv_id is not None:
+            raise ConflictError("A visit with recorded EVV cannot be reassigned")
     locked_caregiver = (
         await session.execute(
             select(Caregiver)
@@ -459,7 +476,15 @@ async def assign_caregiver(
         entity_type="scheduled_visit",
         entity_id=visit.id,
         before_state=before,
-        after_state={"caregiver_id": str(caregiver.id), "status": visit.status.value},
+        after_state={
+            "caregiver_id": str(caregiver.id),
+            "status": visit.status.value,
+            **(
+                {"replacement_reason": replacement_reason.strip()}
+                if replacing and replacement_reason
+                else {}
+            ),
+        },
     )
     return visit
 
