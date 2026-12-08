@@ -397,10 +397,14 @@ class AvailabilityUpdate(BaseModel):
     @model_validator(mode="after")
     def validate_windows(self) -> AvailabilityUpdate:
         ordered = sorted(self.windows, key=lambda window: window.start)
-        if any(left.end > right.start for left, right in zip(ordered, ordered[1:])):
+        if any(left.end > right.start for left, right in zip(ordered, ordered[1:], strict=False)):
             raise ValueError("Availability intervals must not overlap")
         self.windows = ordered
         return self
+
+
+class AvailabilityReplace(AvailabilityUpdate):
+    expected_windows: list[AvailabilityWindow] = Field(max_length=100)
 
 
 class AssignmentRiskOut(BaseModel):
