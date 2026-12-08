@@ -45,7 +45,7 @@ export default async function AvailabilityPage({
           {caregivers.length === 0 ? (
             <EmptyState title={t("availabilityEmpty")} />
           ) : (
-            <form method="get" action="/availability">
+            <form method="get" action="/availability" className="workforce-filter">
               <div className="field">
                 <label className="field__label" htmlFor="caregiver">{t("colCaregiver")}</label>
                 <select className="field__input" id="caregiver" name="caregiver" defaultValue={selected?.id}>
