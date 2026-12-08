@@ -256,6 +256,11 @@ Offline behaviour, verified in a real browser with the network cut:
 
 ### Agency admin web app
 
+Dashboard visit counts use the tenant-scoped `/v1/visits/summary` aggregate rather than a
+paginated list. Coverage excludes terminal statuses; the 14 daily counts use UTC and exclude
+cancelled visits. Regression tests cover a schedule larger than 200 rows, tenant separation,
+empty schedules and access restrictions. This change is awaiting fresh CI validation.
+
 Next.js App Router, server-rendered. Screens: dashboard, scheduling board with gap queue and
 ranked suggestions, clients and care plans, recruiting funnel, credentialing renewal queue,
 compliance review standing, compliance-exception queue, users, security and MFA enrolment,
@@ -336,8 +341,9 @@ audit writes its outcome here when it runs.
 | Concurrency | Due deliveries selected `FOR UPDATE SKIP LOCKED` |
 
 Producers exist for `evv.transmission_acknowledged`, `evv.transmission_rejected`, and
-`credential.expiring_soon`. **`background_check.completed` and `claim.status_changed` are
-defined and never fire** — the first needs a screening vendor, the second is Phase 3. Stated
+`credential.expiring_soon`. `background_check.completed` is produced by the screening workflow when an adapter returns
+a verdict. A real screening vendor is not yet connected. `claim.status_changed` is reserved
+for Phase 3 and has no producer. Stated
 here because a subscriber reading the enum has no other way to know.
 
 `credential.expiring_soon` is calendar-driven, so `enqueue(..., dedupe_on=...)` sends a notice
