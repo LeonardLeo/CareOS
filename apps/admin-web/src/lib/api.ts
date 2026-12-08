@@ -493,6 +493,16 @@ export const api = {
       body: { caregiver_id: caregiverId, expected_unassigned: expectedUnassigned },
     }),
 
+  visit: (token: string, visitId: string) =>
+    apiFetch<Visit>(`/v1/visits/${visitId}`, { token }),
+
+  replaceCaregiver: (token: string, visitId: string, caregiverId: string, expectedCaregiverId: string, reason: string) =>
+    apiFetch<Visit>(`/v1/visits/${visitId}/assign`, {
+      token,
+      method: "POST",
+      body: { caregiver_id: caregiverId, expected_caregiver_id: expectedCaregiverId, replacement_reason: reason },
+    }),
+
   caregivers: (token: string) => apiFetch<Caregiver[]>("/v1/caregivers", { token }),
 
   availability: (token: string, caregiverId: string) =>
