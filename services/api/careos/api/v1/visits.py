@@ -267,6 +267,7 @@ async def my_visits(
             authorized_tasks=care_plan.authorized_tasks,
             clock_in_time=evv.clock_in_time if evv else None,
             clock_out_time=evv.clock_out_time if evv else None,
+            updated_at=visit.updated_at,
         )
         for visit, care_plan, client, evv in rows
     ]
@@ -447,6 +448,20 @@ async def assign(
         expected_unassigned=payload.expected_unassigned,
         expected_caregiver_id=payload.expected_caregiver_id,
         replacement_reason=payload.replacement_reason,
+    )
+    return schemas.VisitOut.model_validate(visit)
+
+
+@router.post("/visits/{visit_id}/confirm", response_model=schemas.VisitOut)
+async def confirm_assignment(
+    visit_id: uuid.UUID,
+    payload: schemas.ConfirmVisitRequest,
+    principal: Principal = Depends(requires(Role.caregiver)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.VisitOut:
+    visit = await _load_visit(session, visit_id, principal)
+    visit = await scheduling_service.confirm_assignment(
+        session, principal=principal, visit=visit, expected_updated_at=payload.expected_updated_at
     )
     return schemas.VisitOut.model_validate(visit)
 
