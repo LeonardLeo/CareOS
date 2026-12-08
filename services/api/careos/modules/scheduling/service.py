@@ -39,6 +39,7 @@ from careos.modules.credentialing.models import (
     ExclusionCheckStatus,
 )
 from careos.modules.reference.models import PayerServiceCodeRef
+from careos.modules.scheduling.availability import availability_for
 from careos.modules.scheduling.models import (
     CaptureMethod,
     CarePlan,
@@ -116,6 +117,9 @@ async def assert_assignable(
             "Caregiver is not in an active employment status",
             details={"employment_status": caregiver.employment_status.value},
         )
+
+    if availability_for(caregiver, visit) == "unavailable":
+        raise ComplianceGateError("Caregiver is recorded as unavailable during this visit")
 
     payer_type = visit.payer_type
     if payer_type in PUBLICLY_FUNDED_PAYER_TYPES and not caregiver.is_exclusion_cleared:
