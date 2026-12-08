@@ -440,6 +440,8 @@ async def assign(
         visit=visit,
         caregiver=caregiver,
         expected_unassigned=payload.expected_unassigned,
+        expected_caregiver_id=payload.expected_caregiver_id,
+        replacement_reason=payload.replacement_reason,
     )
     return schemas.VisitOut.model_validate(visit)
 
