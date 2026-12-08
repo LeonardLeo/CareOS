@@ -113,6 +113,8 @@ export const NAV_ACCESS: Record<string, readonly string[]> = {
   scheduling: ["owner_admin", "scheduler", "clinical_supervisor", "auditor"],
   recruiting: ["owner_admin", "scheduler", "auditor"],
   credentialing: ["owner_admin", "scheduler", "clinical_supervisor", "auditor"],
+  availability: ["owner_admin", "scheduler", "clinical_supervisor", "auditor"],
+  assignmentRisks: ["owner_admin", "scheduler"],
   exceptions: ["owner_admin", "scheduler", "clinical_supervisor", "auditor"],
   compliance: ["owner_admin", "auditor"],
   // An auditor can see who has access — that is a standing question in any access review —
