@@ -239,6 +239,14 @@ export interface VisitPage {
   page: { page: number; page_size: number; total: number };
 }
 
+export interface VisitSummary {
+  as_of: string;
+  total: number;
+  upcoming: number;
+  assigned: number;
+  daily_visits: number[];
+}
+
 export interface RankingFactor {
   factor: string;
   weight: number;
@@ -412,6 +420,9 @@ export const api = {
 
   visits: (token: string, query = "") =>
     apiFetch<VisitPage>(`/v1/visits${query}`, { token }),
+
+  visitSummary: (token: string) =>
+    apiFetch<VisitSummary>("/v1/visits/summary", { token }),
 
   gaps: (token: string, withinHours = 48) =>
     apiFetch<Visit[]>(`/v1/visits/gaps?within_hours=${withinHours}`, { token }),
