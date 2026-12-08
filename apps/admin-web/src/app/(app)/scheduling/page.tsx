@@ -31,7 +31,7 @@ import {
   Table,
   formatDateTime,
 } from "@/components/ui";
-import { ApiError, api } from "@/lib/api";
+import { ApiError, api, visitWindow } from "@/lib/api";
 import { translatorFor } from "@/lib/i18n";
 import { getLocale } from "@/lib/locale";
 import { getSession } from "@/lib/session";
@@ -39,7 +39,7 @@ import { getSession } from "@/lib/session";
 export const dynamic = "force-dynamic";
 
 function timeOnly(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
 }
 
 export default async function SchedulingPage({
@@ -55,9 +55,14 @@ export default async function SchedulingPage({
   try {
     // Two weeks of gaps for the queue; all visits in the window for the timeline, so the
     // gaps are seen against the schedule they sit in rather than in isolation.
+    const start = new Date();
+    start.setUTCHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setUTCDate(end.getUTCDate() + 6);
+    const startDate = start.toISOString().slice(0, 10);
     const [gaps, allVisits] = await Promise.all([
       api.gaps(session.token, 24 * 14),
-      api.visits(session.token, "?page_size=200"),
+      visitWindow(session.token, startDate, end.toISOString().slice(0, 10)),
     ]);
 
     const selected = selectedVisitId
@@ -65,7 +70,7 @@ export default async function SchedulingPage({
       : null;
     const suggestions = selected ? await api.suggestions(session.token, selected.id) : [];
 
-    const timeline: TimelineVisit[] = allVisits.items.map((v) => ({
+    const timeline: TimelineVisit[] = allVisits.filter((v) => !["cancelled", "missed"].includes(v.status)).map((v) => ({
       id: v.id,
       start: v.scheduled_start,
       end: v.scheduled_end,
@@ -111,10 +116,10 @@ export default async function SchedulingPage({
         )}
 
         <Card
-          title={t("next7Days")}
+          title={`${t("next7Days")} (UTC)`}
           subtitle={t("next7DaysSubtitle")}
         >
-          <ScheduleTimeline visits={timeline} days={7} selectedId={selected?.id} t={t} />
+          <ScheduleTimeline visits={timeline} days={7} startDate={startDate} selectedId={selected?.id} t={t} />
         </Card>
 
         <div className="grid-2">
