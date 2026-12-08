@@ -58,6 +58,8 @@ export interface MyVisit {
   authorized_tasks: AuthorizedTask[];
   clock_in_time: string | null;
   clock_out_time: string | null;
+  /** Older offline caches do not contain a revision. Refresh before confirming. */
+  updated_at?: string;
 }
 
 interface RequestOptions {
@@ -105,6 +107,11 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 export const api = {
   login: (email: string, password: string) =>
     request<TokenPair>("/v1/auth/login", { method: "POST", body: { email, password } }),
+
+  confirmVisit: (token: string, visitId: string, revision: string) =>
+    request<{ status: string }>(`/v1/visits/${visitId}/confirm`, {
+      token, method: "POST", body: { expected_updated_at: revision },
+    }),
 
   myVisits: (token: string, from?: string, to?: string) => {
     const params = new URLSearchParams();
