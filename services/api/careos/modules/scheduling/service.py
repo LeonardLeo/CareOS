@@ -71,6 +71,30 @@ ANOMALOUS_VOLUME_RULE = "evv.anomalous_volume"
 # --------------------------------------------------------------------------------------
 
 
+def required_credential_types(visit: ScheduledVisit) -> set[str]:
+    """Use the visit's task snapshot, not a subsequently edited care plan."""
+    required: set[str] = set()
+    for task in visit.required_tasks or []:
+        if not isinstance(task, dict) or "required_credential" not in task:
+            continue
+        code = task["required_credential"]
+        if not isinstance(code, str) or not code.strip():
+            raise ComplianceGateError("Visit has an invalid mandatory credential requirement")
+        required.add(code.strip().upper())
+    return required
+
+
+def credential_covers_visit(credential: Credential, visit: ScheduledVisit) -> bool:
+    """A verified credential must cover the entire visit, using the current UTC convention."""
+    first = visit.scheduled_start.astimezone(UTC).date()
+    last = (visit.scheduled_end.astimezone(UTC) - timedelta(microseconds=1)).date()
+    return (
+        credential.is_valid_on(first)
+        and credential.is_valid_on(last)
+        and (credential.issue_date is None or credential.issue_date <= first)
+    )
+
+
 async def assert_assignable(
     session: AsyncSession,
     *,
@@ -105,7 +129,7 @@ async def assert_assignable(
             },
         )
 
-    service_date = visit.scheduled_start.date()
+    service_date = visit.scheduled_start.astimezone(UTC).date()
     credentials = (
         (await session.execute(select(Credential).where(Credential.caregiver_id == caregiver.id)))
         .scalars()
@@ -129,6 +153,19 @@ async def assert_assignable(
                     for credential_type, expires in expired
                 ],
             },
+        )
+
+    required = required_credential_types(visit)
+    valid = {
+        credential.credential_type.upper()
+        for credential in credentials
+        if credential_covers_visit(credential, visit)
+    }
+    missing = sorted(required - valid)
+    if missing:
+        raise ComplianceGateError(
+            "Caregiver lacks verified credentials required for this visit",
+            details={"missing_credentials": missing, "service_date": service_date.isoformat()},
         )
 
 
