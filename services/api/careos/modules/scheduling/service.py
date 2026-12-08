@@ -22,6 +22,7 @@ from careos.core.errors import (
     ComplianceGateError,
     ConflictError,
     NotFoundError,
+    PermissionDeniedError,
     ValidationError,
 )
 from careos.core.ratelimit import get_rate_limiter
@@ -30,7 +31,13 @@ from careos.integrations.evv import registry
 from careos.integrations.evv.base import EVVPayload, TransmissionOutcome
 from careos.modules.compliance_rules import engine as rules_engine
 from careos.modules.compliance_rules.engine import Finding, Severity
-from careos.modules.credentialing.models import Caregiver, Credential, ExclusionCheckStatus
+from careos.modules.agency.models import Role
+from careos.modules.credentialing.models import (
+    Caregiver,
+    Credential,
+    EmploymentStatus,
+    ExclusionCheckStatus,
+)
 from careos.modules.reference.models import PayerServiceCodeRef
 from careos.modules.scheduling.models import (
     CaptureMethod,
@@ -80,7 +87,7 @@ async def assert_assignable(
     someone to a visit three weeks out whose certification lapses next week is exactly the
     error this is meant to catch.
     """
-    if caregiver.employment_status.value in {"terminated", "inactive"}:
+    if caregiver.employment_status not in {EmploymentStatus.active, EmploymentStatus.onboarding}:
         raise ComplianceGateError(
             "Caregiver is not in an active employment status",
             details={"employment_status": caregiver.employment_status.value},
@@ -312,6 +319,27 @@ async def generate_visits(
     return created
 
 
+async def _lock_visit(
+    session: AsyncSession, *, visit: ScheduledVisit, principal: Principal
+) -> ScheduledVisit:
+    """Serialize visit state changes and re-check caregiver access after acquiring the lock."""
+    locked = (
+        await session.execute(
+            select(ScheduledVisit)
+            .where(ScheduledVisit.id == visit.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if locked is None or locked.agency_id != principal.agency_id:
+        raise NotFoundError("Visit not found")
+    if principal.role is Role.caregiver and (
+        principal.caregiver_id is None or locked.caregiver_id != principal.caregiver_id
+    ):
+        raise PermissionDeniedError("You can only access visits assigned to you")
+    return locked
+
+
 async def assign_caregiver(
     session: AsyncSession,
     *,
@@ -320,13 +348,33 @@ async def assign_caregiver(
     caregiver: Caregiver,
 ) -> ScheduledVisit:
     """Assign a caregiver to a visit, after the compliance gates pass."""
-    await assert_assignable(session, caregiver=caregiver, visit=visit)
-
-    if visit.status in {VisitStatus.completed, VisitStatus.cancelled}:
+    # Lock visit first, then caregiver. Concurrent assignments of distinct visits to the
+    # same caregiver must share a lock before checking overlap.
+    visit = await _lock_visit(session, visit=visit, principal=principal)
+    locked_caregiver = (
+        await session.execute(
+            select(Caregiver)
+            .where(Caregiver.id == caregiver.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if locked_caregiver is None or locked_caregiver.agency_id != principal.agency_id:
+        raise NotFoundError("Caregiver not found")
+    caregiver = locked_caregiver
+    if visit.status not in {VisitStatus.open, VisitStatus.assigned, VisitStatus.confirmed}:
         raise ConflictError(
-            "Cannot assign a caregiver to a visit that is already completed or cancelled",
+            "Cannot assign a caregiver to a visit in this status",
             details={"status": visit.status.value},
         )
+    await assert_assignable(session, caregiver=caregiver, visit=visit)
+
+    # A replay must not downgrade a confirmed visit or write another audit entry.
+    if visit.caregiver_id == caregiver.id and visit.status in {
+        VisitStatus.assigned,
+        VisitStatus.confirmed,
+    }:
+        return visit
 
     # Double-booking check. A caregiver physically cannot be in two homes at once, and a
     # schedule that claims otherwise produces two EVV records the state will reject.
@@ -396,6 +444,7 @@ async def clock_in(
     standing in a client's home must always be able to record that they are there; problems
     with the visit surface as compliance exceptions afterwards, not as a blocked clock-in.
     """
+    visit = await _lock_visit(session, visit=visit, principal=principal)
     if visit.caregiver_id is None:
         raise ConflictError("Cannot clock in to a visit with no assigned caregiver")
 
@@ -459,6 +508,7 @@ async def clock_out(
     must not sit between the caregiver and a completed clock-out — see
     :func:`transmit_evv_record`, which the queue worker drives.
     """
+    visit = await _lock_visit(session, visit=visit, principal=principal)
     record = (
         await session.execute(select(EVVRecord).where(EVVRecord.scheduled_visit_id == visit.id))
     ).scalar_one_or_none()
