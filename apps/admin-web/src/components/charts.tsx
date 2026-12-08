@@ -271,25 +271,27 @@ export interface TimelineVisit {
 export function ScheduleTimeline({
   visits,
   days = 7,
+  startDate,
   selectedId,
   t,
 }: {
   visits: TimelineVisit[];
   days?: number;
+  startDate?: string;
   selectedId?: string;
   t: Translator;
 }) {
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
+  const start = startDate ? new Date(startDate + "T00:00:00Z") : new Date();
+  start.setUTCHours(0, 0, 0, 0);
 
   const dayBuckets = Array.from({ length: days }, (_, i) => {
     const day = new Date(start);
-    day.setDate(day.getDate() + i);
+    day.setUTCDate(day.getUTCDate() + i);
     return {
       date: day,
       visits: visits.filter((v) => {
         const vd = new Date(v.start);
-        return vd.toDateString() === day.toDateString();
+        return vd.toISOString().slice(0, 10) === day.toISOString().slice(0, 10);
       }),
     };
   });
@@ -318,10 +320,10 @@ export function ScheduleTimeline({
         <div key={bucket.date.toISOString()} className="timeline__row">
           <div className="timeline__day">
             <span className="timeline__dow">
-              {bucket.date.toLocaleDateString(undefined, { weekday: "short" })}
+              {bucket.date.toLocaleDateString(undefined, { weekday: "short", timeZone: "UTC" })}
             </span>
             <span className="timeline__date">
-              {bucket.date.toLocaleDateString(undefined, { day: "numeric", month: "short" })}
+              {bucket.date.toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" })}
             </span>
           </div>
 
@@ -344,7 +346,7 @@ export function ScheduleTimeline({
               const s = new Date(visit.start);
               const e = new Date(visit.end);
               const startPct =
-                ((s.getHours() + s.getMinutes() / 60 - dayStartHour) / span) * 100;
+                ((s.getUTCHours() + s.getUTCMinutes() / 60 - dayStartHour) / span) * 100;
               const widthPct = ((e.getTime() - s.getTime()) / 3600000 / span) * 100;
               return (
                 <TimelineMark
@@ -358,7 +360,7 @@ export function ScheduleTimeline({
                     .join(" ")}
                   style={{
                     left: `${Math.max(0, Math.min(startPct, 98))}%`,
-                    width: `${Math.max(widthPct, 2)}%`,
+                    width: `${Math.min(Math.max(widthPct, 2), 100 - Math.max(0, Math.min(startPct, 98)))}%`,
                   }}
                   label={visit.label}
                   detail={visit.detail}
