@@ -418,6 +418,13 @@ jobs:
           npm ci
           npm run build
           npx playwright install --with-deps chromium
+      - name: Build caregiver application for real API
+        working-directory: apps/caregiver-app
+        env:
+          VITE_CAREOS_API_URL: http://127.0.0.1:8100
+        run: |
+          npm ci
+          npm run build
       - name: Run workforce journey
         working-directory: services/api
         env:
