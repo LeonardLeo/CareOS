@@ -67,6 +67,20 @@ async def test_summary_counts_beyond_first_page(
     assert page.status_code == 200
     assert len(page.json()["items"]) == 200
 
+    yesterday = (datetime.now(UTC).date() - timedelta(days=1)).isoformat()
+    params = {"date_from": yesterday, "date_to": yesterday, "page_size": 200}
+    first = await client.get("/v1/visits", params=params, headers=tenant_a.headers())
+    second = await client.get(
+        "/v1/visits", params={**params, "page": 2}, headers=tenant_a.headers()
+    )
+    assert first.status_code == second.status_code == 200
+    assert first.json()["page"]["total"] == second.json()["page"]["total"] == 206
+    first_ids = {visit["id"] for visit in first.json()["items"]}
+    second_ids = {visit["id"] for visit in second.json()["items"]}
+    assert len(first_ids) == 200
+    assert len(second_ids) == 6
+    assert not first_ids & second_ids
+
     response = await client.get("/v1/visits/summary", headers=tenant_a.headers())
     assert response.status_code == 200, response.text
     data = response.json()
