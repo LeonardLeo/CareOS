@@ -505,6 +505,9 @@ jobs:
           # Raised deliberately here: the limiter has its own tests
           # (`tests/test_rate_limits.py`), and this job's subject is the offline clock-in path.
           # The clock-in endpoints are exempt either way, so the flow under test is unaffected.
+          # Each isolated browser fixture creates a synthetic agency. The public signup
+          # bucket is tested in the API suite, not in this offline-EVV harness.
+          CAREOS_RATE_LIMIT_SIGNUP_PER_HOUR: "1000"
           CAREOS_RATE_LIMIT_AUTH_PER_IP_PER_MINUTE: "100000"
           CAREOS_RATE_LIMIT_AUTH_PER_MINUTE: "100000"
           CAREOS_RATE_LIMIT_STANDARD_PER_MINUTE: "100000"
