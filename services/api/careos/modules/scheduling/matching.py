@@ -41,13 +41,14 @@ from careos.modules.scheduling.service import (
 #: before it is relied on for pay decisions.
 DEFAULT_OVERTIME_THRESHOLD_HOURS = 40.0
 
+
 @dataclass(slots=True)
 class CaregiverSuggestion:
     caregiver_id: uuid.UUID
     caregiver_name: str
     score: float
     factors: list[dict[str, Any]]
-    #: Non-blocking cautions — an overtime risk, or an unusually long drive.
+    #: Non-blocking cautions, including unknown availability and estimated workload.
     warnings: list[str]
 
     def as_payload(self) -> dict[str, Any]:
@@ -225,8 +226,8 @@ async def suggest_caregivers(
 ) -> list[CaregiverSuggestion]:
     """Rank caregivers who could actually take this visit.
 
-    Candidates that would fail a hard compliance gate are omitted rather than ranked, so
-    everything returned is safe to offer in one tap.
+    Candidates failing configured assignment gates are omitted. Availability and
+    travel still require scheduler confirmation.
     """
     if visit.status not in {VisitStatus.open, VisitStatus.assigned, VisitStatus.confirmed}:
         return []
@@ -279,9 +280,7 @@ async def suggest_caregivers(
         )
         score: Score = shift_scorer.score(features)
 
-        warnings = [
-            "Availability is not recorded. Confirm with the caregiver before assignment."
-        ]
+        warnings = ["Availability is not recorded. Confirm with the caregiver before assignment."]
         if features.get("overtime_headroom") == 0.0:
             projected = context.projected_week_hours
             warnings.append(
