@@ -1,0 +1,111 @@
+"""Opt-in full-stack browser test, run explicitly by the workforce browser CI job."""
+
+import asyncio
+import os
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import httpx
+
+from careos.db.session import tenant_session
+from careos.modules.credentialing.models import Caregiver, EmploymentStatus, ExclusionCheckStatus
+from careos.modules.scheduling.models import ScheduledVisit, VisitStatus
+from tests.conftest import TenantFixture, make_client_with_plan
+
+ROOT = Path(__file__).resolve().parents[3]
+WEB = ROOT / "apps" / "admin-web"
+
+
+async def wait_ready(url: str) -> None:
+    async with httpx.AsyncClient() as client:
+        for _ in range(100):
+            try:
+                response = await client.get(url, timeout=2)
+                if response.status_code < 500:
+                    return
+            except httpx.RequestError:
+                pass
+            await asyncio.sleep(0.5)
+    raise RuntimeError(f"Service did not start: {url}")
+
+
+async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path) -> None:
+    _, plan_id = await make_client_with_plan(
+        tenant_a, service_code=None, legal_name="Synthetic Client A"
+    )
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(second=0, microsecond=0)
+    end = start + timedelta(hours=1)
+    async with tenant_session(tenant_a.agency_id) as session:
+        original = await session.get(Caregiver, tenant_a.caregiver_id)
+        assert original is not None
+        original.legal_name = "Morgan Reed"
+        alternative = Caregiver(
+            agency_id=tenant_a.agency_id,
+            legal_name="Avery Chen",
+            employment_status=EmploymentStatus.active,
+            exclusion_check_status=ExclusionCheckStatus.cleared,
+            availability_windows=[
+                {"start": start.isoformat(), "end": end.isoformat(), "available": True}
+            ],
+            geo_lat=40.7128,
+            geo_lng=-74.0060,
+        )
+        visit = ScheduledVisit(
+            agency_id=tenant_a.agency_id,
+            care_plan_id=plan_id,
+            caregiver_id=original.id,
+            scheduled_start=start,
+            scheduled_end=end,
+            status=VisitStatus.confirmed,
+        )
+        session.add_all([alternative, visit])
+        await session.flush()
+        original_id, alternative_id, visit_id = original.id, alternative.id, visit.id
+
+    env = dict(os.environ)
+    env.update(
+        CAREOS_API_URL="http://127.0.0.1:8100",
+        WORKFORCE_BROWSER_SESSION=tenant_a.token(),
+        WORKFORCE_CAREGIVER=str(original_id),
+        WORKFORCE_VISIT=str(visit_id),
+        WORKFORCE_START=start.strftime("%Y-%m-%dT%H:%M"),
+        WORKFORCE_END=end.strftime("%Y-%m-%dT%H:%M"),
+    )
+    processes = []
+    with (tmp_path / "api.log").open("w") as api_log, (tmp_path / "web.log").open("w") as web_log:
+        try:
+            processes.append(
+                await asyncio.create_subprocess_exec(
+                    sys.executable, "-m", "uvicorn", "careos.main:app",
+                    "--host", "127.0.0.1", "--port", "8100",
+                    env=env, stdout=api_log, stderr=api_log,
+                )
+            )
+            await wait_ready("http://127.0.0.1:8100/health")
+            processes.append(
+                await asyncio.create_subprocess_exec(
+                    "node", "node_modules/next/dist/bin/next", "start",
+                    "-H", "127.0.0.1", "-p", "3100", cwd=WEB,
+                    env=env, stdout=web_log, stderr=web_log,
+                )
+            )
+            await wait_ready("http://127.0.0.1:3100/login")
+            browser = await asyncio.create_subprocess_exec(
+                "node", "scripts/check-workforce-browser.mjs", cwd=WEB, env=env
+            )
+            assert await asyncio.wait_for(browser.wait(), timeout=150) == 0
+            async with tenant_session(tenant_a.agency_id) as session:
+                updated = await session.get(ScheduledVisit, visit_id)
+                assert updated is not None
+                assert updated.caregiver_id == alternative_id
+                assert updated.status == VisitStatus.assigned
+        finally:
+            for process in reversed(processes):
+                if process.returncode is None:
+                    process.terminate()
+                    try:
+                        await asyncio.wait_for(process.wait(), timeout=5)
+                    except TimeoutError:
+                        process.kill()
+                        await process.wait()
