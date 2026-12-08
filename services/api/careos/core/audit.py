@@ -72,6 +72,7 @@ class AuditAction(enum.StrEnum):
     evv_rejected = "evv.rejected"
 
     caregiver_created = "caregiver.created"
+    caregiver_availability_updated = "caregiver.availability_updated"
     credential_added = "credential.added"
     credential_verified = "credential.verified"
     exclusion_check_recorded = "caregiver.exclusion_check_recorded"
