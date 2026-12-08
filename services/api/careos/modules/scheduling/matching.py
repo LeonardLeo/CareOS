@@ -193,6 +193,92 @@ async def _build_context(
     )
 
 
+async def _adjacent_travel_warnings(
+    session: AsyncSession,
+    *,
+    caregiver: Caregiver,
+    visit: ScheduledVisit,
+    client: Client,
+    routing: RoutingAdapter,
+) -> list[str]:
+    """Check transfers to nearby booked visits, without claiming actual availability.
+
+    A 24-hour horizon bounds the lookup. Estimates are advisory; real travel and breaks
+    must be confirmed by the scheduler.
+    """
+    warnings: list[str] = []
+    base = (
+        select(ScheduledVisit, Client)
+        .join(CarePlan, CarePlan.id == ScheduledVisit.care_plan_id)
+        .join(Client, Client.id == CarePlan.client_id)
+        .where(
+            ScheduledVisit.caregiver_id == caregiver.id,
+            ScheduledVisit.id != visit.id,
+            ScheduledVisit.status.in_(
+                (
+                    VisitStatus.assigned,
+                    VisitStatus.confirmed,
+                    VisitStatus.in_progress,
+                    VisitStatus.completed,
+                )
+            ),
+        )
+    )
+    previous = (
+        await session.execute(
+            base.where(
+                ScheduledVisit.scheduled_end <= visit.scheduled_start,
+                ScheduledVisit.scheduled_end >= visit.scheduled_start - timedelta(days=1),
+            )
+            .order_by(ScheduledVisit.scheduled_end.desc(), ScheduledVisit.id)
+            .limit(1)
+        )
+    ).first()
+    following = (
+        await session.execute(
+            base.where(
+                ScheduledVisit.scheduled_start >= visit.scheduled_end,
+                ScheduledVisit.scheduled_start <= visit.scheduled_end + timedelta(days=1),
+            )
+            .order_by(ScheduledVisit.scheduled_start, ScheduledVisit.id)
+            .limit(1)
+        )
+    ).first()
+    for direction, row in (("preceding", previous), ("following", following)):
+        if row is None:
+            continue
+        other, other_client = row
+        if other_client.id == client.id:
+            continue
+        origin, destination = (
+            (other_client, client) if direction == "preceding" else (client, other_client)
+        )
+        if (
+            origin.geo_lat is None
+            or origin.geo_lng is None
+            or destination.geo_lat is None
+            or destination.geo_lng is None
+        ):
+            warnings.append(f"Travel to or from the {direction} visit cannot be estimated.")
+            continue
+        estimate = await routing.estimate(
+            GeoPoint(float(origin.geo_lat), float(origin.geo_lng)),
+            GeoPoint(float(destination.geo_lat), float(destination.geo_lng)),
+        )
+        gap = (
+            visit.scheduled_start - other.scheduled_end
+            if direction == "preceding"
+            else other.scheduled_start - visit.scheduled_end
+        ).total_seconds() / 60
+        if estimate.minutes > gap:
+            basis = "Approximate travel" if estimate.is_estimate else "Estimated route"
+            warnings.append(
+                f"{basis} for the {direction} visit is {estimate.minutes:.0f} min; "
+                f"only {gap:.0f} min is scheduled between visits. Confirm feasibility."
+            )
+    return warnings
+
+
 def _build_shift_features(
     context: _CaregiverContext,
     *,
@@ -293,6 +379,12 @@ async def suggest_caregivers(
                 f"(~{context.distance_miles:.0f} mi) from recorded caregiver location. "
                 "Confirm travel feasibility."
             )
+
+        warnings.extend(
+            await _adjacent_travel_warnings(
+                session, caregiver=caregiver, visit=visit, client=client, routing=routing
+            )
+        )
 
         suggestions.append(
             CaregiverSuggestion(
