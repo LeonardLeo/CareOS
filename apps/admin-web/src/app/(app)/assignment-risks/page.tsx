@@ -62,7 +62,10 @@ export default async function AssignmentRisksPage({
                   <td>{new Date(item.scheduled_start).toISOString().slice(0, 16).replace("T", " ")}</td>
                   <td>{new Date(item.scheduled_end).toISOString().slice(0, 16).replace("T", " ")}</td>
                   <td>{item.reason}</td>
-                  <td><Link className="button button--secondary button--small" href={`/availability?caregiver=${item.caregiver_id}`}>{t("riskReviewAvailability")}</Link></td>
+                  <td><div className="row">
+                    <Link className="button button--small" href={`/assignment-risks/${item.visit_id}`}>{t("riskReviewReplacement")}</Link>
+                    <Link className="button button--secondary button--small" href={`/availability?caregiver=${item.caregiver_id}`}>{t("riskReviewAvailability")}</Link>
+                  </div></td>
                 </tr>
               ))}
             </Table>
