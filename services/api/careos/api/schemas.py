@@ -269,6 +269,8 @@ class VisitOut(ORMModel):
 class AssignRequest(BaseModel):
     caregiver_id: uuid.UUID
     expected_unassigned: bool = False
+    expected_caregiver_id: uuid.UUID | None = None
+    replacement_reason: str | None = Field(default=None, min_length=1, max_length=500)
 
 
 class GeoPoint(BaseModel):
