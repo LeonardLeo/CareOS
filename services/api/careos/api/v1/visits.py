@@ -25,7 +25,12 @@ from careos.api.deps import db_session
 from careos.core import idempotency
 from careos.core.audit import AuditAction, record_audit
 from careos.core.crypto import decrypt_field
-from careos.core.errors import NotFoundError, PermissionDeniedError, ValidationError
+from careos.core.errors import (
+    ComplianceGateError,
+    NotFoundError,
+    PermissionDeniedError,
+    ValidationError,
+)
 from careos.core.rbac import requires
 from careos.core.security import Principal
 from careos.modules.agency.models import Role
@@ -344,6 +349,57 @@ async def visit_summary(
         upcoming=row[1],
         assigned=row[2],
         daily_visits=list(row[3:]),
+    )
+
+
+@router.get("/visits/assignment-risks", response_model=schemas.AssignmentRiskPage)
+async def assignment_risks(
+    principal: Principal = Depends(requires(Role.owner_admin, Role.scheduler)),
+    session: AsyncSession = Depends(db_session),
+    horizon_days: int = Query(default=14, ge=1, le=90),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
+) -> schemas.AssignmentRiskPage:
+    """Recheck upcoming assignments against current gates without mutating care records.
+
+    Pagination applies to scanned assignments, not just findings. A page with no findings
+    may still have a next_offset. Availability without a recorded interval is not a failure.
+    """
+    now = datetime.now(UTC)
+    rows = (
+        await session.execute(
+            select(ScheduledVisit, Caregiver)
+            .join(Caregiver, Caregiver.id == ScheduledVisit.caregiver_id)
+            .where(
+                ScheduledVisit.agency_id == principal.agency_id,
+                Caregiver.agency_id == principal.agency_id,
+                ScheduledVisit.status.in_((VisitStatus.assigned, VisitStatus.confirmed)),
+                ScheduledVisit.scheduled_start >= now,
+                ScheduledVisit.scheduled_start < now + timedelta(days=horizon_days),
+            )
+            .order_by(ScheduledVisit.scheduled_start, ScheduledVisit.id)
+            .offset(offset)
+            .limit(limit + 1)
+        )
+    ).all()
+    findings = []
+    for visit, caregiver in rows[:limit]:
+        try:
+            await scheduling_service.assert_assignable(session, caregiver=caregiver, visit=visit)
+        except ComplianceGateError as exc:
+            findings.append(
+                schemas.AssignmentRiskOut(
+                    visit_id=visit.id,
+                    caregiver_id=caregiver.id,
+                    scheduled_start=visit.scheduled_start,
+                    scheduled_end=visit.scheduled_end,
+                    reason=str(exc),
+                )
+            )
+    return schemas.AssignmentRiskPage(
+        items=findings,
+        scanned=min(len(rows), limit),
+        next_offset=offset + limit if len(rows) > limit else None,
     )
 
 
