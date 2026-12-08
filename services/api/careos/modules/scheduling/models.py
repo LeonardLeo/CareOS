@@ -140,7 +140,9 @@ class ScheduledVisit(Base, PrimaryKeyMixin, TenantMixin, TimestampMixin):
         # Declared here as well as in migration 0003 because `alembic check` compares the
         # models against the database: a constraint that exists only in a migration reads as
         # one the schema is about to lose.
-        CheckConstraint("scheduled_end > scheduled_start", name="ck_scheduled_visit_end_after_start"),
+        CheckConstraint(
+            "scheduled_end > scheduled_start", name="ck_scheduled_visit_end_after_start"
+        ),
     )
 
     care_plan_id: Mapped[uuid.UUID] = mapped_column(
