@@ -35,9 +35,9 @@ from careos.modules.platform.models import (
     PlatformRole,
 )
 from careos.modules.scheduling.models import (
+    CaptureMethod,
     ComplianceException,
     EVVRecord,
-    CaptureMethod,
     TransmissionStatus,
     VisitStatus,
 )
@@ -267,9 +267,7 @@ async def test_a_platform_operator_cannot_reach_a_tenant_endpoint(
     client, platform_admin: PlatformFixture, tenant_a: TenantFixture
 ) -> None:
     """The reverse direction, which is the one that would be a cross-tenant leak."""
-    response = await client.get(
-        f"/v1/clients", headers=platform_admin.headers()
-    )
+    response = await client.get("/v1/clients", headers=platform_admin.headers())
     assert response.status_code == 401
 
     response = await client.get(
@@ -483,7 +481,9 @@ async def test_suspension_is_recorded_in_the_agencys_own_audit_trail(
     async with platform_session() as session:
         platform_rows = (
             await session.execute(
-                select(PlatformAuditLog).where(PlatformAuditLog.action == "platform.agency_suspended")
+                select(PlatformAuditLog).where(
+                    PlatformAuditLog.action == "platform.agency_suspended"
+                )
             )
         ).scalars().all()
     assert len(platform_rows) == 1
@@ -589,7 +589,9 @@ async def test_reading_the_fleet_is_audited(
 
     async with platform_session() as session:
         actions = (
-            await session.execute(select(PlatformAuditLog.action).order_by(PlatformAuditLog.occurred_at))
+            await session.execute(
+                select(PlatformAuditLog.action).order_by(PlatformAuditLog.occurred_at)
+            )
         ).scalars().all()
     assert "platform.fleet_viewed" in actions
     assert "platform.agency_health_viewed" in actions
