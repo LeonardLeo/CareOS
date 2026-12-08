@@ -1,7 +1,8 @@
+import { AssignmentConfirmation } from "@/components/AssignmentConfirmation";
 import type { MyVisit } from "@/lib/api";
 import type { Translator } from "@/lib/i18n";
 import type { OutboxAction } from "@/lib/outbox";
-import { splitByToday } from "@/lib/schedule";
+import { isSameLocalDay, splitByToday } from "@/lib/schedule";
 
 /**
  * Today's schedule.
@@ -33,6 +34,8 @@ export function Today({
   visits,
   queued,
   cachedAt,
+  online,
+  onRefresh,
   onOpen,
   onSignOut,
   t,
@@ -41,12 +44,17 @@ export function Today({
   visits: MyVisit[];
   queued: OutboxAction[];
   cachedAt: string | null;
+  online: boolean;
+  onRefresh: () => Promise<void>;
   onOpen: (visit: MyVisit) => void;
   onSignOut: () => void;
   t: Translator;
   locale: string;
 }) {
-  const { today: ordered, laterCount } = splitByToday(visits);
+  const { today: ordered } = splitByToday(visits);
+  const upcoming = visits.filter((v) => !isSameLocalDay(v.scheduled_start) &&
+    new Date(v.scheduled_start).getTime() > Date.now() &&
+    ["assigned", "confirmed"].includes(v.status)).sort((a, b) => a.scheduled_start.localeCompare(b.scheduled_start));
   const nextId = ordered.find((v) => !v.clock_out_time)?.id ?? null;
 
   return (
@@ -81,6 +89,7 @@ export function Today({
           </div>
         )}
 
+        <button className="action action--secondary" type="button" onClick={() => void onRefresh()} style={{ marginBottom: "var(--space-4)" }}>{t("refreshSchedule")}</button>
         {ordered.length === 0 ? (
           <div className="note">{t("noVisitsToday")}</div>
         ) : (
@@ -110,6 +119,8 @@ export function Today({
                     {visit.client.address ?? t("noAddress")}
                   </div>
                   <div className="visit__meta">
+                    {state === "upcoming" && visit.status === "assigned" && <span className="chip chip--queued">{t("assignmentPending")}</span>}
+                    {state === "upcoming" && visit.status === "confirmed" && <span className="chip chip--done">{t("assignmentConfirmed")}</span>}
                     {state === "queued" && <span className="chip chip--queued">{t("willSync")}</span>}
                     {state === "done" && <span className="chip chip--done">{t("visitComplete")}</span>}
                     {state === "active" && visit.clock_in_time && (
@@ -127,8 +138,20 @@ export function Today({
         {/* Says the quiet part out loud: the app is holding days this screen is not showing.
             Without it, a caregiver whose today is empty cannot tell an empty day from an app
             that failed to load anything. */}
-        {laterCount > 0 && (
-          <p className="page__sub">{t("laterVisits", { count: String(laterCount) })}</p>
+        {upcoming.length > 0 && (
+          <section style={{ marginTop: "var(--space-4)" }}>
+            <h2 className="page__title">{t("upcomingAssignments")}</h2>
+            <div className="stack">
+              {upcoming.map((visit) => (
+                <div className="card" key={visit.id}>
+                  <div className="card__label">{new Date(visit.scheduled_start).toLocaleDateString(locale, { weekday: "long", month: "short", day: "numeric" })}</div>
+                  <div>{timeOf(visit.scheduled_start, locale)} – {timeOf(visit.scheduled_end, locale)}</div>
+                  <strong>{visit.client.legal_name}</strong>
+                  <AssignmentConfirmation visit={visit} online={online} onRefresh={onRefresh} t={t} />
+                </div>
+              ))}
+            </div>
+          </section>
         )}
       </div>
     </>
