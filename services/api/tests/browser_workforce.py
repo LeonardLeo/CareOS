@@ -77,17 +77,33 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path) -> Non
         try:
             processes.append(
                 await asyncio.create_subprocess_exec(
-                    sys.executable, "-m", "uvicorn", "careos.main:app",
-                    "--host", "127.0.0.1", "--port", "8100",
-                    env=env, stdout=api_log, stderr=api_log,
+                    sys.executable,
+                    "-m",
+                    "uvicorn",
+                    "careos.main:app",
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    "8100",
+                    env=env,
+                    stdout=api_log,
+                    stderr=api_log,
                 )
             )
             await wait_ready("http://127.0.0.1:8100/health")
             processes.append(
                 await asyncio.create_subprocess_exec(
-                    "node", "node_modules/next/dist/bin/next", "start",
-                    "-H", "127.0.0.1", "-p", "3100", cwd=WEB,
-                    env=env, stdout=web_log, stderr=web_log,
+                    "node",
+                    "node_modules/next/dist/bin/next",
+                    "start",
+                    "-H",
+                    "127.0.0.1",
+                    "-p",
+                    "3100",
+                    cwd=WEB,
+                    env=env,
+                    stdout=web_log,
+                    stderr=web_log,
                 )
             )
             await wait_ready("http://127.0.0.1:3100/login")
