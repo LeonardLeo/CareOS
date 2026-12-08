@@ -131,9 +131,9 @@ async def list_visits(
     if caregiver_id is not None:
         filters.append(ScheduledVisit.caregiver_id == caregiver_id)
     if date_from is not None:
-        filters.append(func.date(ScheduledVisit.scheduled_start) >= date_from)
+        filters.append(func.date(func.timezone("UTC", ScheduledVisit.scheduled_start)) >= date_from)
     if date_to is not None:
-        filters.append(func.date(ScheduledVisit.scheduled_start) <= date_to)
+        filters.append(func.date(func.timezone("UTC", ScheduledVisit.scheduled_start)) <= date_to)
 
     # A caregiver's list is narrowed to their own visits regardless of the query they sent.
     if principal.role is Role.caregiver:
@@ -147,7 +147,7 @@ async def list_visits(
             await session.execute(
                 select(ScheduledVisit)
                 .where(*filters)
-                .order_by(ScheduledVisit.scheduled_start)
+                .order_by(ScheduledVisit.scheduled_start, ScheduledVisit.id)
                 .offset((page - 1) * page_size)
                 .limit(page_size)
             )
