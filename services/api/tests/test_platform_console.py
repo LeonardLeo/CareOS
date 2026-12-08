@@ -59,17 +59,21 @@ async def test_health_view_columns_match_the_declared_tuple(database: None) -> N
     """
     async with platform_session() as session:
         columns = (
-            await session.execute(
-                text(
-                    """
+            (
+                await session.execute(
+                    text(
+                        """
                     SELECT column_name FROM information_schema.columns
                     WHERE table_name = :view
                     ORDER BY ordinal_position
                     """
-                ),
-                {"view": PLATFORM_HEALTH_VIEW},
+                    ),
+                    {"view": PLATFORM_HEALTH_VIEW},
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
     assert tuple(columns) == PLATFORM_HEALTH_COLUMNS
 
 
@@ -256,9 +260,7 @@ async def test_a_tenant_owner_cannot_reach_the_platform_console(
     Without the `principal_type` claim this would be an authorization question decided per
     route. With it, it is an authentication failure decided by the decoder.
     """
-    response = await client.get(
-        "/v1/platform/agencies", headers=tenant_a.headers(Role.owner_admin)
-    )
+    response = await client.get("/v1/platform/agencies", headers=tenant_a.headers(Role.owner_admin))
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "AUTHENTICATION_REQUIRED"
 
@@ -465,10 +467,10 @@ async def test_suspension_is_recorded_in_the_agencys_own_audit_trail(
 
     async with tenant_session(tenant_a.agency_id) as session:
         rows = (
-            await session.execute(
-                select(AuditLog).where(AuditLog.action == "agency.suspended")
-            )
-        ).scalars().all()
+            (await session.execute(select(AuditLog).where(AuditLog.action == "agency.suspended")))
+            .scalars()
+            .all()
+        )
     assert len(rows) == 1
     entry = rows[0]
     # No actor user: the person who did this is not one of this agency's users, and pointing
@@ -480,12 +482,16 @@ async def test_suspension_is_recorded_in_the_agencys_own_audit_trail(
 
     async with platform_session() as session:
         platform_rows = (
-            await session.execute(
-                select(PlatformAuditLog).where(
-                    PlatformAuditLog.action == "platform.agency_suspended"
+            (
+                await session.execute(
+                    select(PlatformAuditLog).where(
+                        PlatformAuditLog.action == "platform.agency_suspended"
+                    )
                 )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
     assert len(platform_rows) == 1
     assert platform_rows[0].subject_agency_id == tenant_a.agency_id
 
@@ -514,11 +520,7 @@ async def test_suspending_twice_is_refused_rather_than_duplicated(
 
     async with tenant_session(tenant_a.agency_id) as session:
         count = len(
-            (
-                await session.execute(
-                    select(AuditLog).where(AuditLog.action == "agency.suspended")
-                )
-            )
+            (await session.execute(select(AuditLog).where(AuditLog.action == "agency.suspended")))
             .scalars()
             .all()
         )
@@ -589,10 +591,14 @@ async def test_reading_the_fleet_is_audited(
 
     async with platform_session() as session:
         actions = (
-            await session.execute(
-                select(PlatformAuditLog.action).order_by(PlatformAuditLog.occurred_at)
+            (
+                await session.execute(
+                    select(PlatformAuditLog.action).order_by(PlatformAuditLog.occurred_at)
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
     assert "platform.fleet_viewed" in actions
     assert "platform.agency_health_viewed" in actions
 
