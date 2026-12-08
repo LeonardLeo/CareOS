@@ -14,7 +14,8 @@ remembering to add it here, and a table deliberately left out has to be named in
 goes stale, and the failure is invisible: the export succeeds, and the agency finds out what was
 missing after they have migrated.
 
-**Portable encrypted data is decrypted, not authentication material.** `dob_encrypted`, `address_encrypted`, and `tax_id_encrypted`
+**Portable encrypted data is decrypted, not authentication material.**
+`dob_encrypted`, `address_encrypted`, and `tax_id_encrypted`
 would otherwise leave as base64 ciphertext keyed to a secret the agency does not have, which is
 not portability — it is the appearance of it. Detected by the `_encrypted` suffix rather than
 listed, for the same reason as above. The consequence is that an export file is a plaintext PHI
@@ -77,7 +78,7 @@ EXCLUDED_COLUMNS: dict[str, dict[str, str]] = {
         "mfa_recovery_hashes": "recovery-code verifiers",
     },
     "webhook_subscription": {"signing_secret": "webhook signing credential"},
-    "payer_contract": {"edi_connection_config": "integration configuration may contain credentials"},
+    "payer_contract": {"edi_connection_config": "potential integration credentials"},
 }
 
 EXPORT_FORMAT_VERSION = 2
@@ -116,7 +117,8 @@ def export_columns(table_name: str) -> list:
     for column in Base.metadata.tables[table_name].columns:
         if column.name in excluded:
             continue
-        if any(part in column.name for part in ("password", "secret", "recovery_hash", "api_token")):
+        sensitive_names = ("password", "secret", "recovery_hash", "api_token")
+        if any(part in column.name for part in sensitive_names):
             raise RuntimeError(f"Unclassified sensitive export field: {table_name}.{column.name}")
         columns.append(column)
     return columns
