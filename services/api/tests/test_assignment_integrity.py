@@ -11,7 +11,7 @@ from careos.db.session import tenant_session
 from careos.modules.agency.models import Role
 from careos.modules.credentialing.models import Caregiver, EmploymentStatus
 from careos.modules.scheduling import service
-from careos.modules.scheduling.models import ScheduledVisit, VisitStatus
+from careos.modules.scheduling.models import CaptureMethod, ScheduledVisit, VisitStatus
 from tests.conftest import TenantFixture, make_client_with_plan
 
 
@@ -120,3 +120,63 @@ async def test_unlinked_caregiver_cannot_read_open_visits(client, tenant_a: Tena
     for path in ("/v1/visits", f"/v1/visits/{visit_id}"):
         response = await client.get(path, headers=headers)
         assert response.status_code == 403, response.text
+
+
+async def test_stale_gap_fill_does_not_replace_existing_assignment(client, tenant_a: TenantFixture):
+    visit_id, _ = await _two_visits(tenant_a)
+    async with tenant_session(tenant_a.agency_id) as session:
+        colleague = Caregiver(
+            agency_id=tenant_a.agency_id,
+            legal_name="Synthetic colleague",
+            employment_status=EmploymentStatus.active,
+        )
+        session.add(colleague)
+        await session.flush()
+        colleague_id = colleague.id
+    path = f"/v1/visits/{visit_id}/assign"
+    headers = tenant_a.headers()
+    first = await client.post(
+        path,
+        headers=headers,
+        json={"caregiver_id": str(tenant_a.caregiver_id), "expected_unassigned": True},
+    )
+    assert first.status_code == 200, first.text
+    second = await client.post(
+        path,
+        headers=headers,
+        json={"caregiver_id": str(colleague_id), "expected_unassigned": True},
+    )
+    assert second.status_code == 409, second.text
+    assert (await client.get(path.removesuffix("/assign"), headers=headers)).json()[
+        "caregiver_id"
+    ] == str(tenant_a.caregiver_id)
+
+
+async def test_concurrent_clock_in_does_not_duplicate_records(tenant_a: TenantFixture):
+    visit_id, _ = await _two_visits(tenant_a)
+    async with tenant_session(tenant_a.agency_id) as session:
+        visit = await session.get(ScheduledVisit, visit_id)
+        caregiver = await session.get(Caregiver, tenant_a.caregiver_id)
+        assert visit is not None and caregiver is not None
+        await service.assign_caregiver(
+            session, principal=tenant_a.principal(), visit=visit, caregiver=caregiver
+        )
+    ready = asyncio.Barrier(2)
+
+    async def clock_in():
+        async with tenant_session(tenant_a.agency_id) as session:
+            visit = await session.get(ScheduledVisit, visit_id)
+            assert visit is not None
+            await ready.wait()
+            record = await service.clock_in(
+                session,
+                principal=tenant_a.principal(),
+                visit=visit,
+                timestamp=visit.scheduled_start,
+                capture_method=CaptureMethod.manual_exception,
+                client_local_uuid="synthetic-replay",
+            )
+            return record.id
+
+    first, second = await asyncio.wait_for(asyncio.gather(clock_in(), clock_in()), timeout=15)
+    assert first == second
