@@ -464,11 +464,11 @@ export const api = {
   suggestions: (token: string, visitId: string) =>
     apiFetch<CaregiverSuggestion[]>(`/v1/visits/${visitId}/suggested-caregivers`, { token }),
 
-  assign: (token: string, visitId: string, caregiverId: string) =>
+  assign: (token: string, visitId: string, caregiverId: string, expectedUnassigned = false) =>
     apiFetch<Visit>(`/v1/visits/${visitId}/assign`, {
       token,
       method: "POST",
-      body: { caregiver_id: caregiverId },
+      body: { caregiver_id: caregiverId, expected_unassigned: expectedUnassigned },
     }),
 
   caregivers: (token: string) => apiFetch<Caregiver[]>("/v1/caregivers", { token }),
