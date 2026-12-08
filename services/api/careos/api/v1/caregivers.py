@@ -14,7 +14,7 @@ from careos.api.deps import db_session
 from careos.core import idempotency
 from careos.core.audit import AuditAction, record_audit
 from careos.core.crypto import encrypt_field
-from careos.core.errors import NotFoundError
+from careos.core.errors import ConflictError, NotFoundError
 from careos.core.rbac import requires
 from careos.core.security import Principal
 from careos.integrations.screening.base import DEFAULT_ONBOARDING_CHECKS, ScreeningCheck
@@ -124,13 +124,16 @@ async def get_availability(
 @router.patch("/caregivers/{caregiver_id}/availability", response_model=schemas.AvailabilityUpdate)
 async def update_availability(
     caregiver_id: uuid.UUID,
-    payload: schemas.AvailabilityUpdate,
+    payload: schemas.AvailabilityReplace,
     principal: Principal = Depends(requires(Role.owner_admin, Role.scheduler)),
     session: AsyncSession = Depends(db_session),
 ) -> schemas.AvailabilityUpdate:
     """Replace recorded availability without altering existing assignments or EVV."""
     caregiver = await _lock_caregiver(session, caregiver_id)
     before = list(caregiver.availability_windows)
+    current = schemas.AvailabilityUpdate.model_validate({"windows": before})
+    if current.windows != sorted(payload.expected_windows, key=lambda window: window.start):
+        raise ConflictError("Availability changed since you opened it. Reload before saving.")
     caregiver.availability_windows = [
         {
             "start": window.start.astimezone(UTC).isoformat(),
