@@ -55,15 +55,15 @@ export default async function ReplacementPage({
         {error && <ErrorNote title={t("replacementError")} />}
         {saved && <p className="notice" role="status">{t("replacementSaved")}</p>}
         <Card title={t("replacementCurrent")} subtitle={current?.legal_name ?? visit.caregiver_id ?? undefined}>
-          <dl>
-            <dt className="muted small">{t("availabilityStart")}</dt>
-            <dd>{utc(visit.scheduled_start)}</dd>
-            <dt className="muted small">{t("availabilityEnd")}</dt>
-            <dd>{utc(visit.scheduled_end)}</dd>
-            <dt className="muted small">{t("replacementStatus")}</dt>
-            <dd><SeverityBadge severity="neutral">{visit.status}</SeverityBadge></dd>
-            <dt className="muted small">{t("replacementVisit")}</dt>
-            <dd className="small" style={{ overflowWrap: "anywhere" }}>{visit.id}</dd>
+          <dl className="assignment-summary">
+            <div><dt className="muted small">{t("availabilityStart")}</dt>
+            <dd>{utc(visit.scheduled_start)}</dd></div>
+            <div><dt className="muted small">{t("availabilityEnd")}</dt>
+            <dd>{utc(visit.scheduled_end)}</dd></div>
+            <div><dt className="muted small">{t("replacementStatus")}</dt>
+            <dd><SeverityBadge severity="neutral">{visit.status}</SeverityBadge></dd></div>
+            <div><dt className="muted small">{t("replacementVisit")}</dt>
+            <dd className="small" style={{ overflowWrap: "anywhere" }}>{visit.id}</dd></div>
           </dl>
         </Card>
         {!saved && (
@@ -89,7 +89,7 @@ export default async function ReplacementPage({
                         <label className="field__label" htmlFor={`reason-${candidate.caregiver_id}`}>{t("replacementReason")}</label>
                         <textarea className="field__input" id={`reason-${candidate.caregiver_id}`} name="reason" required maxLength={500} rows={2} />
                       </div>
-                      <label className="row" style={{ marginBottom: "var(--space-3)", alignItems: "start" }}>
+                      <label className="handover-confirmation">
                         <input type="checkbox" name="confirmed" value="yes" required />
                         <span>{t("replacementConfirm")}</span>
                       </label>
