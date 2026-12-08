@@ -75,6 +75,7 @@ Example response, applicant ranking:
 | POST | `/clients/{id}/care-plans` | Create care plan (authorized tasks, recurrence rule) |
 | POST | `/care-plans/{id}/generate-visits` | Materialize `scheduled_visit` rows from the recurrence rule |
 | GET | `/visits?status=open&date_range=...` | List visits (filterable by status, caregiver, date range) |
+| GET | `/visits/summary` | Owner/admin and scheduler only. Agency-wide non-cancelled visit total, upcoming open/assigned/confirmed visit and assigned counts, 14 daily non-cancelled visit counts (UTC, oldest first, including today), and UTC calculation timestamp. Independent of pagination. |
 | POST | `/visits/{id}/assign` | Assign a caregiver (manual or accept an AI suggestion) |
 | GET | `/visits/{id}/suggested-caregivers` | AI-ranked replacement/assignment suggestions |
 | POST | `/visits/{id}/clock-in` | Caregiver clock-in (mobile app); triggers EVV record creation |
