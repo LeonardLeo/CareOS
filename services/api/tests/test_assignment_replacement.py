@@ -112,9 +112,7 @@ async def test_replacement_is_atomic_and_audited(
             .all()
         )
         assert len(entries) == 1
-        assert entries[0].before_state == {
-            "caregiver_id": str(original_id), "status": "confirmed"
-        }
+        assert entries[0].before_state == {"caregiver_id": str(original_id), "status": "confirmed"}
         assert entries[0].after_state == {
             "caregiver_id": str(alternative_id),
             "status": "assigned",
@@ -171,17 +169,13 @@ async def test_risk_review_detects_overlap_and_replacement_preserves_evv(
         "replacement_reason": "Cover confirmed",
     }
     for visit_id, message in [(first_id, "EVV"), (past_id, "already-started")]:
-        response = await client.post(
-            f"/v1/visits/{visit_id}/assign", headers=headers, json=payload
-        )
+        response = await client.post(f"/v1/visits/{visit_id}/assign", headers=headers, json=payload)
         assert response.status_code == 409, response.text
         assert message in response.json()["error"]["message"]
     async with tenant_session(tenant_a.agency_id) as session:
         visit = await session.get(ScheduledVisit, first_id)
         assert visit is not None and visit.caregiver_id == tenant_a.caregiver_id
         record = (
-            await session.execute(
-                select(EVVRecord).where(EVVRecord.scheduled_visit_id == first_id)
-            )
+            await session.execute(select(EVVRecord).where(EVVRecord.scheduled_visit_id == first_id))
         ).scalar_one()
         assert record.clock_in_time == start
