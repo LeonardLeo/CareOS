@@ -85,9 +85,7 @@ async def test_confirmation_requires_current_revision_and_assigned_caregiver(
         }
 
 
-async def test_replacement_requires_fresh_confirmation(
-    client, tenant_a: TenantFixture
-) -> None:
+async def test_replacement_requires_fresh_confirmation(client, tenant_a: TenantFixture) -> None:
     _, plan_id = await make_client_with_plan(tenant_a, service_code=None)
     start = datetime.now(UTC) + timedelta(days=1)
     async with tenant_session(tenant_a.agency_id) as session:
@@ -150,9 +148,7 @@ async def test_replacement_requires_fresh_confirmation(
     assert response.status_code == 409
 
 
-async def test_unconfirmed_assignment_does_not_block_evv(
-    client, tenant_a: TenantFixture
-) -> None:
+async def test_unconfirmed_assignment_does_not_block_evv(client, tenant_a: TenantFixture) -> None:
     _, plan_id = await make_client_with_plan(tenant_a, service_code=None)
     start = datetime.now(UTC) - timedelta(minutes=5)
     async with tenant_session(tenant_a.agency_id) as session:
