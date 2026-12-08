@@ -139,7 +139,8 @@ export async function seedCaregiver(): Promise<SeededCaregiver> {
         { code: "meal_prep", label: "Meal preparation" },
       ],
       visit_frequency_rule: { rrule: "FREQ=DAILY;COUNT=1", start_hour: 9 },
-      effective_start: isoDate(-1),
+      // A one-occurrence plan must start on the day the fixture needs the visit.
+      effective_start: isoDate(0),
       default_service_type_code: "T1019",
     },
     token: ownerToken,
