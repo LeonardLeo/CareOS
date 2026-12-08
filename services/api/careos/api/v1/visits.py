@@ -386,6 +386,11 @@ async def assignment_risks(
     for visit, caregiver in rows[:limit]:
         try:
             await scheduling_service.assert_assignable(session, caregiver=caregiver, visit=visit)
+            overlap = await scheduling_service.find_overlapping_visit(
+                session, caregiver_id=caregiver.id, visit=visit
+            )
+            if overlap is not None:
+                raise ComplianceGateError("Caregiver is assigned to an overlapping visit")
         except ComplianceGateError as exc:
             findings.append(
                 schemas.AssignmentRiskOut(
