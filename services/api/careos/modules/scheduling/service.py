@@ -346,11 +346,14 @@ async def assign_caregiver(
     principal: Principal,
     visit: ScheduledVisit,
     caregiver: Caregiver,
+    expected_unassigned: bool = False,
 ) -> ScheduledVisit:
     """Assign a caregiver to a visit, after the compliance gates pass."""
     # Lock visit first, then caregiver. Concurrent assignments of distinct visits to the
     # same caregiver must share a lock before checking overlap.
     visit = await _lock_visit(session, visit=visit, principal=principal)
+    if expected_unassigned and visit.caregiver_id not in {None, caregiver.id}:
+        raise ConflictError("This visit has already been assigned. Refresh the schedule.")
     locked_caregiver = (
         await session.execute(
             select(Caregiver)
