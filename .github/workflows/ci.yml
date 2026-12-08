@@ -396,7 +396,7 @@ jobs:
 
   site:
     name: Public site
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: apps/site
@@ -445,7 +445,7 @@ jobs:
 
   caregiver-app:
     name: Caregiver app (offline EVV)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # The offline clock-in path is the highest-stakes behaviour in Phase 1, and it is only
     # meaningfully testable against a real API and a real browser: the exactly-once guarantee
     # lives in the server's idempotency table, and the queueing lives in IndexedDB. So this job
