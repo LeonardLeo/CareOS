@@ -15,7 +15,6 @@ from careos.modules.scheduling.availability import availability_for
 from careos.modules.scheduling.models import CaptureMethod, ScheduledVisit, VisitStatus
 from tests.conftest import TenantFixture, make_client_with_plan
 
-
 START = datetime(2026, 12, 8, 9, tzinfo=UTC)
 
 
@@ -44,7 +43,10 @@ def interval(start: datetime, end: datetime, available: bool = True) -> dict:
             "unknown",
         ),
         ([interval(START - timedelta(hours=1), START, False)], "unknown"),
-        ([interval(START + timedelta(minutes=59), START + timedelta(hours=2), False)], "unavailable"),
+        (
+            [interval(START + timedelta(minutes=59), START + timedelta(hours=2), False)],
+            "unavailable",
+        ),
         (
             [
                 interval(
@@ -102,12 +104,16 @@ async def test_availability_roles_validation_and_stale_write(
 
     async with tenant_session(tenant_a.agency_id) as session:
         entries = (
-            await session.execute(
-                select(AuditLog).where(
-                    AuditLog.action == AuditAction.caregiver_availability_updated.value
+            (
+                await session.execute(
+                    select(AuditLog).where(
+                        AuditLog.action == AuditAction.caregiver_availability_updated.value
+                    )
                 )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         assert len(entries) == 1
         assert entries[0].actor_user_id == tenant_a.owner_id
         assert entries[0].before_state == {"windows": []}
