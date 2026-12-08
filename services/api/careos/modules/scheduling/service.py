@@ -29,9 +29,9 @@ from careos.core.ratelimit import get_rate_limiter
 from careos.core.security import Principal
 from careos.integrations.evv import registry
 from careos.integrations.evv.base import EVVPayload, TransmissionOutcome
+from careos.modules.agency.models import Role
 from careos.modules.compliance_rules import engine as rules_engine
 from careos.modules.compliance_rules.engine import Finding, Severity
-from careos.modules.agency.models import Role
 from careos.modules.credentialing.models import (
     Caregiver,
     Credential,
