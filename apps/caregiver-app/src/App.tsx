@@ -80,6 +80,18 @@ export function App() {
     };
   }, [signedIn, load]);
 
+  useEffect(() => {
+    if (!signedIn) return;
+    const refresh = () => { void load(); };
+    const visible = () => { if (document.visibilityState === "visible") refresh(); };
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [signedIn, load]);
+
   function changeLocale(next: Locale) {
     storeLocale(next);
     setLocale(next);
@@ -106,6 +118,7 @@ export function App() {
           visit={openVisit}
           sync={sync}
           onBack={() => setOpenVisitId(null)}
+          onRefresh={load}
           t={t}
           locale={locale}
         />
@@ -114,6 +127,8 @@ export function App() {
           visits={visits}
           queued={sync.pending}
           cachedAt={cachedAt}
+          online={sync.online}
+          onRefresh={load}
           onOpen={(visit) => setOpenVisitId(visit.id)}
           onSignOut={async () => {
             await endSession();
