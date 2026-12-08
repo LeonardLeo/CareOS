@@ -80,6 +80,7 @@ try {
   assert.deepEqual(errors, []);
   console.log("Workforce browser checks passed; seven screenshots captured.");
 } catch (error) {
+  console.error("Browser failed at", new URL(page.url()).pathname);
   await page.screenshot({ path: output + "/failure.png", fullPage: true });
   throw error;
 } finally {
