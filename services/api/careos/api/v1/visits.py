@@ -290,6 +290,58 @@ async def open_gaps(
     return [schemas.VisitOut.model_validate(v) for v in gaps]
 
 
+@router.get("/visits/summary", response_model=schemas.VisitSummaryOut)
+async def visit_summary(
+    principal: Principal = Depends(requires(Role.owner_admin, Role.scheduler)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.VisitSummaryOut:
+    """Agency-wide counts, independent of the visit-list pagination.
+
+    Coverage counts future open, assigned and confirmed visits. Cancelled, missed and
+    completed visits do not require future staffing. The historical series counts
+    non-cancelled visits by UTC scheduled start, including today and the prior 13 days.
+    No client or caregiver identifiers leave the database in this response.
+    """
+    now = datetime.now(UTC)
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    first = today - timedelta(days=13)
+    eligible = ScheduledVisit.status.in_(
+        (VisitStatus.open, VisitStatus.assigned, VisitStatus.confirmed)
+    )
+    future = (ScheduledVisit.scheduled_start >= now) & eligible
+    non_cancelled = ScheduledVisit.status != VisitStatus.cancelled
+
+    # All counts share one SQL statement and therefore one database snapshot.
+    # The agency predicate is explicit as well as being enforced by tenant RLS.
+    buckets = [
+        func.count().filter(
+            non_cancelled,
+            ScheduledVisit.scheduled_start >= first + timedelta(days=offset),
+            ScheduledVisit.scheduled_start < first + timedelta(days=offset + 1),
+        )
+        for offset in range(14)
+    ]
+    row = (
+        await session.execute(
+            select(
+                func.count().filter(non_cancelled),
+                func.count().filter(future),
+                func.count().filter(future, ScheduledVisit.caregiver_id.is_not(None)),
+                *buckets,
+            )
+            .select_from(ScheduledVisit)
+            .where(ScheduledVisit.agency_id == principal.agency_id)
+        )
+    ).one()
+    return schemas.VisitSummaryOut(
+        as_of=now,
+        total=row[0],
+        upcoming=row[1],
+        assigned=row[2],
+        daily_visits=list(row[3:]),
+    )
+
+
 @router.get("/visits/{visit_id}", response_model=schemas.VisitOut)
 async def get_visit(
     visit_id: uuid.UUID,
