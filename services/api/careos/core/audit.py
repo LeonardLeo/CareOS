@@ -61,6 +61,7 @@ class AuditAction(enum.StrEnum):
 
     visits_generated = "visit.generated"
     visit_assigned = "visit.assigned"
+    visit_confirmed = "visit.confirmed"
     visit_clock_in = "visit.clock_in"
     visit_clock_out = "visit.clock_out"
     #: A caregiver opening their own schedule. It returns client names and addresses, so it is
