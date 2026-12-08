@@ -28,6 +28,7 @@ from careos.integrations.routing.base import GeoPoint, RoutingAdapter
 from careos.integrations.routing.registry import get_routing_adapter
 from careos.modules.credentialing.models import Caregiver, Credential, EmploymentStatus
 from careos.modules.recruiting.ranking import Score, shift_scorer
+from careos.modules.scheduling.availability import availability_for
 from careos.modules.scheduling.models import CarePlan, Client, ScheduledVisit, VisitStatus
 from careos.modules.scheduling.service import (
     assert_assignable,
@@ -366,12 +367,18 @@ async def suggest_caregivers(
         )
         score: Score = shift_scorer.score(features)
 
-        warnings = ["Availability is not recorded. Confirm with the caregiver before assignment."]
+        warnings = []
+        if availability_for(caregiver, visit) == "unknown":
+            warnings.append(
+                "Availability is not recorded for the entire visit. "
+                "Confirm with the caregiver before assignment."
+            )
         if features.get("overtime_headroom") == 0.0:
             projected = context.projected_week_hours
             warnings.append(
                 f"Projected scheduled time is {projected:.1f}h in a UTC calendar week, "
-                f"above the {overtime_threshold:.0f}h overtime planning threshold. Verify actual hours."
+                f"above the {overtime_threshold:.0f}h overtime planning threshold. "
+                "Verify actual hours."
             )
         if context.travel_minutes is not None and context.travel_minutes > 45:
             warnings.append(
