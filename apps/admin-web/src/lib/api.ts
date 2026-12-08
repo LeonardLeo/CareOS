@@ -247,6 +247,40 @@ export interface VisitSummary {
   daily_visits: number[];
 }
 
+/** Fetch the entire bounded window, or fail instead of rendering a partial schedule. */
+export async function visitWindow(token: string, from: string, to: string): Promise<Visit[]> {
+  const pageSize = 200;
+  const maxPages = 50;
+  const visits = new Map<string, Visit>();
+  let expectedTotal: number | undefined;
+  for (let page = 1; page <= maxPages; page++) {
+    const params = new URLSearchParams({
+      date_from: from,
+      date_to: to,
+      page: String(page),
+      page_size: String(pageSize),
+    });
+    const result = await apiFetch<VisitPage>(`/v1/visits?${params}`, { token });
+    expectedTotal ??= result.page.total;
+    if (expectedTotal > pageSize * maxPages) {
+      throw new ApiError(413, "SCHEDULE_TOO_LARGE", "The schedule is too large to display safely.", {});
+    }
+    if (result.page.total !== expectedTotal || result.page.page !== page ||
+        result.page.page_size !== pageSize || result.items.length !==
+          Math.min(pageSize, Math.max(0, expectedTotal - (page - 1) * pageSize))) {
+      throw new ApiError(409, "SCHEDULE_CHANGED", "The schedule changed while loading. Reload to try again.", {});
+    }
+    for (const visit of result.items) {
+      if (visits.has(visit.id)) {
+        throw new ApiError(409, "SCHEDULE_CHANGED", "The schedule changed while loading. Reload to try again.", {});
+      }
+      visits.set(visit.id, visit);
+    }
+    if (visits.size === expectedTotal) return Array.from(visits.values());
+  }
+  throw new ApiError(409, "SCHEDULE_INCOMPLETE", "The complete schedule could not be loaded.", {});
+}
+
 export interface RankingFactor {
   factor: string;
   weight: number;
