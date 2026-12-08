@@ -57,6 +57,15 @@ try {
 
   await page.setViewportSize({ width: 390, height: 844 });
   await fit();
+  const menu = page.getByRole("button", { name: /Menu.*Assignment risks/ });
+  await menu.waitFor();
+  assert.equal(await menu.getAttribute("aria-expanded"), "false");
+  const mainTop = await page.locator("main").evaluate((element) => element.getBoundingClientRect().top);
+  assert.ok(mainTop < 250, "Navigation must not consume the first mobile viewport");
+  await menu.click();
+  assert.equal(await menu.getAttribute("aria-expanded"), "true");
+  await page.getByRole("navigation").getByRole("link", { name: "Availability" }).waitFor();
+  await menu.click();
   await page.screenshot({ path: output + "/replacement-mobile.png", fullPage: true });
   await page.getByLabel("Reason for replacement").fill("Synthetic cover confirmed");
   await page.getByLabel("I have confirmed availability, travel and the care handover.").check();
@@ -71,6 +80,41 @@ try {
   await fit();
   await page.screenshot({ path: output + "/risk-cleared-mobile.png", fullPage: true });
 
+  await page.goto(base + "/scheduling");
+  await page.getByRole("heading", { name: "Awaiting caregiver confirmation" }).waitFor();
+  await page.getByRole("row").filter({ hasText: "Avery Chen" }).waitFor();
+  await page.screenshot({ path: output + "/pending-confirmation-admin.png", fullPage: true });
+
+  const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-US" });
+  await mobileContext.addInitScript((token) => {
+    sessionStorage.setItem("careos:access", token);
+    localStorage.setItem("careos:locale", "en");
+  }, process.env.WORKFORCE_REPLACEMENT_SESSION);
+  const mobile = await mobileContext.newPage();
+  mobile.on("pageerror", (error) => errors.push(error.message));
+  try {
+    await mobile.goto("http://127.0.0.1:3001/");
+    await mobile.getByRole("heading", { name: "Upcoming assignments" }).waitFor();
+    await mobile.getByText("Synthetic Client A", { exact: true }).waitFor();
+    const confirm = mobile.getByRole("button", { name: "Confirm assignment", exact: true });
+    await confirm.waitFor();
+    await mobileContext.setOffline(true);
+    await mobile.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Confirm assignment" && b.disabled));
+    await mobile.screenshot({ path: output + "/caregiver-confirmation-offline.png", fullPage: true });
+    await mobileContext.setOffline(false);
+    await confirm.click();
+    await mobile.getByText("Assignment confirmed", { exact: true }).waitFor();
+    await mobile.screenshot({ path: output + "/caregiver-confirmation-success.png", fullPage: true });
+    await page.reload();
+    await page.getByText("No upcoming assignments awaiting confirmation", { exact: true }).waitFor();
+    await page.screenshot({ path: output + "/confirmation-cleared-admin.png", fullPage: true });
+  } catch (error) {
+    await mobile.screenshot({ path: output + "/caregiver-failure.png", fullPage: true });
+    throw error;
+  } finally {
+    await mobileContext.close();
+  }
+
   await context.addCookies([{ name: "careos_locale", value: "es", url: base }]);
   await page.goto(base + "/availability?caregiver=" + caregiver);
   await heading("Disponibilidad");
@@ -78,7 +122,7 @@ try {
   await fit();
   await page.screenshot({ path: output + "/availability-spanish-mobile.png", fullPage: true });
   assert.deepEqual(errors, []);
-  console.log("Workforce browser checks passed; seven screenshots captured.");
+  console.log("Workforce browser checks passed; eleven screenshots captured.");
 } catch (error) {
   console.error("Browser failed at", new URL(page.url()).pathname);
   await page.screenshot({ path: output + "/failure.png", fullPage: true });
