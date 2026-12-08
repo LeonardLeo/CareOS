@@ -70,6 +70,7 @@ async def _maybe_raise_volume_anomaly(
         visit_id=visit.id,
     )
 
+
 router = APIRouter(tags=["visits"])
 
 #: Days of lookahead when `/my-visits` is called with no window. Wide enough that a caregiver
@@ -409,9 +410,7 @@ async def clock_in(
         lng=payload.geo.lng if payload.geo else None,
         client_local_uuid=payload.client_local_uuid,
     )
-    await _maybe_raise_volume_anomaly(
-        request, session, principal=principal, visit=visit
-    )
+    await _maybe_raise_volume_anomaly(request, session, principal=principal, visit=visit)
 
     body = _evv_status_out(record)
     assert outcome.record is not None
@@ -456,9 +455,7 @@ async def clock_out(
         lng=payload.geo.lng if payload.geo else None,
         client_local_uuid=payload.client_local_uuid,
     )
-    await _maybe_raise_volume_anomaly(
-        request, session, principal=principal, visit=visit
-    )
+    await _maybe_raise_volume_anomaly(request, session, principal=principal, visit=visit)
 
     findings = await scheduling_service.evaluate_visit_compliance(
         session, principal=principal, visit=visit
