@@ -381,6 +381,38 @@ async def _lock_visit(
     return locked
 
 
+async def confirm_assignment(
+    session: AsyncSession,
+    *,
+    principal: Principal,
+    visit: ScheduledVisit,
+    expected_updated_at: datetime,
+) -> ScheduledVisit:
+    """Record the assigned caregiver's acknowledgment of the current visit revision."""
+    if principal.role is not Role.caregiver:
+        raise PermissionDeniedError("Only the assigned caregiver can confirm a visit")
+    visit = await _lock_visit(session, visit=visit, principal=principal)
+    if visit.updated_at != expected_updated_at:
+        raise ConflictError("The assignment has changed. Refresh your schedule.")
+    if visit.status is VisitStatus.confirmed:
+        return visit
+    if visit.status is not VisitStatus.assigned or visit.scheduled_end <= datetime.now(UTC):
+        raise ConflictError("This visit cannot be confirmed")
+    visit.status = VisitStatus.confirmed
+    await session.flush()
+    await record_audit(
+        session,
+        principal=principal,
+        agency_id=visit.agency_id,
+        action=AuditAction.visit_confirmed,
+        entity_type="scheduled_visit",
+        entity_id=visit.id,
+        before_state={"status": "assigned"},
+        after_state={"status": "confirmed", "caregiver_id": str(visit.caregiver_id)},
+    )
+    return visit
+
+
 async def find_overlapping_visit(
     session: AsyncSession, *, caregiver_id: uuid.UUID, visit: ScheduledVisit
 ) -> uuid.UUID | None:
