@@ -27,4 +27,13 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Prevent loss of recorded availability even when a downgrade is requested.
+    # A populated database needs an independently reviewed recovery/export plan.
+    bind = op.get_bind()
+    bind.execute(sa.text("LOCK TABLE caregiver IN ACCESS EXCLUSIVE MODE"))
+    populated = bind.execute(
+        sa.text("SELECT EXISTS (SELECT 1 FROM caregiver WHERE availability_windows <> '[]'::jsonb)")
+    ).scalar_one()
+    if populated:
+        raise RuntimeError("Downgrade refused: caregiver availability records would be lost")
     op.drop_column("caregiver", "availability_windows")
