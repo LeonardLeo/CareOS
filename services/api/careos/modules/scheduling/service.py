@@ -381,6 +381,30 @@ async def _lock_visit(
     return locked
 
 
+async def find_overlapping_visit(
+    session: AsyncSession, *, caregiver_id: uuid.UUID, visit: ScheduledVisit
+) -> uuid.UUID | None:
+    """Find a conflicting visit using the same rule as assignment and matching."""
+    return (
+        (
+            await session.execute(
+                select(ScheduledVisit.id)
+                .where(
+                    ScheduledVisit.caregiver_id == caregiver_id,
+                    ScheduledVisit.id != visit.id,
+                    ScheduledVisit.status.notin_([VisitStatus.cancelled, VisitStatus.missed]),
+                    ScheduledVisit.scheduled_start < visit.scheduled_end,
+                    ScheduledVisit.scheduled_end > visit.scheduled_start,
+                )
+                .order_by(ScheduledVisit.scheduled_start, ScheduledVisit.id)
+                .limit(1)
+            )
+        )
+        .scalars()
+        .first()
+    )
+
+
 async def assign_caregiver(
     session: AsyncSession,
     *,
@@ -439,21 +463,7 @@ async def assign_caregiver(
 
     # Double-booking check. A caregiver physically cannot be in two homes at once, and a
     # schedule that claims otherwise produces two EVV records the state will reject.
-    overlapping = (
-        (
-            await session.execute(
-                select(ScheduledVisit.id).where(
-                    ScheduledVisit.caregiver_id == caregiver.id,
-                    ScheduledVisit.id != visit.id,
-                    ScheduledVisit.status.notin_([VisitStatus.cancelled, VisitStatus.missed]),
-                    ScheduledVisit.scheduled_start < visit.scheduled_end,
-                    ScheduledVisit.scheduled_end > visit.scheduled_start,
-                )
-            )
-        )
-        .scalars()
-        .first()
-    )
+    overlapping = await find_overlapping_visit(session, caregiver_id=caregiver.id, visit=visit)
     if overlapping is not None:
         raise ConflictError(
             "Caregiver is already assigned to an overlapping visit",
