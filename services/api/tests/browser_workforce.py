@@ -22,7 +22,7 @@ async def wait_ready(url: str) -> None:
         for _ in range(100):
             try:
                 response = await client.get(url, timeout=2)
-                if response.status_code < 500:
+                if response.is_success:
                     return
             except httpx.RequestError:
                 pass
@@ -110,12 +110,18 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path) -> Non
             browser = await asyncio.create_subprocess_exec(
                 "node", "scripts/check-workforce-browser.mjs", cwd=WEB, env=env
             )
+            processes.append(browser)
             assert await asyncio.wait_for(browser.wait(), timeout=150) == 0
             async with tenant_session(tenant_a.agency_id) as session:
                 updated = await session.get(ScheduledVisit, visit_id)
                 assert updated is not None
                 assert updated.caregiver_id == alternative_id
                 assert updated.status == VisitStatus.assigned
+        except Exception:
+            # Disposable synthetic data only. Include server diagnostics on failed CI runs.
+            print((tmp_path / "api.log").read_text()[-8000:])
+            print((tmp_path / "web.log").read_text()[-8000:])
+            raise
         finally:
             for process in reversed(processes):
                 if process.returncode is None:
