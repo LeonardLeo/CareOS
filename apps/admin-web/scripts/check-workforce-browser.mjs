@@ -32,7 +32,7 @@ async function fit() {
 try {
   await page.goto(base + "/availability?caregiver=" + caregiver);
   await heading("Availability");
-  await page.getByRole("heading", { name: "No availability recorded" }).count();
+  await page.getByText("No availability recorded", { exact: true }).waitFor();
   await page.getByLabel("Start (UTC)", { exact: true }).fill(process.env.WORKFORCE_START);
   await page.getByLabel("End (UTC)", { exact: true }).fill(process.env.WORKFORCE_END);
   await page.locator("#available").selectOption("false");
@@ -46,6 +46,7 @@ try {
   await heading("Assignment risks");
   const risk = page.getByRole("row").filter({ hasText: "Morgan Reed" });
   await risk.getByText(/unavailable/i).waitFor();
+  await fit();
   await page.screenshot({ path: output + "/assignment-risks-desktop.png", fullPage: true });
   await risk.getByRole("link", { name: "Review replacement" }).click();
   await heading("Replace caregiver");
