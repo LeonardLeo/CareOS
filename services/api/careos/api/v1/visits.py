@@ -379,7 +379,11 @@ async def assign(
         raise NotFoundError("Caregiver not found")
 
     visit = await scheduling_service.assign_caregiver(
-        session, principal=principal, visit=visit, caregiver=caregiver
+        session,
+        principal=principal,
+        visit=visit,
+        caregiver=caregiver,
+        expected_unassigned=payload.expected_unassigned,
     )
     return schemas.VisitOut.model_validate(visit)
 
