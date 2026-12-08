@@ -60,7 +60,8 @@ async def test_concurrent_overlapping_assignments_have_one_winner(tenant_a: Tena
 
 
 @pytest.mark.parametrize(
-    "status", [VisitStatus.in_progress, VisitStatus.completed, VisitStatus.cancelled, VisitStatus.missed]
+    "status",
+    [VisitStatus.in_progress, VisitStatus.completed, VisitStatus.cancelled, VisitStatus.missed],
 )
 async def test_assignment_cannot_reopen_protected_status(tenant_a: TenantFixture, status):
     visit_id, _ = await _two_visits(tenant_a)
