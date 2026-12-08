@@ -273,6 +273,10 @@ class AssignRequest(BaseModel):
     replacement_reason: str | None = Field(default=None, min_length=1, max_length=500)
 
 
+class ConfirmVisitRequest(BaseModel):
+    expected_updated_at: AwareDatetime
+
+
 class GeoPoint(BaseModel):
     lat: Annotated[float, Field(ge=-90, le=90)]
     lng: Annotated[float, Field(ge=-180, le=180)]
@@ -346,6 +350,7 @@ class MyVisitOut(BaseModel):
     authorized_tasks: list[Any]
     clock_in_time: datetime | None
     clock_out_time: datetime | None
+    updated_at: datetime
 
 
 class ComplianceFindingOut(BaseModel):
