@@ -148,3 +148,39 @@ async def test_replacement_requires_fresh_confirmation(
         json={"expected_updated_at": revision},
     )
     assert response.status_code == 409
+
+
+async def test_unconfirmed_assignment_does_not_block_evv(
+    client, tenant_a: TenantFixture
+) -> None:
+    _, plan_id = await make_client_with_plan(tenant_a, service_code=None)
+    start = datetime.now(UTC) - timedelta(minutes=5)
+    async with tenant_session(tenant_a.agency_id) as session:
+        visit = ScheduledVisit(
+            agency_id=tenant_a.agency_id,
+            care_plan_id=plan_id,
+            caregiver_id=tenant_a.caregiver_id,
+            scheduled_start=start,
+            scheduled_end=start + timedelta(hours=1),
+            status=VisitStatus.assigned,
+        )
+        session.add(visit)
+        await session.flush()
+        visit_id = visit.id
+        revision = visit.updated_at.isoformat()
+
+    headers = tenant_a.headers(Role.caregiver)
+    path = f"/v1/visits/{visit_id}"
+    response = await client.post(
+        path + "/clock-in",
+        headers={**headers, "Idempotency-Key": "confirmation-not-required"},
+        json={"timestamp": start.isoformat(), "capture_method": "mobile_gps"},
+    )
+    assert response.status_code == 201, response.text
+    response = await client.post(
+        path + "/confirm", headers=headers, json={"expected_updated_at": revision}
+    )
+    assert response.status_code == 409
+    async with tenant_session(tenant_a.agency_id) as session:
+        visit = await session.get(ScheduledVisit, visit_id)
+        assert visit is not None and visit.status == VisitStatus.in_progress
