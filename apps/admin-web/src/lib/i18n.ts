@@ -150,11 +150,11 @@ const EN = {
     unfilledShifts2WeeksCaption: "Unfilled shifts in the next two weeks",
     selectUnfilledShift: "Select an unfilled shift",
     selectShiftDetail: "Ranked caregivers and the reasoning behind each score will appear here.",
-    nobodyCanTakeVisit: "Nobody can take this visit right now",
+    nobodyCanTakeVisit: "No eligible candidates found",
     nobodyCanTakeDetail:
-      "Everyone is unavailable, double-booked, or blocked by a compliance gate — an uncleared exclusion check or an expired credential. Check the credentialing queue.",
+      "Check for overlapping bookings, missing qualifications and screening restrictions. Caregiver availability is not verified by this search.",
     suggestions: "Suggestions",
-    onlyCompliantListed: "{when} · only caregivers who pass every compliance gate are listed",
+    onlyCompliantListed: "{when} · listed caregivers passed the configured assignment checks. Confirm availability and travel before assigning.",
     factorsConsidered: "{count} factors considered",
     assignNamed: "Assign {name}",
     couldNotLoadScheduling: "Could not load scheduling data.",
@@ -791,12 +791,12 @@ const ES: Record<StringKey, string> = {
     selectUnfilledShift: "Seleccione un turno sin cubrir",
     selectShiftDetail:
       "Aquí aparecerán los cuidadores clasificados y el razonamiento de cada puntuación.",
-    nobodyCanTakeVisit: "Nadie puede tomar esta visita en este momento",
+    nobodyCanTakeVisit: "No se encontraron candidatos aptos",
     nobodyCanTakeDetail:
-      "Todos están no disponibles, con doble reserva o bloqueados por un control de cumplimiento — una verificación de exclusión sin aprobar o una credencial vencida. Revise la cola de credenciales.",
+      "Revise las reservas coincidentes, las credenciales faltantes y las restricciones de verificación. Esta búsqueda no confirma la disponibilidad.",
     suggestions: "Sugerencias",
     onlyCompliantListed:
-      "{when} · solo se listan los cuidadores que superan todos los controles de cumplimiento",
+      "{when} · los cuidadores listados superaron las comprobaciones de asignación configuradas. Confirme la disponibilidad y el traslado antes de asignar.",
     factorsConsidered: "{count} factores considerados",
     assignNamed: "Asignar a {name}",
     couldNotLoadScheduling: "No se pudieron cargar los datos de horarios.",
