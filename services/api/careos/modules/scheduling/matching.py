@@ -371,7 +371,7 @@ async def suggest_caregivers(
             projected = context.projected_week_hours
             warnings.append(
                 f"Projected scheduled time is {projected:.1f}h in a UTC calendar week, "
-                f"above the {overtime_threshold:.0f}h planning threshold. Verify actual hours."
+                f"above the {overtime_threshold:.0f}h overtime planning threshold. Verify actual hours."
             )
         if context.travel_minutes is not None and context.travel_minutes > 45:
             warnings.append(
