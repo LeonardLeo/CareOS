@@ -295,6 +295,28 @@ export interface CaregiverSuggestion {
   warnings: string[];
 }
 
+export interface AvailabilityWindow {
+  start: string;
+  end: string;
+  available: boolean;
+}
+
+export interface AvailabilityUpdate {
+  windows: AvailabilityWindow[];
+}
+
+export interface AssignmentRiskPage {
+  items: {
+    visit_id: string;
+    caregiver_id: string;
+    scheduled_start: string;
+    scheduled_end: string;
+    reason: string;
+  }[];
+  scanned: number;
+  next_offset: number | null;
+}
+
 export interface Caregiver {
   id: string;
   legal_name: string;
@@ -472,6 +494,27 @@ export const api = {
     }),
 
   caregivers: (token: string) => apiFetch<Caregiver[]>("/v1/caregivers", { token }),
+
+  availability: (token: string, caregiverId: string) =>
+    apiFetch<AvailabilityUpdate>(`/v1/caregivers/${caregiverId}/availability`, { token }),
+
+  replaceAvailability: (
+    token: string,
+    caregiverId: string,
+    windows: AvailabilityWindow[],
+    expectedWindows: AvailabilityWindow[],
+  ) =>
+    apiFetch<AvailabilityUpdate>(`/v1/caregivers/${caregiverId}/availability`, {
+      token,
+      method: "PATCH",
+      body: { windows, expected_windows: expectedWindows },
+    }),
+
+  assignmentRisks: (token: string, offset: number, horizonDays: number) =>
+    apiFetch<AssignmentRiskPage>(
+      `/v1/visits/assignment-risks?offset=${offset}&horizon_days=${horizonDays}&limit=50`,
+      { token },
+    ),
 
   visitCompliance: (token: string, visitId: string) =>
     apiFetch<ComplianceFinding[]>(`/v1/visits/${visitId}/compliance`, { token }),
