@@ -381,6 +381,59 @@ jobs:
         working-directory: apps/admin-web
         run: npm run build
 
+  workforce-browser:
+    name: Workforce browser (real API and database)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/admin-web/package-lock.json
+      - name: Install API
+        working-directory: services/api
+        run: pip install -e ".[dev]"
+      - name: Install and build admin
+        working-directory: apps/admin-web
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+      - name: Run workforce journey
+        working-directory: services/api
+        env:
+          PGHOST: localhost
+          PGPORT: "5432"
+          PGPASSWORD: postgres
+          CAREOS_TEST_DB: careos_workforce_browser
+        run: pytest tests/browser_workforce.py -v
+      - name: Preserve browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workforce-browser-evidence
+          path: apps/admin-web/workforce-browser-artifacts/
+          if-no-files-found: warn
+
   site:
     name: Public site
     runs-on: ubuntu-24.04
