@@ -65,6 +65,9 @@ export default async function SchedulingPage({
       visitWindow(session.token, startDate, end.toISOString().slice(0, 10)),
     ]);
 
+    const awaitingConfirmation = allVisits.filter((v) => v.status === "assigned" && v.caregiver_id && new Date(v.scheduled_start).getTime() >= Date.now());
+    const caregiverNames = new Map((await api.caregivers(session.token)).map((c) => [c.id, c.legal_name]));
+
     const selected = selectedVisitId
       ? (gaps.find((v) => v.id === selectedVisitId) ?? null)
       : null;
@@ -120,6 +123,20 @@ export default async function SchedulingPage({
           subtitle={t("next7DaysSubtitle")}
         >
           <ScheduleTimeline visits={timeline} days={7} startDate={startDate} selectedId={selected?.id} t={t} />
+        </Card>
+
+        <Card title={t("pendingConfirmationTitle")} subtitle={t("pendingConfirmationSubtitle")}>
+          {awaitingConfirmation.length === 0 ? <EmptyState title={t("pendingConfirmationEmpty")} /> : (
+            <Table headers={[t("colWhen"), t("colCaregiver"), ""]} caption={t("pendingConfirmationTitle")}>
+              {awaitingConfirmation.map((visit) => (
+                <tr key={visit.id}>
+                  <td>{formatDateTime(visit.scheduled_start)}</td>
+                  <td>{caregiverNames.get(visit.caregiver_id ?? "") ?? visit.caregiver_id}</td>
+                  <td><Link className="button button--secondary button--small" href={`/assignment-risks/${visit.id}`}>{t("pendingConfirmationAction")}</Link></td>
+                </tr>
+              ))}
+            </Table>
+          )}
         </Card>
 
         <div className="grid-2">
