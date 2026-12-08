@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AssignmentConfirmation } from "@/components/AssignmentConfirmation";
 import type { MyVisit } from "@/lib/api";
 import { captureLocation } from "@/lib/geo";
 import type { Translator } from "@/lib/i18n";
@@ -27,12 +28,14 @@ export function Visit({
   visit,
   sync,
   onBack,
+  onRefresh,
   t,
   locale,
 }: {
   visit: MyVisit;
   sync: SyncApi;
   onBack: () => void;
+  onRefresh: () => Promise<void>;
   t: Translator;
   locale: string;
 }) {
@@ -82,6 +85,7 @@ export function Visit({
         </p>
 
         <div className="stack">
+          {!clockedIn && <AssignmentConfirmation visit={visit} online={sync.online} onRefresh={onRefresh} t={t} />}
           {clockedOut && (
             <div className="note note--done">
               <div className="note__title">{t("visitComplete")}</div>
