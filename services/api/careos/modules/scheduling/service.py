@@ -51,6 +51,9 @@ PUBLICLY_FUNDED_PAYER_TYPES = frozenset({"medicaid_waiver", "medicare_advantage"
 #: generate an unbounded number of rows.
 MAX_GENERATED_VISITS = 500
 
+#: Bound the number of historical occurrences inspected while preserving the plan anchor.
+MAX_SCANNED_OCCURRENCES = 100_000
+
 #: Volume abuse signal from `05_API_Specification.md` Section 9. Clock-in/out are never
 #: refused for this — the exception is how a human learns about it.
 ANOMALOUS_VOLUME_RULE = "evv.anomalous_volume"
@@ -150,31 +153,44 @@ def _materialize_occurrences(
             details={"expected": "visit_frequency_rule.rrule (an iCalendar RRULE string)"},
         )
 
-    start_hour = int(rule.get("start_hour", 9))
-    start_minute = int(rule.get("start_minute", 0))
-    dtstart = datetime.combine(
-        max(window.start, plan_start),
-        datetime.min.time().replace(hour=start_hour, minute=start_minute),
-        tzinfo=UTC,
-    )
-    window_end = datetime.combine(window.end, datetime.max.time(), tzinfo=UTC)
+    if window.end < window.start:
+        raise ValidationError("Visit generation window ends before it starts")
+    if window.end < plan_start:
+        return []
 
     try:
-        occurrences = list(
-            rrulestr(rrule_text, dtstart=dtstart).between(dtstart, window_end, inc=True)
-        )
-    except (ValueError, TypeError) as exc:
+        start_hour = int(rule.get("start_hour", 9))
+        start_minute = int(rule.get("start_minute", 0))
+        clock = datetime.min.time().replace(hour=start_hour, minute=start_minute)
+        # Anchor recurrence to the care plan, not to the requested generation window.
+        # Otherwise COUNT and INTERVAL silently restart whenever the scheduler changes dates.
+        dtstart = datetime.combine(plan_start, clock, tzinfo=UTC)
+        window_start = datetime.combine(max(window.start, plan_start), datetime.min.time(), UTC)
+        window_end = datetime.combine(window.end, datetime.max.time(), UTC)
+        recurrence = rrulestr(rrule_text, dtstart=dtstart)
+        occurrences: list[datetime] = []
+        for index, occurrence in enumerate(recurrence):
+            if occurrence > window_end:
+                break
+            # A historical, high-frequency rule must not monopolise a request.
+            if index >= MAX_SCANNED_OCCURRENCES:
+                raise ConflictError(
+                    "Recurrence expansion exceeded the scan limit",
+                    details={"limit": MAX_SCANNED_OCCURRENCES},
+                )
+            if occurrence >= window_start:
+                occurrences.append(occurrence)
+                if len(occurrences) > MAX_GENERATED_VISITS:
+                    raise ConflictError(
+                        "Recurrence rule exceeds the visit limit for a single call",
+                        details={"limit": MAX_GENERATED_VISITS},
+                    )
+    except (ValueError, TypeError, OverflowError) as exc:
         raise ConflictError(
-            f"Care plan recurrence rule is not a valid RRULE: {exc}",
+            f"Care plan recurrence rule is not valid: {exc}",
             details={"rrule": rrule_text},
         ) from exc
 
-    if len(occurrences) > MAX_GENERATED_VISITS:
-        raise ConflictError(
-            f"Recurrence rule would generate {len(occurrences)} visits, above the "
-            f"{MAX_GENERATED_VISITS} limit for a single call",
-            details={"generated": len(occurrences), "limit": MAX_GENERATED_VISITS},
-        )
     return occurrences
 
 
@@ -191,6 +207,20 @@ async def generate_visits(
     Visits inherit the plan's service code and the client's state and payer type at
     generation time. That denormalization is deliberate — see `ScheduledVisit`'s docstring.
     """
+    # Serialize generation for this plan through the tenant-scoped transaction.
+    # A second request cannot inspect existing visits until the first has committed.
+    locked_plan = (
+        await session.execute(
+            select(CarePlan)
+            .where(CarePlan.id == care_plan.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if locked_plan is None:
+        raise NotFoundError("Care plan not found")
+    care_plan = locked_plan
+
     client = await session.get(Client, care_plan.client_id)
     if client is None:
         raise NotFoundError("Care plan references a client that does not exist")
@@ -225,6 +255,10 @@ async def generate_visits(
                 },
             )
 
+    if care_plan.effective_end is not None:
+        if window.start > care_plan.effective_end:
+            return []
+        window = GenerationWindow(window.start, min(window.end, care_plan.effective_end))
     occurrences = _materialize_occurrences(
         care_plan.visit_frequency_rule, window, care_plan.effective_start
     )
