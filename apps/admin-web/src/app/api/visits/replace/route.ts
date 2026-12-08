@@ -6,7 +6,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(request: Request) {
   const session = await getSession();
-  if (!session) return NextResponse.redirect(new URL("/login", request.url), { status: 303 });
+  if (!session) return new NextResponse(null, { status: 303, headers: { Location: "/login" } });
   const form = await request.formData();
   const visit = String(form.get("visit_id") ?? "");
   const caregiver = String(form.get("caregiver_id") ?? "");
@@ -26,5 +26,8 @@ export async function POST(request: Request) {
   } catch {
     destination.searchParams.set("error", "1");
   }
-  return NextResponse.redirect(destination, { status: 303 });
+  return new NextResponse(null, {
+    status: 303,
+    headers: { Location: destination.pathname + destination.search },
+  });
 }
