@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import Link from "next/link";
 import { Card, InfoNote, SeverityBadge } from "@/components/ui";
 import { RecoveryForm } from "@/components/RecoveryForm";
 import { LocalDigestInput } from "@/components/LocalDigestInput";
@@ -10,6 +11,7 @@ export function RecoveryIntegrityPanel({view,caseId,closed,t,role,userId}: {
 }) {
   return <Card title={t("integrityTitle")}>
     <p className="small muted">{t("integrityNotice")}</p>
+    {view.artifacts.some(a=>a.latest_observation) && <Link className="button button--secondary" href={`/exceptions/recovery/${caseId}/history?kind=integrity`}>{t("integrityHistory")}</Link>}
     {view.referral_blocked && <InfoNote title={t("integrityReferralBlocked")} detail={t("integrityReferralNotice")} />}
     {view.truncated && <InfoNote title={t("integrityLimit")} />}
     {view.artifacts.length === 0 && <p className="muted">{t("integrityNoArtifacts")}</p>}

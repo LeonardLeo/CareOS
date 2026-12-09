@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { chromium } from "playwright";
 
 const base = "http://127.0.0.1:3100";
@@ -56,7 +57,9 @@ try {
   await reviewer.getByRole("button", { name: "Record association decision" }).click();
   await reviewer.getByText("Administrative association confirmed", { exact: true }).waitFor();
   await reviewer.screenshot({ path: output + "/assisted-recovery-association-confirmed.png", fullPage: true });
-  await reviewerContext.close();
+  await reviewer.getByRole("link", { name: "Association review history" }).click();
+  await reviewer.getByRole("heading", { name: "Recorded investigation history", level: 1 }).waitFor();
+  await reviewer.screenshot({ path: output + "/assisted-recovery-association-history.png", fullPage: true });
   await page.goto(caseUrl);
   await page.getByText("Administrative association confirmed", { exact: true }).waitFor();
   await screenshot("mobile-report");
@@ -66,7 +69,9 @@ try {
   await page.getByLabel("Event type").selectOption("external_artifact_registered");
   await page.locator("#event-note").fill("Synthetic external evidence reference.");
   await page.getByLabel("External artifact reference").fill("artifact-01");
-  await page.getByLabel("Reported SHA-256 digest").fill("a".repeat(64));
+  const syntheticBytes = Buffer.from("synthetic-local-evidence-bytes-do-not-upload");
+  const expectedDigest = createHash("sha256").update(syntheticBytes).digest("hex");
+  await page.getByLabel("Reported SHA-256 digest").fill(expectedDigest);
   await page.getByLabel("External custodian reference").fill("office-01");
   await page.getByLabel("Event type").selectOption("external_transfer_recorded");
   await page.getByLabel("Previous custodian reference (transfer only)").fill("unknown-office");
@@ -78,6 +83,28 @@ try {
   await page.getByRole("button", { name: "Record investigation event" }).click();
   await page.getByText("Synthetic external evidence reference.", { exact: true }).waitFor();
   await screenshot("custody-log");
+  await page.getByText("Correction referral blocked by artifact integrity concerns", { exact: true }).first().waitFor();
+  await reviewer.goto(caseUrl);
+  await reviewer.locator("summary").filter({hasText:"Record digest observation"}).click();
+  await reviewer.getByLabel("Compute SHA-256 locally (optional)").setInputFiles({name:"synthetic-private-name.txt",mimeType:"text/plain",buffer:syntheticBytes});
+  await reviewer.waitForFunction(expected=>document.querySelector(\'input[name="observed_sha256"]\')?.value===expected,expectedDigest);
+  await reviewer.getByLabel("Digest observation rationale (required)").fill("Synthetic independent local digest computation.");
+  await reviewer.getByLabel("I independently observed this digest. I understand CareOS has not verified the file or its provenance.").check();
+  await reviewer.screenshot({path:output+"/assisted-recovery-digest-observation.png",fullPage:true});
+  const requestPromise = reviewer.waitForRequest(req=>req.method()==="POST"&&req.url().endsWith("/api/exceptions/recovery/integrity"));
+  await reviewer.getByRole("button",{name:"Record digest observation"}).click();
+  const submitted = await requestPromise;
+  const submittedBody = submitted.postData() ?? "";
+  assert.ok(submittedBody.includes(expectedDigest));
+  assert.ok(!submittedBody.includes("synthetic-private-name.txt"));
+  assert.ok(!submittedBody.includes("synthetic-local-evidence-bytes-do-not-upload"));
+  await reviewer.getByText("Reported and observed digests match",{exact:true}).waitFor();
+  await reviewer.screenshot({path:output+"/assisted-recovery-digest-match.png",fullPage:true});
+  await reviewer.getByRole("link",{name:"Digest observation history"}).click();
+  await reviewer.getByRole("heading",{name:"Recorded investigation history",level:1}).waitFor();
+  await reviewer.screenshot({path:output+"/assisted-recovery-digest-history.png",fullPage:true});
+  await reviewerContext.close();
+  await page.goto(caseUrl);
   await page.getByLabel("Administrative disposition").selectOption("external_followup");
   await page.getByLabel("Documented outcome (required)", { exact: true }).fill("Authorized office follow-up arranged.");
   await page.getByRole("button", { name: "Document outcome and close report" }).click();

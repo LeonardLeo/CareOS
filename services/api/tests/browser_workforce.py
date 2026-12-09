@@ -412,6 +412,17 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                 assert association.actor_user_id == reviewer_id
                 assert association.after_state is not None
                 assert association.after_state["identity_verified"] is False
+                digest = (
+                    await session.execute(
+                        select(AuditLog).where(
+                            AuditLog.action == AuditAction.evv_recovery_digest_observed.value
+                        )
+                    )
+                ).scalar_one()
+                assert digest.actor_user_id == reviewer_id
+                assert digest.after_state is not None
+                assert digest.after_state["matches_reported_digest"] is True
+                assert digest.after_state["file_verified_by_server"] is False
                 evv_after = (await session.execute(select(EVVRecord.id))).scalars().all()
                 assert set(evv_before) == set(evv_after)
         except Exception:

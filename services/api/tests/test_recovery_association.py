@@ -118,6 +118,15 @@ async def test_association_preserves_intake_and_invalidates_reconciliation(
     assert detail["report"]["visit_id"] is None
     assert detail["effective_visit_id"] == str(visit)
     assert detail["association"]["decision"] == confirmed
+    history = await client.get(url + "/history", headers=reviewer, params={"limit": 1})
+    assert history.status_code == 200, history.text
+    assert history.json()["items"][0]["sequence"] == 2
+    assert history.json()["next_before_sequence"] == 2
+    old = await client.get(
+        url + "/history", headers=reviewer, params={"limit": 1, "before_sequence": 2}
+    )
+    assert old.json()["items"][0]["decision"] == rejected
+    assert old.json()["next_before_sequence"] is None
     denied = await client.post(url, headers=owner, json=_request(other))
     assert denied.status_code == 409
     await close_source(client, owner, source)

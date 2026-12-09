@@ -463,6 +463,7 @@ export interface RecoveryDigestObservation {
 }
 export interface RecoveryDigestRecord {
   observation_id: string;
+  sequence: number;
   observation: RecoveryDigestObservation;
   recorded_by_user_id: string;
   recorded_at: string;
@@ -501,6 +502,7 @@ export interface RecoveryAssociationDecision {
 }
 export interface RecoveryAssociation {
   request_id: string;
+  sequence: number;
   request: RecoveryAssociationRequest;
   requested_by_user_id: string;
   requested_at: string;
@@ -882,6 +884,14 @@ export const api = {
     apiFetch<RecoveryIntegrityView>(`/v1/offline-recovery-cases/${id}/integrity`, { token }),
   observeRecoveryDigest: (token: string, id: string, body: RecoveryDigestObservation) =>
     apiFetch<RecoveryDigestRecord>(`/v1/offline-recovery-cases/${id}/integrity`, { token, method: "POST", body }),
+  recoveryAssociationHistory: (token: string, id: string, before?: number) =>
+    apiFetch<{ items: RecoveryAssociation[]; next_before_sequence: number | null }>(
+      `/v1/offline-recovery-cases/${id}/association/history${before ? "?before_sequence=" + before : ""}`, { token },
+    ),
+  recoveryIntegrityHistory: (token: string, id: string, before?: number) =>
+    apiFetch<{ items: RecoveryDigestRecord[]; next_before_sequence: number | null }>(
+      `/v1/offline-recovery-cases/${id}/integrity/history${before ? "?before_sequence=" + before : ""}`, { token },
+    ),
   requestRecoveryAssociation: (token: string, id: string, body: RecoveryAssociationRequest) =>
     apiFetch<{ request_id: string }>(`/v1/offline-recovery-cases/${id}/association`, { token, method: "POST", body }),
   decideRecoveryAssociation: (token: string, id: string, body: RecoveryAssociationDecision) =>
