@@ -1739,3 +1739,27 @@ main:focus-visible {
 @media (max-width: 40rem) {
   .schedule-details__item { flex-wrap: wrap; }
 }
+
+
+/* Responsive operational records: actions stay beside their record on any viewport. */
+.availability-records, .gap-list { list-style: none; margin: 0; padding: 0; }
+.availability-record { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(5.5rem, .55fr) auto; gap: var(--space-3); align-items: center; padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
+.availability-record:last-child, .gap-list__item:last-child { border-bottom: 0; }
+.availability-record__time { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+.availability-record__time strong { font-size: var(--text-sm); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
+.availability-tool { border-top: 1px solid var(--border); padding: var(--space-3) 0; }
+.availability-tool:first-child { border-top: 0; padding-top: 0; }
+.availability-tool summary { cursor: pointer; font-weight: var(--weight-semibold); padding: var(--space-2) 0; min-height: 44px; }
+.availability-tool > p { margin: 0 0 var(--space-3); }
+.availability-tool[open] > summary { color: var(--accent); }
+.gap-list__item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
+.gap-list__item[data-selected="true"] { background: var(--accent-wash); }
+.gap-list__info { display: flex; flex-direction: column; min-width: 0; gap: var(--space-1); overflow-wrap: anywhere; }
+.gap-list__meta { flex-wrap: wrap; }
+@media (max-width: 40rem) {
+  .availability-record { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .availability-record form { min-width: 0; }
+  .availability-record form .button { width: 100%; min-height: 44px; white-space: normal; }
+  .gap-list__item { align-items: stretch; flex-direction: column; }
+  .gap-list__item .button { min-height: 44px; white-space: normal; }
+}
