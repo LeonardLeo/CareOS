@@ -142,7 +142,9 @@ async def list_visits(
             lower = datetime.combine(date_from, datetime.min.time(), tzinfo=UTC)
             filters.append(ScheduledVisit.scheduled_end > lower)
         else:
-            filters.append(func.date(func.timezone("UTC", ScheduledVisit.scheduled_start)) >= date_from)
+            filters.append(
+                func.date(func.timezone("UTC", ScheduledVisit.scheduled_start)) >= date_from
+            )
     if date_to is not None:
         filters.append(func.date(func.timezone("UTC", ScheduledVisit.scheduled_start)) <= date_to)
 
