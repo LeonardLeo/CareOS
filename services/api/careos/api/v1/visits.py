@@ -694,6 +694,32 @@ async def compliance_exception_summary(
     )
 
 
+@router.get(
+    "/compliance-exceptions/{exception_id}/offline-evidence",
+    response_model=schemas.OfflineEvidenceReview,
+)
+async def read_offline_evidence(
+    exception_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.OfflineEvidenceReview:
+    case, entry = await offline_review.read_case(
+        session, principal=principal, exception_id=exception_id
+    )
+    state = entry.after_state or {}
+    return schemas.OfflineEvidenceReview(
+        receipt_id=case.entity_id,
+        visit_id=uuid.UUID(state["visit_id"]),
+        caregiver_id=uuid.UUID(state["caregiver_id"]),
+        submitted_at=entry.occurred_at,
+        evidence=schemas.OfflineEvidenceRequest.model_validate(state["evidence"]),
+        resolved_at=case.resolved_at,
+        resolution_note=case.details.get("resolution_note"),
+    )
+
+
 @router.post(
     "/compliance-exceptions/{exception_id}/resolve",
     response_model=schemas.ComplianceExceptionOut,
