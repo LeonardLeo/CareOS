@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AvailabilityLeaveForm } from "@/components/availability-leave-form";
 import { AvailabilitySeriesForm } from "@/components/availability-series-form";
 import { Card, EmptyState, ErrorNote, SeverityBadge, Table } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
@@ -61,6 +62,11 @@ export default async function AvailabilityPage({
         {selected && canEdit && windows.length < 100 && (
           <Card title={t("seriesTitle")} subtitle={t("seriesSubtitle")}>
             <AvailabilitySeriesForm key={selected.id + expected} caregiverId={selected.id} windows={windows} locale={locale} />
+          </Card>
+        )}
+        {selected && canEdit && (
+          <Card title={t("leaveTitle")} subtitle={t("leaveSubtitle")}>
+            <AvailabilityLeaveForm key={selected.id + expected} caregiverId={selected.id} windows={windows} locale={locale} />
           </Card>
         )}
         {selected && (
