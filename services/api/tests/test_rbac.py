@@ -184,6 +184,9 @@ EXPECTED_ACCESS: dict[str, list[str]] = {
     "POST /v1/visits/{visit_id}/assign": ["owner_admin", "scheduler"],
     "POST /v1/visits/{visit_id}/confirm": ["caregiver"],
     "POST /v1/visits/{visit_id}/offline-evidence": ["caregiver"],
+    "GET /v1/compliance-exceptions/{exception_id}/offline-evidence": [
+        "auditor", "clinical_supervisor", "owner_admin", "scheduler"
+    ],
     "POST /v1/visits/{visit_id}/clock-in": ["caregiver", "owner_admin", "scheduler"],
     "POST /v1/visits/{visit_id}/clock-out": ["caregiver", "owner_admin", "scheduler"],
     # --- CareOS platform console -----------------------------------------------------
