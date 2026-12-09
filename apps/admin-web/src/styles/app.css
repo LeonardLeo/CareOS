@@ -975,8 +975,14 @@
 .suggestion__actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-3);
   margin-top: var(--space-3);
+}
+.suggestion__actions > .button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
 }
 
 /* --- Buttons and forms --------------------------------------------------- */

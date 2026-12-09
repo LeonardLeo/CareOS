@@ -470,3 +470,13 @@ legacy referral bypass, no raw-file browser submission, and history. Combined fi
 verification and visual inspection of digest/history screens remain required.
 No new migrations, actual evidence storage, accepted EVV mutation, financial action
 or vendor transmission. See API specification and release gates.
+
+Intermediate run 48368506839 passed the expanded real browser journey (23.84 s),
+including local SHA-256 computation and inspection of the submitted multipart body:
+synthetic filename and bytes were absent, digest present. Retrieved artifact 16315374802
+(61 screenshots), inspected digest observation, match, digest history and association
+history. Both history captures were 438 px wide at a 390 px viewport because action
+links did not wrap. Shared action-row wrapping is now corrected and browser assertions
+require viewport containment. The digest case view remains lengthy on mobile. Later
+run 48368972509 identified two response-model type conversion errors; converted UUID
+and nested schema explicitly. Final combined verification remains required.

@@ -59,6 +59,7 @@ try {
   await reviewer.screenshot({ path: output + "/assisted-recovery-association-confirmed.png", fullPage: true });
   await reviewer.getByRole("link", { name: "Association review history" }).click();
   await reviewer.getByRole("heading", { name: "Recorded investigation history", level: 1 }).waitFor();
+  assert.ok(await reviewer.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth + 1), "Association history must fit mobile viewport");
   await reviewer.screenshot({ path: output + "/assisted-recovery-association-history.png", fullPage: true });
   await page.goto(caseUrl);
   await page.getByText("Administrative association confirmed", { exact: true }).waitFor();
@@ -102,6 +103,7 @@ try {
   await reviewer.screenshot({path:output+"/assisted-recovery-digest-match.png",fullPage:true});
   await reviewer.getByRole("link",{name:"Digest observation history"}).click();
   await reviewer.getByRole("heading",{name:"Recorded investigation history",level:1}).waitFor();
+  assert.ok(await reviewer.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth + 1), "Digest history must fit mobile viewport");
   await reviewer.screenshot({path:output+"/assisted-recovery-digest-history.png",fullPage:true});
   await reviewerContext.close();
   await page.goto(caseUrl);
