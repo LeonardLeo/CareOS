@@ -61,6 +61,7 @@ export interface OutboxAction {
   createdAt: string;
   owner?: string;
   reviewReceipt?: string;
+  reviewOnly?: boolean;
 }
 
 export interface OutboxStorage {
@@ -73,6 +74,7 @@ export interface OutboxStorage {
 /** Result of trying to deliver one action. */
 export type SendOutcome =
   | { status: "accepted"; reviewReceipt?: string }
+  | { status: "review_required" }
   /** The server rejected it on its merits — retrying cannot help. */
   | { status: "rejected"; message: string }
   /** Could not reach the server, or the server failed transiently. Retry later. */
@@ -227,12 +229,23 @@ export class Outbox {
     const queue = await this.pending();
 
     for (let i = 0; i < queue.length; i += 1) {
-      const action = queue[i]!;
+      let action = queue[i]!;
       if (!this.owns(action)) {
         summary.deferred += queue.length - i;
         break;
       }
-      const outcome = await this.transport.send(action);
+      let outcome = await this.transport.send(action);
+      if (outcome.status === "review_required") {
+        // Persist the routing decision before submitting. A lost response or later
+        // reassignment must not turn this disputed action into ordinary EVV.
+        action = { ...action, reviewOnly: true };
+        await this.storage.put(action);
+        if (!this.owns(action)) { summary.deferred += queue.length - i; break; }
+        outcome = await this.transport.send(action);
+        if (outcome.status === "review_required") {
+          outcome = { status: "unreachable", message: "Review route unavailable" };
+        }
+      }
 
       if (outcome.status === "accepted") {
         await this.storage.put({
