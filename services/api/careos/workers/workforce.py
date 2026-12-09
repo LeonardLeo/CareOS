@@ -35,7 +35,9 @@ class WorkforceRun:
 async def monitor_agency(agency_id: uuid.UUID, *, now: datetime | None = None) -> WorkforceRun:
     """Inspect upcoming work and previously raised alerts, scoped by RLS.
 
-    A confirmation reminder is due inside the configured lead time, or for assigned\n    visits whose start passed within the last day. This is an operational warning,\n    not a regulatory finding. Past unresolved alerts are retained
+    A confirmation reminder is due inside the configured lead time, or for assigned
+    visits whose start passed within the last day. This is an operational warning,
+    not a regulatory finding. Past unresolved alerts are retained
     for human review; crossing a time boundary must not imply that care was delivered.
     """
     now = now or datetime.now(UTC)
@@ -50,7 +52,9 @@ async def monitor_agency(agency_id: uuid.UUID, *, now: datetime | None = None) -
                     ScheduledVisit.agency_id == agency_id,
                     or_(
                         and_(
-                            ScheduledVisit.status.in_((VisitStatus.assigned, VisitStatus.confirmed)),
+                            ScheduledVisit.status.in_(
+                                (VisitStatus.assigned, VisitStatus.confirmed)
+                            ),
                             ScheduledVisit.scheduled_start >= now,
                             ScheduledVisit.scheduled_start < now + HORIZON,
                         ),
