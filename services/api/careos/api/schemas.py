@@ -298,6 +298,21 @@ class ClockOutRequest(BaseModel):
     client_local_uuid: str | None = None
 
 
+class OfflineEvidenceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["clock_in", "clock_out"]
+    timestamp: AwareDatetime
+    capture_method: Literal["mobile_gps", "telephony", "manual_exception"]
+    geo: GeoPoint | None = None
+    exception_reason: str | None = Field(default=None, max_length=500)
+    client_local_uuid: str = Field(min_length=1, max_length=128)
+
+
+class OfflineEvidenceReceipt(BaseModel):
+    receipt_id: uuid.UUID
+    status: Literal["received_for_review"] = "received_for_review"
+
+
 class EVVStatusOut(ORMModel):
     id: uuid.UUID
     scheduled_visit_id: uuid.UUID
