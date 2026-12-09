@@ -197,6 +197,7 @@ async def request(
         entity_id=source.id,
         after_state={
             "case_id": str(case.id),
+            "source_kind": "recovery" if source.rule_key == offline_recovery.RULE else "dispute",
             "proposal": payload,
             "baseline": snapshot,
             "fingerprint": fingerprint,
@@ -233,6 +234,7 @@ async def read(
     return {
         "case_id": case.id,
         "source_case_id": case.entity_id,
+        "source_kind": state["source_kind"],
         "proposal": state["proposal"],
         "baseline": state["baseline"],
         "requested_by_user_id": requested.actor_user_id,

@@ -19,6 +19,7 @@ export default async function CorrectionCasePage({ params }: { params: Promise<{
     const fmt = (value: string | null) => value ? new Date(value).toISOString() : "—";
     const fields = [
       [t("offlineReviewVisit"), baseline.visit_id],
+      [t("correctionAssignedCaregiver"), baseline.caregiver_id ?? "—"],
       [t("offlineReviewEpoch"), String(baseline.assignment_epoch)],
       [t("correctionVisitStatus"), baseline.visit_status],
       [t("correctionScheduledStart"), fmt(baseline.scheduled_start)],
@@ -42,6 +43,8 @@ export default async function CorrectionCasePage({ params }: { params: Promise<{
         <dl className="assignment-summary">
           {[[t("correctionIn"), fmt(item.proposal.proposed_clock_in)], [t("correctionOut"), fmt(item.proposal.proposed_clock_out)], [t("correctionSource"), item.source_case_id], [t("correctionRequester"), item.requested_by_user_id], [t("recoveryRecordedAt"), fmt(item.requested_at)]].map(([label,value]) => <div key={label} style={{minWidth:0, overflowWrap:"anywhere"}}><dt className="muted small">{label}</dt><dd>{value}</dd></div>)}
         </dl>
+        <Link className="button button--secondary" href={`/exceptions/${item.source_kind === "recovery" ? "recovery" : "offline"}/${item.source_case_id}`}>{t("correctionSource")}</Link>
+        <p className="small muted">{t("correctionIdentityNotice")}</p>
         <p className="small muted">{t("correctionReason")}</p>
         <p style={{whiteSpace:"pre-wrap", overflowWrap:"anywhere"}}>{item.proposal.reason}</p>
       </Card>

@@ -468,6 +468,7 @@ class CorrectionBaseline(BaseModel):
 class CorrectionCase(BaseModel):
     case_id: uuid.UUID
     source_case_id: uuid.UUID
+    source_kind: Literal["recovery", "dispute"]
     proposal: CorrectionProposal
     baseline: CorrectionBaseline
     requested_by_user_id: uuid.UUID

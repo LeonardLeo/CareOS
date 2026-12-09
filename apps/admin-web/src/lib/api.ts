@@ -481,6 +481,7 @@ export interface CorrectionDecision {
 export interface CorrectionCase {
   case_id: string;
   source_case_id: string;
+  source_kind: "recovery" | "dispute";
   proposal: CorrectionProposal;
   baseline: {
     visit_id: string;
