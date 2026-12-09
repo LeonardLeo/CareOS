@@ -301,3 +301,29 @@ async def test_restored_caregiver_old_capture_is_review_only(
     )
     assert response.status_code == 201, response.text
     assert await epoch() == 2
+
+    replay = await client.post(
+        path + "/clock-in",
+        headers={**caregiver, "Idempotency-Key": "fresh-restored"},
+        json={
+            "timestamp": timestamp,
+            "client_local_uuid": "fresh-restored",
+            "assignment_epoch": 2,
+        },
+    )
+    assert replay.status_code == 201 and replay.json() == response.json()
+
+    # Old clock-out evidence cannot complete a current-generation clock-in.
+    response = await client.post(
+        path + "/clock-out",
+        headers={**caregiver, "Idempotency-Key": "old-after-fresh"},
+        json={"timestamp": timestamp, "assignment_epoch": 0},
+    )
+    assert response.status_code == 403
+    response = await client.post(
+        path + "/clock-out",
+        headers={**caregiver, "Idempotency-Key": "fresh-out"},
+        json={"timestamp": timestamp, "assignment_epoch": 2},
+    )
+    assert response.status_code == 200, response.text
+    assert await epoch() == 2
