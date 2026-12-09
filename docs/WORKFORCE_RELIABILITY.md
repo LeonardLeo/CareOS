@@ -303,3 +303,52 @@ selector; fixes committed. Final combined run and latest screenshot inspection r
 The immutable source link is a reported association, not independent identity verification.
 Multiple distinct sources can still refer to a visit; execution must reconcile all of
 those before an authorized write can be designed. No deployment or release approval.
+
+
+## Visit-level correction reconciliation
+
+Revision checkpoint 43838a2 (run 48358271244) completed all ten technical jobs;
+independent migration sign-off remains outstanding. Downloaded artifact 16311686959
+(44 screenshots); visually inspected replacement, historical decision, register and
+replacement decision. The localized comparison is clearer. The green historical notice
+was misleading; replaced with InfoNote, and submission failures use ErrorNote.
+
+A correction endorsement is deliberately per source and never authorization to execute.
+The visit reconciliation workspace now derives its source list from tenant-scoped
+immutable recovery and dispute audit records for the requested visit. It compares
+current proposal revisions, counts distinct non-rejected clock-time pairs, and checks
+the accepted baseline and proposal decision records. Open investigations, missing
+referred proposals or legacy dispositions, pending review, stale endorsements,
+inconsistent revisions, no linked sources, and a source count above 100 block recording.
+The count is bounded; unlinked evidence is not discovered or implicitly attributed.
+
+Linked recovery intake, source closure, correction creation, replacement and decisions
+serialize on the visit lock. Reconciliation takes that visit/EVV lock without taking
+source locks, then reads the source/revision/audit state. An opaque snapshot token binds
+the baseline fingerprint, visit update time, source set, status and audit references.
+The server rechecks the snapshot and role at decision time. An owner/admin or clinical
+supervisor who did not request any current proposal may record a single decision per
+snapshot: select one current independently endorsed, fresh-baseline candidate for
+separate external review, or select no candidate. Rationale and explicit review-only
+acknowledgement are required. Same-actor exact retries return the prior decision;
+competing decisions and stale tokens conflict. New linked evidence or changes to
+visit/EVV or proposal state invalidate the latest decision without deleting it.
+
+The decision stores an immutable snapshot and append-only sequence. Audited history
+uses sequence cursor pagination and exact decision lookup, and the bilingual UI exposes
+current sources, original-case links, comparison, blockers, decision history and
+read-only historical snapshots. No payroll, claim, transmission or accepted EVV write
+is introduced. Reconciliation can be performed by the individual independent proposal
+reviewer; this is a review-only step, not a separately approved execution authority.
+External follow-up dispositions remain administrative; the workspace cannot establish
+that external actions have finished or that a reported event occurred. Actual correction
+execution needs payer/vendor contract rules, verified evidence, identity resolution,
+financial reconciliation, independently approved authority and an execution model.
+
+Added API regressions for conflicting sources, missing/pending cases, role and tenant
+isolation, exact concurrent replay, competing decisions, new-source invalidation,
+stale endorsements, supersession, cursor history, immutable snapshots and acknowledged
+EVV invariance. Extended real browser regression for two distinct sources with competing
+time pairs, open-source blocking, independent reconciliation and historical inspection.
+Latest combined CI is required. Intermediate lint issues were corrected; do not claim
+new reconciliation visual verification until actual browser artifacts are available.

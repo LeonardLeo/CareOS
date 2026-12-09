@@ -607,6 +607,15 @@ and verified. Everything below is a decision, a credential, or a signature.
 | 5 | **Compliance counsel review, incident-response plan, BAAs** | `06_Compliance_and_Regulatory_Requirements.md` Section 9 requires the first before Phase 1 launch. The second is unwritten. The third is not yet needed only because no PHI-touching vendor is integrated, which changes the moment item 3 happens |
 | 6 | **Run the bias audit on real outcomes** | Before the ranking model influences a hire. The shadow period that makes this possible is built — `agency.ranking_display_enabled` defaults to false, the scorer runs and persists, and no score, factor, or model-derived ordering reaches a screen until a passing `ai_hiring_bias_audit` is on file. What is missing is a first cohort, voluntary demographic labels held separately, and employment-counsel review |
 
+### Workforce correction-review checkpoint (9 December 2026)
+
+Run 48358271244 (43838a2) passed all ten technical jobs, including revision
+supersession and register browser flow; migration sign-off still required.
+Visit reconciliation, competing-source review and immutable decision snapshot
+history are implemented in the later candidate, with final regression and
+visual verification pending. No correction execution or financial integration
+is enabled. See WORKFORCE_RELIABILITY.md for scope, limitations and validation.
+
 ### Highest-value engineering
 
 | # | Item | Note |

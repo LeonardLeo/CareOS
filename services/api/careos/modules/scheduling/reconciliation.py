@@ -153,9 +153,7 @@ async def _snapshot(
                     provenance["decision_audit_id"] = str(decided.id) if decided else None
                     if status == "pending":
                         blockers.add("pending_proposal")
-                    elif status not in {"rejected", "endorsed_for_external_review"}:
-                        blockers.add("inconsistent_revision")
-                    elif (
+                    elif status not in {"rejected", "endorsed_for_external_review"} or (
                         decided is None
                         or (decided.after_state or {}).get("decision", {}).get("outcome") != status
                     ):

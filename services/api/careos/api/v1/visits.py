@@ -40,11 +40,11 @@ from careos.modules.credentialing.models import Caregiver
 from careos.modules.scheduling import (
     assignment_epoch,
     correction_review,
-    reconciliation,
     exceptions_service,
     matching,
     offline_recovery,
     offline_review,
+    reconciliation,
     risk,
 )
 from careos.modules.scheduling import service as scheduling_service

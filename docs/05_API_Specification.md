@@ -194,6 +194,33 @@ execution requires a separate approved process. No new migration.
 Supersession is not execution, reopening accepted EVV, or authorizing any payment.
 Distinct sources concerning the same visit still require reconciliation before execution.
 
+### Visit-wide reconciliation (review-only)
+
+- `GET /visits/{visit_id}/correction-reconciliation` — live linked-source snapshot,
+  accepted baseline, distinct non-rejected proposed clock pairs, blockers, eligible
+  current case IDs, latest decision and snapshot token. Only linked sources are
+  included; more than 100 sources blocks recording. Read roles: owner/admin, scheduler,
+  clinical supervisor, auditor.
+- `POST /visits/{visit_id}/correction-reconciliation` — owner/admin or clinical
+  supervisor who did not request a current proposal. Payload: UUID request_reference,
+  current 64-hex snapshot_token, outcome (selected_for_external_review or
+  no_candidate_selected), selected_case_id (required for selection, otherwise null),
+  nonblank rationale (1–2000 characters), review_only_acknowledged: true. Returns 201
+  with decision_id. All blockers must be resolved, selection must be an eligible
+  current endorsed candidate. Same-actor exact retry returns original decision;
+  stale tokens, duplicate snapshot decisions and conflicting requests return 409.
+- `GET /visits/{visit_id}/correction-reconciliation/history?before_sequence=...&limit=20` —
+  minimal immutable decision summaries; exclusive sequence cursor, limit 1–100,
+  next_before_sequence when another page exists.
+- `GET /visits/{visit_id}/correction-reconciliation/history/{decision_id}` —
+  original decision and its recorded snapshot; same tenant and visit, audited read,
+  no current authorization implied.
+
+Every record has applied=false. A new source, changed baseline or changed revision
+state can invalidate the latest decision. Neither individual endorsement nor
+visit-wide reconciliation executes a correction, validates identity, or authorizes
+claims, pay or vendor transmission. Historical records are not live status.
+
 ## 5. Documentation & Compliance (Phase 2)
 
 | Method | Path | Description |
