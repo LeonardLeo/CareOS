@@ -8,11 +8,13 @@ from pathlib import Path
 
 import httpx
 
+from careos.config import get_settings
 from careos.core.security import create_token
 from careos.db.session import tenant_session
 from careos.modules.agency.models import Role
 from careos.modules.credentialing.models import Caregiver, EmploymentStatus, ExclusionCheckStatus
 from careos.modules.scheduling.models import ScheduledVisit, VisitStatus
+from careos.workers import workforce
 from tests.conftest import TenantFixture, make_client_with_plan
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -33,7 +35,9 @@ async def wait_ready(url: str) -> None:
     raise RuntimeError(f"Service did not start: {url}")
 
 
-async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path) -> None:
+async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkeypatch) -> None:
+    # Use a wider lead time for this deterministic synthetic visit two days ahead.
+    monkeypatch.setattr(get_settings(), "worker_confirmation_lead_hours", 72)
     _, plan_id = await make_client_with_plan(
         tenant_a, service_code=None, legal_name="Synthetic Client A"
     )
@@ -83,6 +87,13 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path) -> Non
         WORKFORCE_END=end.strftime("%Y-%m-%dT%H:%M"),
     )
     processes = []
+    monitor_task: asyncio.Task | None = None
+
+    async def monitor_for_browser() -> None:
+        while True:
+            await workforce.monitor_agency(tenant_a.agency_id)
+            await asyncio.sleep(0.5)
+
     with (tmp_path / "api.log").open("w") as api_log, (tmp_path / "web.log").open("w") as web_log:
         try:
             processes.append(
@@ -134,11 +145,27 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path) -> Non
                 )
             )
             await wait_ready("http://127.0.0.1:3001/")
+            monitor_task = asyncio.create_task(monitor_for_browser())
             browser = await asyncio.create_subprocess_exec(
                 "node", "scripts/check-workforce-browser.mjs", cwd=WEB, env=env
             )
             processes.append(browser)
-            assert await asyncio.wait_for(browser.wait(), timeout=150) == 0
+            browser_wait = asyncio.create_task(browser.wait())
+            try:
+                done, _ = await asyncio.wait(
+                    (browser_wait, monitor_task),
+                    timeout=150,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if monitor_task in done:
+                    monitor_task.result()
+                    raise AssertionError("Workforce monitor exited unexpectedly")
+                assert browser_wait in done, "Browser journey timed out"
+                assert browser_wait.result() == 0
+            finally:
+                if not browser_wait.done():
+                    browser_wait.cancel()
+                    await asyncio.gather(browser_wait, return_exceptions=True)
             async with tenant_session(tenant_a.agency_id) as session:
                 updated = await session.get(ScheduledVisit, visit_id)
                 assert updated is not None
@@ -150,6 +177,9 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path) -> Non
             print((tmp_path / "web.log").read_text()[-8000:])
             raise
         finally:
+            if monitor_task is not None:
+                monitor_task.cancel()
+                await asyncio.gather(monitor_task, return_exceptions=True)
             for process in reversed(processes):
                 if process.returncode is None:
                     process.terminate()
