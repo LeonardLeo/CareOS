@@ -129,7 +129,10 @@ async def read_case(
     session: AsyncSession, *, principal: Principal, exception_id: uuid.UUID
 ) -> tuple[ComplianceException, AuditLog]:
     if principal.role not in {
-        Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor
+        Role.owner_admin,
+        Role.scheduler,
+        Role.clinical_supervisor,
+        Role.auditor,
     }:
         raise PermissionDeniedError("Offline evidence review is not permitted")
     case = await session.get(ComplianceException, exception_id)
