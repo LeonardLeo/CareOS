@@ -609,8 +609,10 @@ class CorrectionImpactExposure(BaseModel):
     vendor_reference_present: bool
     transmitted_snapshot_present: bool
     exposure: Literal[
-        "no_local_record", "local_record_no_transmission_evidence",
-        "possible_external_exposure", "acknowledged"
+        "no_local_record",
+        "local_record_no_transmission_evidence",
+        "possible_external_exposure",
+        "acknowledged",
     ]
     service_state: str | None
     payer_type: str | None

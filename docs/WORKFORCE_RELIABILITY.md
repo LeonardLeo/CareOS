@@ -360,3 +360,54 @@ was green; the subsequent InfoNote change corrects the misleading success signal
 History-specific screenshots and final combined regressions remain outstanding.
 The subsequent lint run 48360350769 passed Ruff lint but requested one function
 signature formatting change, now applied.
+
+
+## Phase-one correction impact assessment and internal handoff
+
+Corrected reconciliation checkpoint a26515c (48362862314) passed all ten technical jobs,
+594 backend tests and real browser including immutable reconciliation history. The sole
+failed gate was independent migration approval. Artifact 16313716311 contains 50 screenshots;
+inspected six reconciliation captures including historical decision snapshot. Amber warning
+and history are clear. Mobile source comparisons remain lengthy; the later layout groups
+clock-in/out in two bounded columns and keeps baseline status visible.
+
+Project alignment: the roadmap and billing model explicitly defer Phase 3 claims,
+payroll and payer-specific business logic until specialist review. No billing, authorization
+consumption, claim, remittance, documentation or payroll table is queried or written by
+this Phase 1 service. Instead the impact view reads existing visit/EVV fields and global
+aggregator reference metadata, exposes presence of the visit's authorization link,
+service state, payer type and service code, and computes exact timestamp differences in
+seconds from the currently selected proposal. Missing recorded times produce null deltas;
+none are treated as zero. Timestamp differences are not worked, payable or billable hours.
+No units, rates, currency amounts, financial balances or external status are inferred.
+
+Local transmission exposure is classified as no local record, local record with no
+transmission evidence found, possible external exposure, or locally recorded acknowledged.
+Attempts, prior transmission time, reference, snapshot and response presence are considered
+conservatively. No raw vendor IDs, coordinates, payloads or credentials are returned. The
+current state's aggregator mapping and submission-sandbox flag are reference metadata only,
+not historical routing, external verification or correction-protocol approval.
+
+Every assessment has execution_allowed=false and applied=false. Six persistent execution
+blockers identify missing evidence/identity verification, approved authority, payer rules,
+financial assessment, external verification and validated correction protocol. These are
+not satisfiable through this workflow. A current eligible selected reconciliation is
+required to record a separate internal documentation handoff, not an authorization or
+external dispatch. Owner/admin or clinical supervisor can record it; the reconciliation
+reviewer may also document the handoff. Server derives all data and rechecks a token bound
+to the current reconciliation, local baseline, authorization link and mapping version.
+The visit and EVV lock serialize the handoff with related state changes. The mapping is
+read as current reference metadata, not locked across future global mapping changes.
+Same-actor identical retries return the original audit ID; competing handoffs over the
+same snapshot are rejected. New evidence, changed baseline or mapping changes can invalidate
+current handoff status without deleting history. Audit records contain a minimal snapshot,
+sequence, actor and rationale; history uses bounded exclusive sequence cursor and exact
+tenant/visit-scoped lookup. Reads are PHI-audited. Bilingual current and historical screens
+link to selected proposal and exact reconciliation decision. No outbound communication,
+file export, actual execution or payment authorization occurs.
+
+Three API regressions cover acknowledged EVV invariance, timestamp delta semantics,
+local/possible external/missing exposure, no-selection blocking, strict request schema,
+role/tenant isolation, stale and concurrent retry semantics, immutable history and pagination.
+Extended browser journey records a handoff for a visit with no EVV record, inspects history,
+and checks database invariance. Final combined CI and fresh visual inspection required.

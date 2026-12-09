@@ -616,6 +616,14 @@ history are implemented in the later candidate, with final regression and
 visual verification pending. No correction execution or financial integration
 is enabled. See WORKFORCE_RELIABILITY.md for scope, limitations and validation.
 
+### Correction impact checkpoint (9 December 2026)
+
+Reconciliation history checkpoint a26515c (48362862314) verified 594 backend tests
+and all ten technical CI jobs. Migration sign-off remains outstanding. A later
+Phase 1 candidate adds a review-only local correction impact assessment and immutable
+internal handoff; final combined tests and visual verification pending. Phase 3
+billing/payroll business logic and execution remain deliberately deferred.
+
 ### Highest-value engineering
 
 | # | Item | Note |

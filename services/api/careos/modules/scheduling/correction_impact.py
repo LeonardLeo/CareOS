@@ -85,9 +85,7 @@ async def _snapshot(
     if evv is not None and evv.agency_id != principal.agency_id:
         raise NotFoundError("Visit record unavailable")
     mapping = (
-        await session.get(EVVAggregatorRef, visit.service_state)
-        if visit.service_state
-        else None
+        await session.get(EVVAggregatorRef, visit.service_state) if visit.service_state else None
     )
     prior_in = view["baseline"]["clock_in_time"]
     prior_out = view["baseline"]["clock_out_time"]

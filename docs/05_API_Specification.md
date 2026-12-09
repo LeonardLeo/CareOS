@@ -221,6 +221,27 @@ state can invalidate the latest decision. Neither individual endorsement nor
 visit-wide reconciliation executes a correction, validates identity, or authorizes
 claims, pay or vendor transmission. Historical records are not live status.
 
+### Correction impact assessment and internal handoff (Phase 1)
+
+- `GET /visits/{visit_id}/correction-impact` — current eligible reconciliation selection,
+  local recorded/proposed timestamps, exact duration and clock deltas in seconds or null,
+  local EVV transmission exposure and minimal visit billing-link/reference indicators.
+  Read roles: owner/admin, clinical supervisor, scheduler, auditor.
+- `POST /visits/{visit_id}/correction-impact` — owner/admin or clinical supervisor;
+  requires current eligible selection, UUID request_reference, current 64-hex
+  snapshot_token, rationale (1–2000 characters), review_only_acknowledged: true.
+  Returns 201 assessment_id. Internal audit handoff only; no authority or external send.
+  Same-actor exact replay returns original assessment; stale/competing submissions conflict.
+- `GET /visits/{visit_id}/correction-impact/history?before_sequence=...&limit=20` —
+  audited minimal sequence-cursor history, limit 1–100.
+- `GET /visits/{visit_id}/correction-impact/history/{assessment_id}` — immutable
+  snapshot and handoff rationale; scoped to tenant and visit.
+
+All responses retain execution_allowed=false and applied=false in the assessment.
+No Phase 3 business logic, payer units, money, payroll or external verification.
+Missing linkage or local transmission evidence is not evidence of no external exposure.
+Current aggregator mapping is not historical routing or correction-protocol validation.
+
 ## 5. Documentation & Compliance (Phase 2)
 
 | Method | Path | Description |

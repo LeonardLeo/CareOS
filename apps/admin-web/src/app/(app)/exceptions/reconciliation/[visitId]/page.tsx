@@ -70,10 +70,10 @@ export default async function ReconciliationPage({params}: {params: Promise<{vis
           {source.disposition && <p className="small muted">{t("recoveryDisposition")}: {t(dispositions[source.disposition])}</p>}
           {source.correction_case_id && source.review_status ? <>
             <Link href={`/exceptions/correction/${source.correction_case_id}`}>{t("correctionRevision")} {source.correction_revision} · {t(statuses[source.review_status])}</Link>
-            <dl className="assignment-summary">
-              <div><dt className="small muted">{t("correctionClockIn")}</dt><dd>{fmt(source.proposed_clock_in)}</dd></div>
-              <div><dt className="small muted">{t("correctionClockOut")}</dt><dd>{fmt(source.proposed_clock_out)}</dd></div>
-              <div><dt className="small muted">{t("correctionBaseline")}</dt><dd>{t(source.baseline_current ? "reconciliationFresh" : "reconciliationOutdated")}</dd></div>
+            <dl style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:"8px 16px",marginBlock:"8px"}}>
+              <div style={{minWidth:0,overflowWrap:"anywhere"}}><dt className="small muted">{t("correctionClockIn")}</dt><dd style={{margin:0}}>{fmt(source.proposed_clock_in)}</dd></div>
+              <div style={{minWidth:0,overflowWrap:"anywhere"}}><dt className="small muted">{t("correctionClockOut")}</dt><dd style={{margin:0}}>{fmt(source.proposed_clock_out)}</dd></div>
+              <div style={{gridColumn:"1 / -1"}}><dt className="small muted">{t("correctionBaseline")}</dt><dd style={{margin:0}}>{t(source.baseline_current ? "reconciliationFresh" : "reconciliationOutdated")}</dd></div>
             </dl>
           </> : <p className="muted small">{t("reconciliationNoProposal")}</p>}
         </div>)}
