@@ -82,7 +82,13 @@ try {
 
   await page.goto(base + "/scheduling");
   await page.getByRole("heading", { name: "Awaiting caregiver confirmation" }).waitFor();
-  await page.getByRole("row").filter({ hasText: "Avery Chen" }).waitFor();
+  const pending = page.getByRole("listitem").filter({ hasText: "Avery Chen" });
+  await pending.waitFor();
+  const reviewLink = pending.getByRole("link", { name: "Review assignment" });
+  await reviewLink.waitFor();
+  await fit();
+  const bounds = await reviewLink.boundingBox();
+  assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 391, "Confirmation action must fit on mobile");
   await page.screenshot({ path: output + "/pending-confirmation-admin.png", fullPage: true });
 
   const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-US" });
