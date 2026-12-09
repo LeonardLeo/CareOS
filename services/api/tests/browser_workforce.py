@@ -268,7 +268,8 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                         (
                             await session.execute(
                                 select(ComplianceException).where(
-                                    ComplianceException.rule_key == "evv.offline_assignment_dispute",
+                                    ComplianceException.rule_key
+                                    == "evv.offline_assignment_dispute",
                                     ComplianceException.details["visit_id"].as_string()
                                     == str(dispute_id),
                                 )
@@ -279,7 +280,10 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                     )
                     assert len(cases) == 2
                     assert sum(case.resolved_at is not None for case in cases) == 1
-                    assert {case.details["action_kind"] for case in cases} == {"clock_in", "clock_out"}
+                    assert {case.details["action_kind"] for case in cases} == {
+                        "clock_in",
+                        "clock_out",
+                    }
         except Exception:
             # Disposable synthetic data only. Include server diagnostics on failed CI runs.
             print((tmp_path / "api.log").read_text()[-8000:])

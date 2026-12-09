@@ -64,6 +64,8 @@ export interface OutboxAction {
   owner?: string;
   reviewReceipt?: string;
   reviewOnly?: boolean;
+  /** A definitive refusal requires human recovery; never retry or erase it automatically. */
+  terminalRejection?: boolean;
 }
 
 export interface OutboxStorage {
@@ -118,7 +120,7 @@ export function backoffFor(attempts: number): number {
 }
 
 /**
- * Attempts after which an action stops being retried automatically and is surfaced for help.
+ * Attempts after which a transient delivery failure is surfaced for help.
  *
  * It is never deleted. A clock-in that cannot reach the server is a payroll and compliance
  * problem, and the caregiver needs to be told to call the office rather than have the app
@@ -127,7 +129,7 @@ export function backoffFor(attempts: number): number {
 export const ATTEMPTS_BEFORE_ESCALATION = 8;
 
 export function isEscalated(action: OutboxAction): boolean {
-  return action.syncedAt === null && action.attempts >= ATTEMPTS_BEFORE_ESCALATION;
+  return action.syncedAt === null && (Boolean(action.terminalRejection) || action.attempts >= ATTEMPTS_BEFORE_ESCALATION);
 }
 
 export interface QueueRequest {
@@ -241,6 +243,9 @@ export class Outbox {
         summary.deferred += queue.length - i;
         break;
       }
+      // Preserve permanent refusals without repeatedly submitting them. Older rows without
+      // this marker may still be transient outages; do not infer a terminal refusal from age.
+      if (action.terminalRejection) continue;
       let outcome = await this.transport.send(action);
       if (outcome.status === "review_required") {
         // Persist the routing decision before submitting. A lost response or later
@@ -273,6 +278,7 @@ export class Outbox {
         await this.storage.put({
           ...action,
           attempts: ATTEMPTS_BEFORE_ESCALATION,
+          terminalRejection: true,
           lastError: outcome.message,
         });
         summary.rejected += 1;

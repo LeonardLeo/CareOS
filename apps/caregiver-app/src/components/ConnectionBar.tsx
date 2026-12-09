@@ -38,7 +38,7 @@ export function ConnectionBar({ sync, t }: { sync: SyncApi; t: Translator }) {
         <span className="conn__dot" aria-hidden="true" />
         {label}
       </span>
-      {waiting > 0 && sync.online && !sync.syncing && (
+      {sync.pending.some(action => !action.terminalRejection) && sync.online && !sync.syncing && (
         <button className="conn__retry" type="button" onClick={() => void sync.flushNow()}>
           {t("retryNow")}
         </button>

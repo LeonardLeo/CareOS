@@ -288,6 +288,42 @@ describe("failures that need a human", () => {
     const stored = [...storage.rows.values()][0]!;
     expect(stored.lastError).toBe("Visit is not assigned to you");
     expect(isEscalated(stored)).toBe(true);
+    expect(stored.terminalRejection).toBe(true);
+    await outbox.flush();
+    expect(transport.sent).toHaveLength(1);
+    expect(storage.rows.size).toBe(1);
+  });
+
+  it("retains a refused review claim across reload without blocking other visits", async () => {
+    const storage = new MemoryStorage();
+    const transport = new ScriptedTransport([
+      { status: "review_required" },
+      { status: "rejected", message: "Office recovery required" },
+      { status: "accepted" },
+    ]);
+    const scoped = new Outbox(storage, transport, now, uuid, () => "account-a");
+    const capture = {
+      kind: "clock_in" as const,
+      visitId: "visit-refused",
+      timestamp: "2026-07-29T09:00:00Z",
+      captureMethod: "manual_exception" as const,
+      geo: null,
+      assignmentEpoch: 0,
+    };
+    const refused = await scoped.queue(capture);
+    expect((await scoped.flush()).rejected).toBe(1);
+    const stored = storage.rows.get(refused.clientLocalUuid)!;
+    expect(stored.reviewOnly).toBe(true);
+    expect(stored.terminalRejection).toBe(true);
+    expect(stored.syncedAt).toBeNull();
+    const reloaded = new Outbox(storage, transport, now, uuid, () => "account-a");
+    const other = await reloaded.queue({ ...capture, visitId: "visit-other" });
+    expect((await reloaded.flush()).accepted).toBe(1);
+    expect(transport.sent.map(a => a.clientLocalUuid)).toEqual([
+      refused.clientLocalUuid, refused.clientLocalUuid, other.clientLocalUuid,
+    ]);
+    expect((await reloaded.pending()).map(a => a.clientLocalUuid)).toEqual([refused.clientLocalUuid]);
+    expect(await reloaded.reviewReceipts()).toHaveLength(0);
   });
 
   it("escalates after a long outage rather than retrying forever in silence", async () => {
