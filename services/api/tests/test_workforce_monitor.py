@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from sqlalchemy import select
 
 from careos.db.session import tenant_session
@@ -95,7 +96,12 @@ async def test_past_unconfirmed_visit_is_not_silently_resolved(tenant_a: TenantF
     visit_id = await _visit(tenant_a, now + timedelta(hours=1))
     await workforce.monitor_agency(tenant_a.agency_id, now=now)
     later = await workforce.monitor_agency(tenant_a.agency_id, now=now + timedelta(hours=3))
-    assert later.examined == 0 and later.resolved == 0
+    assert later.examined == 1 and later.resolved == 0
+    alerts = await _alerts(tenant_a)
+    assert [a.entity_id for a in alerts] == [visit_id]
+    assert alerts[0].message == "Scheduled start passed without caregiver confirmation"
+    aged = await workforce.monitor_agency(tenant_a.agency_id, now=now + timedelta(days=2))
+    assert aged.examined == 0 and aged.resolved == 0
     assert [a.entity_id for a in await _alerts(tenant_a)] == [visit_id]
     async with tenant_session(tenant_a.agency_id) as session:
         visit = await session.get(ScheduledVisit, visit_id)
@@ -152,3 +158,32 @@ async def test_exception_limit_applies_after_urgency_sort(tenant_a: TenantFixtur
         await session.flush()
         result = await exceptions_service.list_exceptions(session, limit=2)
         assert [r.id for r in result] == [rows[2].id, rows[3].id]
+
+
+async def test_monitor_catches_recent_unconfirmed_start_on_first_pass(
+    tenant_a: TenantFixture,
+) -> None:
+    now = datetime.now(UTC)
+    recent = await _visit(tenant_a, now - timedelta(hours=2))
+    await _visit(tenant_a, now - timedelta(days=2))
+    run = await workforce.monitor_agency(tenant_a.agency_id, now=now)
+    assert run.examined == 1 and run.raised == 1
+    alerts = await _alerts(tenant_a)
+    assert [a.entity_id for a in alerts] == [recent]
+    assert alerts[0].message == "Scheduled start passed without caregiver confirmation"
+
+
+async def test_scan_limit_fails_without_closing_existing_alerts(
+    tenant_a: TenantFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = datetime.now(UTC)
+    await _visit(tenant_a, now + timedelta(hours=1))
+    await workforce.monitor_agency(tenant_a.agency_id, now=now)
+    before = await _alerts(tenant_a)
+    await _visit(tenant_a, now + timedelta(hours=3))
+    monkeypatch.setattr(workforce, "MAX_SCAN", 1)
+    with pytest.raises(RuntimeError, match="safety limit"):
+        await workforce.monitor_agency(tenant_a.agency_id, now=now)
+    after = await _alerts(tenant_a)
+    assert [a.id for a in after] == [a.id for a in before]
+    assert after[0].details == before[0].details
