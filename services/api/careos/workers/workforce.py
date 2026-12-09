@@ -163,14 +163,16 @@ async def monitor_agency(agency_id: uuid.UUID, *, now: datetime | None = None) -
                 continue
             # Only clear an alert if its condition was actually checked, or the visit
             # was cancelled. Past missed/unconfirmed work stays visible for review.
-            visit = await session.get(ScheduledVisit, alert.entity_id, populate_existing=True)
+            current_visit = await session.get(
+                ScheduledVisit, alert.entity_id, populate_existing=True
+            )
             cleared = key in checked or (
-                visit is not None and visit.status is VisitStatus.cancelled
+                current_visit is not None and current_visit.status is VisitStatus.cancelled
             )
             if (
-                visit is not None
+                current_visit is not None
                 and alert.rule_key == CONFIRM_RULE
-                and visit.status
+                and current_visit.status
                 in (VisitStatus.confirmed, VisitStatus.in_progress, VisitStatus.completed)
             ):
                 cleared = True
