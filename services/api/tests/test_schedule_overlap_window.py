@@ -36,7 +36,9 @@ async def test_overlap_window_retains_midnight_carry_in(
     overlap = await client.get(path + "&overlap_window=true", headers=headers)
     assert overlap.status_code == 200, overlap.text
     assert [item["id"] for item in overlap.json()["items"]] == [
-        str(carry), str(daytime), str(night)
+        str(carry),
+        str(daytime),
+        str(night),
     ]
     assert overlap.json()["page"]["total"] == 3
     assert str(outside) not in {item["id"] for item in overlap.json()["items"]}
