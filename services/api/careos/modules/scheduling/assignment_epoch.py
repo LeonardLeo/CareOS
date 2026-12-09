@@ -2,7 +2,7 @@
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.sql import ScalarSelect
+from sqlalchemy.sql.selectable import ScalarSelect
 
 from careos.core.audit import AuditAction
 from careos.core.errors import PermissionDeniedError
@@ -13,7 +13,7 @@ from careos.modules.scheduling.models import ScheduledVisit
 
 
 def assignment_epoch_expression() -> ScalarSelect[int]:
-    """Count only actual caregiver changes; initial assignment and acknowledgment do not count."""
+    """Count actual caregiver changes, excluding initial assignment and acknowledgment."""
     before = AuditLog.before_state["caregiver_id"].as_string()
     after = AuditLog.after_state["caregiver_id"].as_string()
     return (
