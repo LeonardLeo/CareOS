@@ -29,6 +29,27 @@ async function fit() {
   assert.ok(widths.page <= widths.viewport + 1, JSON.stringify(widths));
 }
 
+async function checkException(label, visible) {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    await page.goto(base + "/exceptions");
+    const item = page.getByText(label, { exact: true });
+    if (await item.isVisible() === visible) {
+      if (visible) {
+        const card = item.locator("xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' suggestion ')][1]");
+        assert.equal(await card.getByRole("link", { name: "Review visit" }).getAttribute("href"), "/assignment-risks/" + visit);
+      } else {
+        // Absence is meaningful only when the actual queue rendered, not on an error page.
+        const noErrors = await page.getByRole("alert").count() === 0;
+        const queue = await page.locator(".stat-grid").isVisible();
+        if (!noErrors || !queue) throw new Error("Exception queue did not load");
+      }
+      return;
+    }
+    await page.waitForTimeout(250);
+  }
+  throw new Error(`Worker exception ${label} did not become ${visible ? "visible" : "cleared"}`);
+}
+
 try {
   await page.goto(base + "/availability?caregiver=" + caregiver);
   await heading("Availability");
@@ -41,6 +62,9 @@ try {
   await page.getByRole("cell", { name: "Unavailable", exact: true }).waitFor();
   await fit();
   await page.screenshot({ path: output + "/availability-desktop.png", fullPage: true });
+  await checkException("Assignment eligibility changed", true);
+  await fit();
+  await page.screenshot({ path: output + "/workforce-alert-desktop.png", fullPage: true });
 
   await page.goto(base + "/assignment-risks");
   await heading("Assignment risks");
@@ -79,6 +103,11 @@ try {
   await page.getByText("No assignment failures found on this page").waitFor();
   await fit();
   await page.screenshot({ path: output + "/risk-cleared-mobile.png", fullPage: true });
+
+  await checkException("Assignment eligibility changed", false);
+  await checkException("Confirmation due", true);
+  await fit();
+  await page.screenshot({ path: output + "/workforce-confirmation-alert-mobile.png", fullPage: true });
 
   await page.goto(base + "/scheduling");
   await page.getByRole("heading", { name: "Awaiting caregiver confirmation" }).waitFor();
@@ -121,6 +150,10 @@ try {
     await mobileContext.close();
   }
 
+  await checkException("Confirmation due", false);
+  await fit();
+  await page.screenshot({ path: output + "/workforce-alert-cleared-mobile.png", fullPage: true });
+
   await context.addCookies([{ name: "careos_locale", value: "es", url: base }]);
   await page.goto(base + "/availability?caregiver=" + caregiver);
   await heading("Disponibilidad");
@@ -128,7 +161,7 @@ try {
   await fit();
   await page.screenshot({ path: output + "/availability-spanish-mobile.png", fullPage: true });
   assert.deepEqual(errors, []);
-  console.log("Workforce browser checks passed; eleven screenshots captured.");
+  console.log("Workforce browser checks passed; fourteen screenshots captured.");
 } catch (error) {
   console.error("Browser failed at", new URL(page.url()).pathname);
   await page.screenshot({ path: output + "/failure.png", fullPage: true });
