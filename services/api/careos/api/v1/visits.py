@@ -39,6 +39,7 @@ from careos.modules.compliance_rules import engine as rules_engine
 from careos.modules.credentialing.models import Caregiver
 from careos.modules.scheduling import (
     assignment_epoch,
+    correction_review,
     exceptions_service,
     matching,
     offline_recovery,
@@ -827,6 +828,50 @@ async def read_offline_recovery_case(
         events=[_recovery_event_out(event) for event in events],
         events_truncated=truncated,
     )
+
+
+@router.post(
+    "/compliance-exceptions/{source_id}/correction",
+    response_model=schemas.CorrectionReceipt,
+    status_code=201,
+)
+async def request_correction(
+    source_id: uuid.UUID,
+    payload: schemas.CorrectionProposal,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.CorrectionReceipt:
+    case_id = await correction_review.request(
+        session, principal=principal, source_id=source_id, payload=payload.model_dump(mode="json")
+    )
+    return schemas.CorrectionReceipt(case_id=case_id)
+
+
+@router.get("/correction-cases/{case_id}", response_model=schemas.CorrectionCase)
+async def read_correction(
+    case_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.CorrectionCase:
+    result = await correction_review.read(session, principal=principal, case_id=case_id)
+    return schemas.CorrectionCase.model_validate(result)
+
+
+@router.post("/correction-cases/{case_id}/decision", response_model=schemas.CorrectionReceipt)
+async def decide_correction(
+    case_id: uuid.UUID,
+    payload: schemas.CorrectionDecision,
+    principal: Principal = Depends(requires(Role.owner_admin, Role.clinical_supervisor)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.CorrectionReceipt:
+    await correction_review.decide(
+        session, principal=principal, case_id=case_id, payload=payload.model_dump(mode="json")
+    )
+    return schemas.CorrectionReceipt(case_id=case_id)
 
 
 @router.get(

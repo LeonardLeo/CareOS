@@ -94,6 +94,8 @@ async def resolve_exception(
         raise NotFoundError("Compliance exception not found")
     if exception.resolved_at is not None:
         raise ConflictError("This exception is already resolved")
+    if exception.rule_key == "evv.correction_review_required":
+        raise ConflictError("Use the independent correction review workflow")
 
     if (
         exception.rule_key

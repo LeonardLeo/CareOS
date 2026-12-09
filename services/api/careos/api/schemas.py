@@ -426,6 +426,60 @@ class OfflineRecoveryCase(BaseModel):
     events_truncated: bool = False
 
 
+class CorrectionProposal(BaseModel):
+    """A proposed time correction, not an instruction to modify accepted care."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    request_reference: uuid.UUID
+    proposed_clock_in: AwareDatetime
+    proposed_clock_out: AwareDatetime
+    reason: str = Field(min_length=1, max_length=1000)
+    review_only_acknowledged: Literal[True]
+
+    @model_validator(mode="after")
+    def clock_order(self) -> CorrectionProposal:
+        if self.proposed_clock_out <= self.proposed_clock_in:
+            raise ValueError("Proposed clock-out must be after clock-in")
+        return self
+
+
+class CorrectionDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    outcome: Literal["endorsed_for_external_review", "rejected"]
+    note: str = Field(min_length=1, max_length=1000)
+    review_only_acknowledged: Literal[True]
+
+
+class CorrectionBaseline(BaseModel):
+    visit_id: uuid.UUID
+    caregiver_id: uuid.UUID | None
+    assignment_epoch: int
+    visit_status: str
+    scheduled_start: datetime
+    scheduled_end: datetime
+    evv_id: uuid.UUID | None
+    clock_in_time: datetime | None
+    clock_out_time: datetime | None
+    transmission_status: str | None
+
+
+class CorrectionCase(BaseModel):
+    case_id: uuid.UUID
+    source_case_id: uuid.UUID
+    proposal: CorrectionProposal
+    baseline: CorrectionBaseline
+    requested_by_user_id: uuid.UUID
+    requested_at: datetime
+    decision: CorrectionDecision | None = None
+    decided_by_user_id: uuid.UUID | None = None
+    decided_at: datetime | None = None
+    applied: Literal[False] = False
+
+
+class CorrectionReceipt(BaseModel):
+    case_id: uuid.UUID
+
+
 class EVVStatusOut(ORMModel):
     id: uuid.UUID
     scheduled_visit_id: uuid.UUID
