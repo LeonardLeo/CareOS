@@ -1699,3 +1699,20 @@ main:focus-visible {
   .confirmation-list__item .button, .exception-actions .button { min-height: 44px; white-space: normal; }
   .exception-actions > * { width: 100%; }
 }
+
+
+/* UTC timeline: true interval widths and separate tracks for concurrent visits. */
+.timeline__hours { margin-right: 0; }
+.timeline__hour:first-child { transform: none; }
+.timeline__hour:last-child { transform: translateX(-100%); }
+.timeline__row { grid-template-columns: 4.5rem minmax(0, 1fr); }
+.timeline__lane { min-width: 0; }
+.timeline__visit { min-width: 0; height: 16px; }
+.timeline__visit--assigned { opacity: 1; }
+.timeline__visit:focus-visible { z-index: 3; }
+.timeline__legend { flex-wrap: wrap; }
+@media (max-width: 40rem) {
+  .timeline__hours { margin-left: 3.5rem; }
+  .timeline__row { grid-template-columns: 3.5rem minmax(0, 1fr); }
+  .timeline__legend { margin-left: 0; }
+}
