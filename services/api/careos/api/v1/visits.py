@@ -39,6 +39,7 @@ from careos.modules.scheduling import (
     assignment_epoch,
     exceptions_service,
     matching,
+    offline_recovery,
     offline_review,
     risk,
 )
@@ -723,6 +724,45 @@ async def compliance_exception_summary(
     summary = await exceptions_service.summarize(session)
     return schemas.ExceptionSummaryOut(
         total_open=summary.total_open, by_severity=summary.by_severity
+    )
+
+
+@router.post(
+    "/offline-recovery-cases", response_model=schemas.OfflineRecoveryReceipt, status_code=201
+)
+async def create_offline_recovery_case(
+    payload: schemas.OfflineRecoveryRequest,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.OfflineRecoveryReceipt:
+    case_id = await offline_recovery.report(
+        session, principal=principal, payload=payload.model_dump(mode="json")
+    )
+    return schemas.OfflineRecoveryReceipt(case_id=case_id)
+
+
+@router.get("/offline-recovery-cases/{case_id}", response_model=schemas.OfflineRecoveryCase)
+async def read_offline_recovery_case(
+    case_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.OfflineRecoveryCase:
+    case, entry = await offline_recovery.read_case(
+        session, principal=principal, case_id=case_id
+    )
+    state = entry.after_state or {}
+    assert entry.actor_user_id is not None
+    return schemas.OfflineRecoveryCase(
+        case_id=case.id,
+        report=schemas.OfflineRecoveryRequest.model_validate(state["report"]),
+        recorded_by_user_id=entry.actor_user_id,
+        recorded_at=entry.occurred_at,
+        resolved_at=case.resolved_at,
+        resolution_note=case.details.get("resolution_note"),
     )
 
 

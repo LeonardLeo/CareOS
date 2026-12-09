@@ -327,6 +327,34 @@ class OfflineEvidenceReceipt(BaseModel):
     status: Literal["received_for_review"] = "received_for_review"
 
 
+class OfflineRecoveryRequest(BaseModel):
+    """A staff-recorded report, never an authenticated device submission."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    office_reference: str = Field(min_length=8, max_length=80, pattern=r"^[A-Za-z0-9._-]+$")
+    visit_id: uuid.UUID | None = None
+    device_action_reference: str | None = Field(
+        default=None, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._-]+$"
+    )
+    reason: Literal["account_unavailable", "unlinked_evidence", "delivery_refused", "other"]
+    note: str = Field(min_length=1, max_length=1000)
+    unverified_acknowledged: Literal[True]
+
+
+class OfflineRecoveryReceipt(BaseModel):
+    case_id: uuid.UUID
+    status: Literal["recorded_for_assistance"] = "recorded_for_assistance"
+
+
+class OfflineRecoveryCase(BaseModel):
+    case_id: uuid.UUID
+    report: OfflineRecoveryRequest
+    recorded_by_user_id: uuid.UUID
+    recorded_at: datetime
+    resolved_at: datetime | None
+    resolution_note: str | None
+
+
 class EVVStatusOut(ORMModel):
     id: uuid.UUID
     scheduled_visit_id: uuid.UUID
