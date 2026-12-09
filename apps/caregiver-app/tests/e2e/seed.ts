@@ -195,16 +195,11 @@ export async function replayClockIn(
   visitId: string,
   token: string,
   clientLocalUuid: string,
-  timestamp: string,
+  body: unknown,
 ): Promise<{ id: string; clock_in_time: string | null }> {
   return call(`/v1/visits/${visitId}/clock-in`, {
     method: "POST",
-    body: {
-      timestamp,
-      capture_method: "mobile_gps",
-      geo: { lat: 43.1566, lng: -77.6088 },
-      client_local_uuid: clientLocalUuid,
-    },
+    body,
     token,
     idempotencyKey: clientLocalUuid,
   });

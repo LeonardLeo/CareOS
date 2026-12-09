@@ -35,8 +35,13 @@ from careos.core.security import Principal
 from careos.modules.agency.models import Role
 from careos.modules.compliance_rules import engine as rules_engine
 from careos.modules.credentialing.models import Caregiver
-from careos.modules.scheduling import exceptions_service, matching, offline_review, risk
-from careos.modules.scheduling.assignment_epoch import assignment_epoch_expression
+from careos.modules.scheduling import (
+    assignment_epoch,
+    exceptions_service,
+    matching,
+    offline_review,
+    risk,
+)
 from careos.modules.scheduling import service as scheduling_service
 from careos.modules.scheduling.models import (
     CaptureMethod,
@@ -243,7 +248,10 @@ async def my_visits(
     rows = (
         (
             await session.execute(
-                select(ScheduledVisit, CarePlan, Client, EVVRecord, assignment_epoch_expression())
+                select(
+                    ScheduledVisit, CarePlan, Client, EVVRecord,
+                    assignment_epoch.assignment_epoch_expression(),
+                )
                 .join(CarePlan, CarePlan.id == ScheduledVisit.care_plan_id)
                 .join(Client, Client.id == CarePlan.client_id)
                 .outerjoin(EVVRecord, EVVRecord.scheduled_visit_id == ScheduledVisit.id)
