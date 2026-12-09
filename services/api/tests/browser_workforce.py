@@ -43,6 +43,9 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
     )
     start = (datetime.now(UTC) + timedelta(days=2)).replace(second=0, microsecond=0)
     end = start + timedelta(hours=1)
+    midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    series_first = midnight + timedelta(days=10)
+    series_last = series_first + timedelta(days=7)
     async with tenant_session(tenant_a.agency_id) as session:
         original = await session.get(Caregiver, tenant_a.caregiver_id)
         assert original is not None
@@ -66,9 +69,31 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
             scheduled_end=end,
             status=VisitStatus.confirmed,
         )
-        session.add_all([alternative, visit])
+        carry = ScheduledVisit(
+            agency_id=tenant_a.agency_id,
+            care_plan_id=plan_id,
+            scheduled_start=midnight - timedelta(hours=2),
+            scheduled_end=midnight + timedelta(hours=2),
+            status=VisitStatus.open,
+        )
+        night = ScheduledVisit(
+            agency_id=tenant_a.agency_id,
+            care_plan_id=plan_id,
+            scheduled_start=midnight + timedelta(hours=47),
+            scheduled_end=midnight + timedelta(hours=51),
+            status=VisitStatus.open,
+        )
+        simultaneous = ScheduledVisit(
+            agency_id=tenant_a.agency_id,
+            care_plan_id=plan_id,
+            scheduled_start=midnight + timedelta(hours=47, minutes=30),
+            scheduled_end=midnight + timedelta(hours=49),
+            status=VisitStatus.open,
+        )
+        session.add_all([alternative, visit, carry, night, simultaneous])
         await session.flush()
         original_id, alternative_id, visit_id = original.id, alternative.id, visit.id
+        carry_id, night_id, simultaneous_id = carry.id, night.id, simultaneous.id
 
     env = dict(os.environ)
     env.update(
@@ -85,6 +110,12 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
         WORKFORCE_VISIT=str(visit_id),
         WORKFORCE_START=start.strftime("%Y-%m-%dT%H:%M"),
         WORKFORCE_END=end.strftime("%Y-%m-%dT%H:%M"),
+        WORKFORCE_CARRY=str(carry_id),
+        WORKFORCE_NIGHT=str(night_id),
+        WORKFORCE_SIMULTANEOUS=str(simultaneous_id),
+        WORKFORCE_SERIES_FIRST=series_first.date().isoformat(),
+        WORKFORCE_SERIES_LAST=series_last.date().isoformat(),
+        WORKFORCE_SERIES_WEEKDAY=str((series_first.weekday() + 1) % 7),
     )
     processes = []
     monitor_task: asyncio.Task | None = None
@@ -171,6 +202,15 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                 assert updated is not None
                 assert updated.caregiver_id == alternative_id
                 assert updated.status == VisitStatus.confirmed
+                original = await session.get(Caregiver, original_id)
+                assert original is not None
+                actual = original.availability_windows
+                assert len(actual) == 3
+                assert actual[0]["available"] is False
+                for interval, day in zip(actual[1:], (series_first, series_last), strict=True):
+                    assert interval["available"] is True
+                    assert datetime.fromisoformat(interval["start"]) == day + timedelta(hours=22)
+                    assert datetime.fromisoformat(interval["end"]) == day + timedelta(hours=26)
         except Exception:
             # Disposable synthetic data only. Include server diagnostics on failed CI runs.
             print((tmp_path / "api.log").read_text()[-8000:])
