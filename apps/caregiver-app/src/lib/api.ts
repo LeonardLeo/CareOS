@@ -11,6 +11,7 @@
  */
 
 import type { OutboxAction, OutboxTransport, SendOutcome } from "./outbox";
+import { queueOwner } from "./session";
 
 export const API_URL = import.meta.env.VITE_CAREOS_API_URL ?? "http://localhost:8000";
 
@@ -141,6 +142,9 @@ export class HttpOutboxTransport implements OutboxTransport {
       return { status: "unreachable", message: "Not signed in" };
     }
 
+    if (!action.owner || action.owner !== queueOwner(token)) {
+      return { status: "unreachable", message: "Evidence belongs to another session" };
+    }
     const path =
       action.kind === "clock_in"
         ? `/v1/visits/${action.visitId}/clock-in`
@@ -165,6 +169,26 @@ export class HttpOutboxTransport implements OutboxTransport {
       });
       return { status: "accepted" };
     } catch (error) {
+      if (error instanceof ApiError && error.status === 403 && error.code === "PERMISSION_DENIED") {
+        try {
+          const receipt = await request<{ receipt_id: string; status: string }>(
+            `/v1/visits/${action.visitId}/offline-evidence`,
+            { token, method: "POST", body: {
+              ...body, kind: action.kind, capture_method: action.captureMethod,
+              exception_reason: action.exceptionReason,
+            } },
+          );
+          if (receipt.status !== "received_for_review" || !receipt.receipt_id) {
+            return { status: "unreachable", message: "Review receipt not confirmed" };
+          }
+          return { status: "accepted", reviewReceipt: receipt.receipt_id };
+        } catch (reviewError) {
+          if (reviewError instanceof ApiError && [403, 404, 422].includes(reviewError.status)) {
+            return { status: "rejected", message: "Evidence not received. Contact the office." };
+          }
+          return { status: "unreachable", message: "Review receipt not confirmed. Evidence retained." };
+        }
+      }
       if (error instanceof ApiError) {
         // 408/429 are the server asking us to come back, not refusing on the merits.
         if (error.status >= 500 || error.status === 408 || error.status === 429) {
