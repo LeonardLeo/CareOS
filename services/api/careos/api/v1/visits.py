@@ -39,6 +39,7 @@ from careos.modules.compliance_rules import engine as rules_engine
 from careos.modules.credentialing.models import Caregiver
 from careos.modules.scheduling import (
     assignment_epoch,
+    correction_impact,
     correction_review,
     exceptions_service,
     matching,
@@ -960,6 +961,53 @@ async def reconciliation_historical_record(
         session, principal=principal, visit_id=visit_id, decision_id=decision_id
     )
     return schemas.ReconciliationHistoricalRecord.model_validate(result)
+
+
+@router.get("/visits/{visit_id}/correction-impact", response_model=schemas.CorrectionImpactView)
+async def read_correction_impact(
+    visit_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.CorrectionImpactView:
+    result = await correction_impact.read(session, principal=principal, visit_id=visit_id)
+    return schemas.CorrectionImpactView.model_validate(result)
+
+
+@router.post(
+    "/visits/{visit_id}/correction-impact",
+    response_model=schemas.CorrectionImpactReceipt,
+    status_code=201,
+)
+async def record_correction_impact(
+    visit_id: uuid.UUID,
+    payload: schemas.CorrectionImpactHandoff,
+    principal: Principal = Depends(requires(Role.owner_admin, Role.clinical_supervisor)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.CorrectionImpactReceipt:
+    assessment_id = await correction_impact.record(
+        session, principal=principal, visit_id=visit_id, payload=payload.model_dump(mode="json")
+    )
+    return schemas.CorrectionImpactReceipt(assessment_id=assessment_id)
+
+
+@router.get(
+    "/visits/{visit_id}/correction-impact/history/{assessment_id}",
+    response_model=schemas.CorrectionImpactRecord,
+)
+async def correction_impact_history(
+    visit_id: uuid.UUID,
+    assessment_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.CorrectionImpactRecord:
+    result = await correction_impact.historical(
+        session, principal=principal, visit_id=visit_id, assessment_id=assessment_id
+    )
+    return schemas.CorrectionImpactRecord.model_validate(result)
 
 
 @router.get("/correction-cases/{case_id}", response_model=schemas.CorrectionCase)

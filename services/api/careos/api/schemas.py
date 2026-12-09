@@ -589,6 +589,79 @@ class ReconciliationReceipt(BaseModel):
     decision_id: uuid.UUID
 
 
+class CorrectionImpactTiming(BaseModel):
+    recorded_clock_in: datetime | None
+    recorded_clock_out: datetime | None
+    proposed_clock_in: datetime | None
+    proposed_clock_out: datetime | None
+    recorded_duration_seconds: float | None
+    proposed_duration_seconds: float | None
+    duration_delta_seconds: float | None
+    clock_in_delta_seconds: float | None
+    clock_out_delta_seconds: float | None
+
+
+class CorrectionImpactExposure(BaseModel):
+    evv_record_present: bool
+    transmission_status: str | None
+    transmission_attempts: int
+    last_transmission_at: datetime | None
+    vendor_reference_present: bool
+    transmitted_snapshot_present: bool
+    exposure: Literal[
+        "no_local_record", "local_record_no_transmission_evidence",
+        "possible_external_exposure", "acknowledged"
+    ]
+    service_state: str | None
+    payer_type: str | None
+    service_type_code: str | None
+    authorization_link_present: bool
+    aggregator_mapping_present: bool
+    aggregator_submission_sandbox_validated: bool | None
+    financial_impact_assessed: Literal[False] = False
+    external_records_verified: Literal[False] = False
+
+
+class CorrectionImpactSnapshot(BaseModel):
+    visit_id: uuid.UUID
+    reconciliation_decision_id: uuid.UUID | None
+    reconciliation_current: bool
+    selected_case_id: uuid.UUID | None
+    snapshot_token: str
+    source_count: int
+    timing: CorrectionImpactTiming
+    exposure: CorrectionImpactExposure
+    handoff_blockers: list[str]
+    execution_blockers: list[str]
+    execution_allowed: Literal[False] = False
+    applied: Literal[False] = False
+
+
+class CorrectionImpactHandoff(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    request_reference: uuid.UUID
+    snapshot_token: str = Field(pattern=r"^[a-f0-9]{64}$")
+    rationale: str = Field(min_length=1, max_length=2000)
+    review_only_acknowledged: Literal[True]
+
+
+class CorrectionImpactRecord(BaseModel):
+    assessment_id: uuid.UUID
+    recorded_by_user_id: uuid.UUID
+    recorded_at: datetime
+    handoff: CorrectionImpactHandoff
+    snapshot: CorrectionImpactSnapshot
+
+
+class CorrectionImpactView(CorrectionImpactSnapshot):
+    latest_handoff: CorrectionImpactRecord | None
+    latest_handoff_current: bool
+
+
+class CorrectionImpactReceipt(BaseModel):
+    assessment_id: uuid.UUID
+
+
 class EVVStatusOut(ORMModel):
     id: uuid.UUID
     scheduled_visit_id: uuid.UUID
