@@ -418,6 +418,24 @@ export interface OfflineEvidenceReview {
   resolution_note: string | null;
 }
 
+export interface OfflineRecoveryReport {
+  office_reference: string;
+  visit_id: string | null;
+  device_action_reference: string | null;
+  reason: "account_unavailable" | "unlinked_evidence" | "delivery_refused" | "other";
+  note: string;
+  unverified_acknowledged: true;
+}
+
+export interface OfflineRecoveryCase {
+  case_id: string;
+  report: OfflineRecoveryReport;
+  recorded_by_user_id: string;
+  recorded_at: string;
+  resolved_at: string | null;
+  resolution_note: string | null;
+}
+
 export interface ExceptionSummary {
   total_open: number;
   by_severity: Record<string, number>;
@@ -577,6 +595,14 @@ export const api = {
 
   offlineEvidence: (token: string, id: string) =>
     apiFetch<OfflineEvidenceReview>(`/v1/compliance-exceptions/${id}/offline-evidence`, { token }),
+
+  createOfflineRecovery: (token: string, body: OfflineRecoveryReport) =>
+    apiFetch<{ case_id: string; status: string }>("/v1/offline-recovery-cases", {
+      token, method: "POST", body,
+    }),
+
+  offlineRecovery: (token: string, id: string) =>
+    apiFetch<OfflineRecoveryCase>(`/v1/offline-recovery-cases/${id}`, { token }),
 
   exceptionSummary: (token: string) =>
     apiFetch<ExceptionSummary>("/v1/compliance-exceptions/summary", { token }),

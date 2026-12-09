@@ -44,6 +44,15 @@ export function ConnectionBar({ sync, t }: { sync: SyncApi; t: Translator }) {
         </button>
       )}
     </div>
+    {sync.escalated.length > 0 && <details className="note note--danger" style={{ margin: "var(--space-2)" }}>
+      <summary>{t("recoveryReferences")}</summary>
+      <p className="small">{t("recoveryShareHelp")}</p>
+      {sync.escalated.map(action => <div key={action.clientLocalUuid} className="small" style={{ overflowWrap: "anywhere" }}>
+        <p>{t(action.kind === "clock_in" ? "clockIn" : "clockOut")} · {action.timestamp}</p>
+        <p>{t("recoveryActionRef")}: {action.clientLocalUuid}</p>
+        <p>{t("recoveryVisitRef")}: {action.visitId}</p>
+      </div>)}
+    </details>}
     {sync.unlinkedEvidence && <div className="note note--danger" role="alert">{t("evidenceUnlinked")}</div>}
     {sync.reviewReceipts.length > 0 && <details className="note note--queued" style={{ margin: "var(--space-2)" }}>
       <summary>{t("evidenceReviewTitle")} ({sync.reviewReceipts.length})</summary>

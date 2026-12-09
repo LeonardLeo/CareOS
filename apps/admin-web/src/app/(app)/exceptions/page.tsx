@@ -66,6 +66,7 @@ export default async function ExceptionsPage({
               {t("exceptionsSubtitle")}
             </p>
           </div>
+          {session.role !== "auditor" && <Link className="button button--secondary" href="/exceptions/recovery/new">{t("recoveryNew")}</Link>}
         </header>
 
         {resolved && (
@@ -109,7 +110,7 @@ export default async function ExceptionsPage({
                   <div className="suggestion__head">
                     <div>
                       <div className="suggestion__name">
-                        {exception.rule_key === "evv.offline_assignment_dispute" ? t("offlineReviewTitle") : exception.rule_key === "workforce.assignment_ineligible" ? t("workforceRiskLabel") : exception.rule_key === "workforce.confirmation_due" ? t("workforceConfirmationLabel") : RULE_LABEL[exception.rule_key] ?? exception.rule_key}
+                        {exception.rule_key === "evv.offline_recovery_required" ? t("recoveryTitle") : exception.rule_key === "evv.offline_assignment_dispute" ? t("offlineReviewTitle") : exception.rule_key === "workforce.assignment_ineligible" ? t("workforceRiskLabel") : exception.rule_key === "workforce.confirmation_due" ? t("workforceConfirmationLabel") : RULE_LABEL[exception.rule_key] ?? exception.rule_key}
                       </div>
                       <div className="suggestion__meta">
                         Raised {formatDateTime(exception.created_at)} · {exception.entity_type}
@@ -130,7 +131,9 @@ export default async function ExceptionsPage({
                       <Link className="button button--secondary button--small" href={`/assignment-risks/${exception.entity_id}`}>{t("workforceOpenVisit")}</Link>
                     </div>
                   )}
-                  {exception.rule_key === "evv.offline_assignment_dispute" ? (
+                  {exception.rule_key === "evv.offline_recovery_required" ? (
+                    <div className="suggestion__actions"><Link className="button button--secondary" href={`/exceptions/recovery/${exception.id}`}>{t("recoveryOpen")}</Link></div>
+                  ) : exception.rule_key === "evv.offline_assignment_dispute" ? (
                     <div className="suggestion__actions"><Link className="button button--secondary" href={`/exceptions/offline/${exception.id}`}>{t("offlineReviewAction")}</Link></div>
                   ) : session.role !== "auditor" && <div className="suggestion__actions">
                     <form method="post" action="/api/exceptions/resolve" className="exception-actions">
