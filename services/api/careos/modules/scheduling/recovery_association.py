@@ -111,6 +111,7 @@ async def request(
     if case.details.get("association_pending_id"):
         raise ConflictError("A candidate association already awaits review")
     visit = await _visit(session, principal, uuid.UUID(payload["visit_id"]), lock=True)
+    sequence = int(case.details.get("association_request_count", 0)) + 1
     entry = await record_audit(
         session,
         principal=principal,
@@ -120,6 +121,7 @@ async def request(
         entity_id=case.entity_id,
         after_state={
             "request": payload,
+            "sequence": sequence,
             "visit_id": str(visit.id),
             "fingerprint": _fingerprint(visit),
             "scheduled_start": visit.scheduled_start.isoformat(),
@@ -128,6 +130,7 @@ async def request(
     )
     case.details = {
         **case.details,
+        "association_request_count": sequence,
         "association_pending_id": str(entry.id),
         "association_latest_id": str(entry.id),
         "association_candidate_visit_id": str(visit.id),
@@ -223,11 +226,17 @@ async def read(
             )
         )
     ).scalar_one()
+    return await _view(session, principal, case, requested)
+
+
+async def _view(
+    session: AsyncSession, principal: Principal, case: ComplianceException, requested: AuditLog
+) -> dict[str, Any]:
     state = requested.after_state or {}
     decision = (
         await session.execute(
             _entries(principal, case, AuditAction.evv_recovery_association_decided).where(
-                AuditLog.after_state["decision"]["request_id"].as_string() == latest
+                AuditLog.after_state["decision"]["request_id"].as_string() == str(requested.id)
             )
         )
     ).scalar_one_or_none()
@@ -245,6 +254,7 @@ async def read(
     )
     return {
         "request_id": requested.id,
+        "sequence": state["sequence"],
         "request": state["request"],
         "requested_by_user_id": requested.actor_user_id,
         "requested_at": requested.occurred_at,
@@ -254,4 +264,32 @@ async def read(
         "decision": (decision.after_state or {})["decision"] if decision else None,
         "decided_by_user_id": decision.actor_user_id if decision else None,
         "decided_at": decision.occurred_at if decision else None,
+    }
+
+
+async def history(
+    session: AsyncSession,
+    *,
+    principal: Principal,
+    case_id: uuid.UUID,
+    before_sequence: int | None,
+    limit: int,
+) -> dict[str, Any]:
+    case, _ = await offline_recovery.read_case(session, principal=principal, case_id=case_id)
+    query = _entries(principal, case, AuditAction.evv_recovery_association_requested)
+    if before_sequence is not None:
+        query = query.where(AuditLog.after_state["sequence"].as_integer() < before_sequence)
+    entries = list(
+        (
+            await session.execute(
+                query.order_by(AuditLog.after_state["sequence"].as_integer().desc()).limit(
+                    limit + 1
+                )
+            )
+        ).scalars()
+    )
+    items = [await _view(session, principal, case, entry) for entry in entries[:limit]]
+    return {
+        "items": items,
+        "next_before_sequence": items[-1]["sequence"] if len(entries) > limit else None,
     }

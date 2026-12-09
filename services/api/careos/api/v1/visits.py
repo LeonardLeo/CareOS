@@ -875,6 +875,52 @@ async def decide_recovery_association(
     return schemas.RecoveryAssociationReceipt(request_id=request_id)
 
 
+@router.get(
+    "/offline-recovery-cases/{case_id}/association/history",
+    response_model=schemas.RecoveryAssociationHistoryPage,
+)
+async def recovery_association_history(
+    case_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+    before_sequence: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> schemas.RecoveryAssociationHistoryPage:
+    result = await recovery_association.history(
+        session,
+        principal=principal,
+        case_id=case_id,
+        before_sequence=before_sequence,
+        limit=limit,
+    )
+    return schemas.RecoveryAssociationHistoryPage.model_validate(result)
+
+
+@router.get(
+    "/offline-recovery-cases/{case_id}/integrity/history",
+    response_model=schemas.RecoveryIntegrityHistoryPage,
+)
+async def recovery_integrity_history(
+    case_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+    before_sequence: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> schemas.RecoveryIntegrityHistoryPage:
+    result = await recovery_integrity.history(
+        session,
+        principal=principal,
+        case_id=case_id,
+        before_sequence=before_sequence,
+        limit=limit,
+    )
+    return schemas.RecoveryIntegrityHistoryPage.model_validate(result)
+
+
 @router.get("/offline-recovery-cases/{case_id}", response_model=schemas.OfflineRecoveryCase)
 async def read_offline_recovery_case(
     case_id: uuid.UUID,

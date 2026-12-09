@@ -432,6 +432,7 @@ class RecoveryDigestObservation(BaseModel):
 
 class RecoveryDigestRecord(BaseModel):
     observation_id: uuid.UUID
+    sequence: int
     observation: RecoveryDigestObservation
     recorded_by_user_id: uuid.UUID
     recorded_at: datetime
@@ -477,6 +478,7 @@ class RecoveryAssociationDecision(BaseModel):
 
 class RecoveryAssociationOut(BaseModel):
     request_id: uuid.UUID
+    sequence: int
     request: RecoveryAssociationRequest
     requested_by_user_id: uuid.UUID
     requested_at: datetime
@@ -486,6 +488,16 @@ class RecoveryAssociationOut(BaseModel):
     decision: RecoveryAssociationDecision | None
     decided_by_user_id: uuid.UUID | None
     decided_at: datetime | None
+
+
+class RecoveryAssociationHistoryPage(BaseModel):
+    items: list[RecoveryAssociationOut]
+    next_before_sequence: int | None
+
+
+class RecoveryIntegrityHistoryPage(BaseModel):
+    items: list[RecoveryDigestRecord]
+    next_before_sequence: int | None
 
 
 class RecoveryAssociationReceipt(BaseModel):

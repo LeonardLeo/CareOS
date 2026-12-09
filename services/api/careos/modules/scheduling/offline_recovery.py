@@ -41,8 +41,31 @@ async def effective_visit(
             )
         )
     ).scalar_one_or_none()
-    if entry is None or (entry.after_state or {}).get("visit_id") != linked:
+    state = (entry.after_state or {}) if entry else {}
+    if entry is None or state.get("visit_id") != linked:
         raise ConflictError("Recovery association integrity check failed")
+    request_id = state.get("decision", {}).get("request_id")
+    requested = (
+        (
+            await session.execute(
+                select(AuditLog).where(
+                    AuditLog.agency_id == principal.agency_id,
+                    AuditLog.entity_type == ENTITY,
+                    AuditLog.entity_id == case.entity_id,
+                    AuditLog.action == AuditAction.evv_recovery_association_requested.value,
+                    AuditLog.id == uuid.UUID(request_id),
+                )
+            )
+        ).scalar_one_or_none()
+        if request_id
+        else None
+    )
+    if (
+        requested is None
+        or requested.actor_user_id == entry.actor_user_id
+        or (requested.after_state or {}).get("visit_id") != linked
+    ):
+        raise ConflictError("Recovery association provenance check failed")
     return str(linked)
 
 

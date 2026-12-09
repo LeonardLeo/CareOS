@@ -122,7 +122,7 @@ async def resolve_exception(
         if recovery_disposition == "referred_for_correction" and (
             await recovery_integrity.referral_blocked(session, principal, exception)
         ):
-            raise ConflictError("Unresolved artifact integrity concerns prevent correction referral")
+            raise ConflictError("Unresolved artifact integrity concerns block referral")
         exception.details = {**exception.details, "recovery_disposition": recovery_disposition}
     elif recovery_disposition is not None:
         raise ConflictError("Recovery disposition is only valid for a recovery report")

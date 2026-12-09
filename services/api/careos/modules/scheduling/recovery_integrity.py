@@ -55,6 +55,7 @@ def _observation(entry: AuditLog) -> dict[str, Any]:
     state = entry.after_state or {}
     return {
         "observation_id": str(entry.id),
+        "sequence": state["sequence"],
         "observation": state["observation"],
         "recorded_by_user_id": str(entry.actor_user_id),
         "recorded_at": entry.occurred_at,
@@ -233,3 +234,42 @@ async def observe(
         },
     )
     return _observation(entry)
+
+
+async def history(
+    session: AsyncSession,
+    *,
+    principal: Principal,
+    case_id: uuid.UUID,
+    before_sequence: int | None,
+    limit: int,
+) -> dict[str, Any]:
+    if principal.role not in offline_recovery.WRITERS | {Role.auditor}:
+        raise PermissionDeniedError("Recovery integrity review is not permitted")
+    case = await _case(session, principal, case_id, write=False)
+    query = _entries(principal, case, AuditAction.evv_recovery_digest_observed)
+    if before_sequence is not None:
+        query = query.where(AuditLog.after_state["sequence"].as_integer() < before_sequence)
+    entries = list(
+        (
+            await session.execute(
+                query.order_by(AuditLog.after_state["sequence"].as_integer().desc()).limit(
+                    limit + 1
+                )
+            )
+        ).scalars()
+    )
+    items = [_observation(entry) for entry in entries[:limit]]
+    await record_audit(
+        session,
+        principal=principal,
+        agency_id=principal.agency_id,
+        action=AuditAction.evv_recovery_integrity_viewed,
+        entity_type=offline_recovery.ENTITY,
+        entity_id=case.entity_id,
+        after_state={"history_page": True, "returned": len(items)},
+    )
+    return {
+        "items": items,
+        "next_before_sequence": items[-1]["sequence"] if len(entries) > limit else None,
+    }
