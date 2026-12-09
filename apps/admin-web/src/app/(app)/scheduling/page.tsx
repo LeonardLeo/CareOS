@@ -28,7 +28,6 @@ import {
   ErrorNote,
   FactorList,
   SeverityBadge,
-  Table,
   formatDateTime,
 } from "@/components/ui";
 import { ApiError, api, visitWindow } from "@/lib/api";
@@ -162,36 +161,24 @@ export default async function SchedulingPage({
                 detail={t("everyVisitAssigned2Weeks")}
               />
             ) : (
-              <Table
-                headers={[t("colWhen"), t("colService"), t("colPayer"), ""]}
-                caption={t("unfilledShifts2WeeksCaption")}
-              >
+              <ul className="gap-list" aria-label={t("unfilledShifts2WeeksCaption")}>
                 {gaps.map((visit) => (
-                  <tr key={visit.id} data-selected={selected?.id === visit.id}>
-                    <td>{formatDateTime(visit.scheduled_start)}</td>
-                    <td>
-                      {visit.service_type_code ?? (
-                        <SeverityBadge severity="warning">{t("noServiceCode")}</SeverityBadge>
-                      )}
-                    </td>
-                    <td className="muted small">
-                      {visit.payer_type?.replace(/_/g, " ") ?? "—"}
-                    </td>
-                    <td>
-                      <Link
-                        className={
-                          selected?.id === visit.id
-                            ? "button button--small"
-                            : "button button--secondary button--small"
-                        }
-                        href={`/scheduling?visit=${visit.id}`}
-                      >
-                        {selected?.id === visit.id ? t("viewing") : t("fill")}
-                      </Link>
-                    </td>
-                  </tr>
+                  <li key={visit.id} className="gap-list__item" data-selected={selected?.id === visit.id}>
+                    <div className="gap-list__info">
+                      <strong>{formatDateTime(visit.scheduled_start)}</strong>
+                      <span className="muted small">{formatDateTime(visit.scheduled_end)}</span>
+                      <div className="row gap-list__meta">
+                        {visit.service_type_code ?? <SeverityBadge severity="warning">{t("noServiceCode")}</SeverityBadge>}
+                        <span className="muted small">{visit.payer_type?.replace(/_/g, " ") ?? t("scheduleNoPayer")}</span>
+                      </div>
+                    </div>
+                    <Link className={selected?.id === visit.id ? "button button--small" : "button button--secondary button--small"}
+                      href={`/scheduling?visit=${visit.id}`}>
+                      {selected?.id === visit.id ? t("viewing") : t("fill")}
+                    </Link>
+                  </li>
                 ))}
-              </Table>
+              </ul>
             )}
           </Card>
 
