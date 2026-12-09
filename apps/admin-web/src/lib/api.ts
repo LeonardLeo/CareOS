@@ -478,10 +478,24 @@ export interface CorrectionDecision {
   note: string;
   review_only_acknowledged: true;
 }
+export type CorrectionStatus = "pending" | "endorsed_for_external_review" | "rejected" | "superseded";
+export interface CorrectionSummary {
+  case_id: string;
+  source_case_id: string;
+  revision: number;
+  review_status: CorrectionStatus;
+  created_at: string;
+  resolved_at: string | null;
+}
 export interface CorrectionCase {
   case_id: string;
   source_case_id: string;
   source_kind: "recovery" | "dispute";
+  revision: number;
+  review_status: CorrectionStatus;
+  previous_case_id: string | null;
+  superseded_by_case_id: string | null;
+  supersession_reason: string | null;
   proposal: CorrectionProposal;
   baseline: {
     visit_id: string;
@@ -685,6 +699,17 @@ export const api = {
 
   requestCorrection: (token: string, id: string, body: CorrectionProposal) =>
     apiFetch<{ case_id: string }>(`/v1/compliance-exceptions/${id}/correction`, {
+      token, method: "POST", body,
+    }),
+  correctionRegister: (token: string, status: string, reference: string, offset: number) => {
+    const query = new URLSearchParams({ status, offset: String(offset), limit: "25" });
+    if (reference) query.set("reference", reference);
+    return apiFetch<{ items: CorrectionSummary[]; has_more: boolean }>(
+      `/v1/correction-cases?${query}`, { token },
+    );
+  },
+  supersedeCorrection: (token: string, id: string, body: { proposal: CorrectionProposal; supersession_reason: string }) =>
+    apiFetch<{ case_id: string }>(`/v1/correction-cases/${id}/supersede`, {
       token, method: "POST", body,
     }),
   correctionCase: (token: string, id: string) =>

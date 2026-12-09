@@ -169,7 +169,7 @@ async def request(
         else original_state.get("visit_id")
     )
     if not visit_ref:
-        raise ConflictError("No independently identified visit is linked to this report")
+        raise ConflictError("No visit is linked in the original report")
     existing = await _entry(session, principal, source.id, AuditAction.evv_correction_requested)
     if existing is not None:
         state = existing.after_state or {}
@@ -342,7 +342,9 @@ async def supersede(
         raise ConflictError("Only the latest correction revision can be superseded")
     if case.details.get("superseded_by_case_id"):
         raise ConflictError("Correction revision already superseded")
-    requested = await _entry(session, principal, _audit_id(case), AuditAction.evv_correction_requested)
+    requested = await _entry(
+        session, principal, _audit_id(case), AuditAction.evv_correction_requested
+    )
     if requested is None:
         raise NotFoundError("Correction proposal not found")
     state = requested.after_state or {}
@@ -354,7 +356,27 @@ async def supersede(
     snapshot, fingerprint = await _baseline(
         session, principal, uuid.UUID(state["baseline"]["visit_id"])
     )
-    if proposal["request_reference"] == state["proposal"]["request_reference"]:
+    # References cannot be reused anywhere in the same source's revision chain.
+    revision_ids = select(ComplianceException.id).where(
+        ComplianceException.agency_id == principal.agency_id,
+        ComplianceException.rule_key == RULE,
+        ComplianceException.entity_id == source.id,
+    )
+    used = (
+        await session.execute(
+            select(AuditLog.id)
+            .where(
+                AuditLog.agency_id == principal.agency_id,
+                AuditLog.entity_type == ENTITY,
+                AuditLog.action == AuditAction.evv_correction_requested.value,
+                or_(AuditLog.entity_id == source.id, AuditLog.entity_id.in_(revision_ids)),
+                AuditLog.after_state["proposal"]["request_reference"].as_string()
+                == proposal["request_reference"],
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if used is not None:
         raise ConflictError("Use a new request reference for a replacement proposal")
     old = state["proposal"]
     same_proposed_times = all(
@@ -457,7 +479,9 @@ async def list_cases(
         ComplianceException.rule_key == RULE,
     )
     if status == "current":
-        query = query.where(ComplianceException.details["review_status"].as_string() != "superseded")
+        query = query.where(
+            ComplianceException.details["review_status"].as_string() != "superseded"
+        )
     elif status != "all":
         query = query.where(ComplianceException.details["review_status"].as_string() == status)
     if reference:

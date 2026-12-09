@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Card, ErrorNote, SeverityBadge } from "@/components/ui";
 import { RecoveryForm } from "@/components/RecoveryForm";
+import { CorrectionRequestForm } from "@/components/CorrectionRequestForm";
 import { api } from "@/lib/api";
 import { translatorFor } from "@/lib/i18n";
 import { getLocale } from "@/lib/locale";
@@ -28,12 +29,23 @@ export default async function CorrectionCasePage({ params }: { params: Promise<{
       [t("correctionAcceptedOut"), fmt(baseline.clock_out_time)],
       [t("correctionTransmission"), baseline.transmission_status ?? t("correctionNoEVV")],
     ];
-    const canReview = !item.decision && item.requested_by_user_id !== session.userId && ["owner_admin", "clinical_supervisor"].includes(session.role);
+    const current = item.review_status !== "superseded";
+    const canReplace = current && ["owner_admin", "clinical_supervisor"].includes(session.role);
+    const canReview = current && !item.decision && item.requested_by_user_id !== session.userId && ["owner_admin", "clinical_supervisor"].includes(session.role);
     return <>
       <header className="page-header">
         <div><h1 className="page-title">{t("correctionTitle")}</h1><p className="page-subtitle">{t("correctionNotice")}</p></div>
-        <Link href="/exceptions" className="button button--secondary">{t("offlineReviewBack")}</Link>
+        <Link href="/exceptions/correction" className="button button--secondary">{t("correctionRegister")}</Link>
       </header>
+      <Card title={t("correctionRevision") + " " + item.revision}>
+        <SeverityBadge severity={current ? "neutral" : "warning"}>{t(current ? "correctionCurrent" : "correctionSuperseded")}</SeverityBadge>
+        <div className="suggestion__actions">
+          {item.previous_case_id && <Link className="button button--secondary" href={`/exceptions/correction/${item.previous_case_id}`}>{t("correctionPrevious")}</Link>}
+          {item.superseded_by_case_id && <Link className="button button--secondary" href={`/exceptions/correction/${item.superseded_by_case_id}`}>{t("correctionReplacement")}</Link>}
+          <Link className="button button--secondary" href={`/exceptions/correction?status=all&reference=${item.source_case_id}`}>{t("correctionSourceHistory")}</Link>
+        </div>
+        {item.supersession_reason && <p style={{whiteSpace:"pre-wrap", overflowWrap:"anywhere"}}>{t("correctionSupersessionReason")}: {item.supersession_reason}</p>}
+      </Card>
       <div style={{display:"grid", gridTemplateColumns:"repeat(auto-fit, minmax(min(100%, 360px), 1fr))", gap:"var(--space-4)", alignItems:"start"}}>
       <Card title={t("correctionBaseline")}>
         <dl className="assignment-summary">
@@ -52,11 +64,12 @@ export default async function CorrectionCasePage({ params }: { params: Promise<{
       </div>
       <Card title={t("correctionDecision")}>
         {item.decision ? <>
+          {!current && <p className="notice">{t("correctionHistorical")}</p>}
           <SeverityBadge severity="neutral">{t(item.decision.outcome === "rejected" ? "correctionReject" : "correctionEndorse")}</SeverityBadge>
           <p>{t("correctionReviewer")}: {item.decided_by_user_id} · {fmt(item.decided_at)}</p>
           <p style={{whiteSpace:"pre-wrap", overflowWrap:"anywhere"}}>{item.decision.note}</p>
           <p className="muted small">{t("correctionNotice")}</p>
-        </> : <>
+        </> : !current ? <p>{t("correctionSuperseded")}</p> : <>
           <SeverityBadge severity="warning">{t("correctionPending")}</SeverityBadge>
           {canReview ? <RecoveryForm action="/api/exceptions/correction/decision" destination="correction" errorMessage={t("correctionError")} busyMessage={t("recoverySubmitting")}>
             <input type="hidden" name="case_id" value={caseId} />
@@ -69,6 +82,7 @@ export default async function CorrectionCasePage({ params }: { params: Promise<{
           </RecoveryForm> : <p>{t("correctionSelfReview")}</p>}
         </>}
       </Card>
+      {canReplace && <Card title={t("correctionSupersede")}><CorrectionRequestForm sourceId={item.source_case_id} replace={item} t={t} /></Card>}
     </>;
   } catch {
     return <ErrorNote title={t("couldNotLoadExceptions")} />;
