@@ -1,0 +1,165 @@
+"""Disputed offline evidence is retained without accepting or changing EVV."""
+
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select
+
+from careos.core.audit import AuditAction
+from careos.db.session import tenant_session
+from careos.modules.agency.models import Role
+from careos.modules.audit.models import AuditLog
+from careos.modules.credentialing.models import Caregiver, EmploymentStatus, ExclusionCheckStatus
+from careos.modules.scheduling.models import ComplianceException, EVVRecord, ScheduledVisit, VisitStatus
+from tests.conftest import TenantFixture, make_client_with_plan
+
+
+async def test_former_caregiver_receipt_and_review_are_separate_from_evv(
+    client, tenant_a: TenantFixture, tenant_b: TenantFixture
+) -> None:
+    _, plan = await make_client_with_plan(tenant_a, service_code=None)
+    start = datetime.now(UTC) + timedelta(days=1)
+    async with tenant_session(tenant_a.agency_id) as session:
+        replacement = Caregiver(
+            agency_id=tenant_a.agency_id,
+            legal_name="Synthetic Replacement",
+            employment_status=EmploymentStatus.active,
+            exclusion_check_status=ExclusionCheckStatus.cleared,
+        )
+        session.add(replacement)
+        await session.flush()
+        visit = ScheduledVisit(
+            agency_id=tenant_a.agency_id,
+            care_plan_id=plan,
+            caregiver_id=tenant_a.caregiver_id,
+            scheduled_start=start,
+            scheduled_end=start + timedelta(hours=1),
+            status=VisitStatus.confirmed,
+        )
+        unrelated = ScheduledVisit(
+            agency_id=tenant_a.agency_id,
+            care_plan_id=plan,
+            caregiver_id=replacement.id,
+            scheduled_start=start + timedelta(hours=3),
+            scheduled_end=start + timedelta(hours=4),
+            status=VisitStatus.assigned,
+        )
+        session.add_all([visit, unrelated])
+        await session.flush()
+        visit_id, replacement_id, unrelated_id = visit.id, replacement.id, unrelated.id
+
+    path = f"/v1/visits/{visit_id}"
+    caregiver = tenant_a.headers(Role.caregiver)
+    scheduler = tenant_a.headers(Role.scheduler)
+    evidence = {
+        "kind": "clock_in",
+        "timestamp": datetime.now(UTC).isoformat(),
+        "capture_method": "manual_exception",
+        "exception_reason": "Synthetic offline capture",
+        "client_local_uuid": "offline-review-test-in",
+    }
+    response = await client.post(path + "/offline-evidence", headers=caregiver, json=evidence)
+    assert response.status_code == 409
+    response = await client.post(
+        f"/v1/visits/{unrelated_id}/offline-evidence", headers=caregiver, json=evidence
+    )
+    assert response.status_code == 403
+    response = await client.post(
+        path + "/assign",
+        headers=scheduler,
+        json={
+            "caregiver_id": str(replacement_id),
+            "expected_caregiver_id": str(tenant_a.caregiver_id),
+            "replacement_reason": "Synthetic cover",
+        },
+    )
+    assert response.status_code == 200, response.text
+
+    response = await client.post(
+        path + "/clock-in",
+        headers={**caregiver, "Idempotency-Key": "offline-review-test-in"},
+        json={
+            "timestamp": evidence["timestamp"],
+            "capture_method": "manual_exception",
+            "client_local_uuid": evidence["client_local_uuid"],
+        },
+    )
+    assert response.status_code == 403
+    response = await client.post(path + "/offline-evidence", headers=scheduler, json=evidence)
+    assert response.status_code == 403
+    response = await client.post(
+        path + "/offline-evidence", headers=tenant_b.headers(Role.caregiver), json=evidence
+    )
+    assert response.status_code == 404
+    response = await client.post(
+        path + "/offline-evidence",
+        headers=caregiver,
+        json={**evidence, "timestamp": "2026-12-01T08:00:00"},
+    )
+    assert response.status_code == 422
+    response = await client.post(
+        path + "/offline-evidence",
+        headers=caregiver,
+        json={**evidence, "timestamp": (datetime.now(UTC) + timedelta(days=1)).isoformat()},
+    )
+    assert response.status_code == 409
+    response = await client.post(path + "/offline-evidence", headers=caregiver, json=evidence)
+    assert response.status_code == 202, response.text
+    receipt = response.json()
+    assert set(receipt) == {"receipt_id", "status"}
+    assert receipt["status"] == "received_for_review"
+    response = await client.post(path + "/offline-evidence", headers=caregiver, json=evidence)
+    assert response.status_code == 202 and response.json() == receipt
+    response = await client.post(
+        path + "/offline-evidence", headers=caregiver, json={**evidence, "kind": "clock_out"}
+    )
+    assert response.status_code == 409
+    response = await client.post(
+        path + "/offline-evidence",
+        headers=caregiver,
+        json={**evidence, "kind": "clock_out", "client_local_uuid": "offline-review-test-out"},
+    )
+    assert response.status_code == 202, response.text
+    assert response.json()["receipt_id"] != receipt["receipt_id"]
+
+    async with tenant_session(tenant_a.agency_id) as session:
+        current = await session.get(ScheduledVisit, visit_id)
+        assert current is not None
+        assert current.caregiver_id == replacement_id and current.status == VisitStatus.assigned
+        records = await session.execute(
+            select(EVVRecord).where(EVVRecord.scheduled_visit_id == visit_id)
+        )
+        assert records.scalar_one_or_none() is None
+        audit = list(
+            (
+                await session.execute(
+                    select(AuditLog).where(AuditLog.action == AuditAction.evv_offline_submitted.value)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert len(audit) == 2
+        assert all(row.actor_user_id == tenant_a.owner_id for row in audit)
+        assert all(row.after_state["evidence"]["capture_method"] == "manual_exception" for row in audit)
+        cases = list(
+            (
+                await session.execute(
+                    select(ComplianceException).where(
+                        ComplianceException.rule_key == "evv.offline_assignment_dispute"
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert len(cases) == 2
+        case_id = cases[0].id
+        assert all(case.details["evidence_status"] == "unverified" for case in cases)
+
+    resolve = f"/v1/compliance-exceptions/{case_id}/resolve"
+    response = await client.post(resolve, headers=scheduler, json={"note": "   "})
+    assert response.status_code == 409
+    response = await client.post(resolve, headers=scheduler, json={"note": "Reviewed with office"})
+    assert response.status_code == 200
+    response = await client.post(path + "/offline-evidence", headers=caregiver, json=evidence)
+    assert response.status_code == 202 and response.json() == receipt
