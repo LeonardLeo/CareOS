@@ -35,7 +35,7 @@ from careos.core.security import Principal
 from careos.modules.agency.models import Role
 from careos.modules.compliance_rules import engine as rules_engine
 from careos.modules.credentialing.models import Caregiver
-from careos.modules.scheduling import exceptions_service, matching, risk
+from careos.modules.scheduling import exceptions_service, matching, offline_review, risk
 from careos.modules.scheduling import service as scheduling_service
 from careos.modules.scheduling.models import (
     CaptureMethod,
@@ -564,6 +564,27 @@ async def clock_out(
         session, outcome.record, status=200, body=body.model_dump(mode="json")
     )
     return body
+
+
+@router.post(
+    "/visits/{visit_id}/offline-evidence",
+    response_model=schemas.OfflineEvidenceReceipt,
+    status_code=202,
+)
+async def submit_offline_evidence(
+    visit_id: uuid.UUID,
+    payload: schemas.OfflineEvidenceRequest,
+    principal: Principal = Depends(requires(Role.caregiver)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.OfflineEvidenceReceipt:
+    receipt = await offline_review.submit(
+        session,
+        principal=principal,
+        visit_id=visit_id,
+        evidence=payload.model_dump(mode="json"),
+        timestamp=payload.timestamp,
+    )
+    return schemas.OfflineEvidenceReceipt(receipt_id=receipt)
 
 
 @router.get("/visits/{visit_id}/evv-status", response_model=schemas.EVVStatusOut)
