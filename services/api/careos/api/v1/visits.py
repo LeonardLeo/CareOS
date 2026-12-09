@@ -45,6 +45,7 @@ from careos.modules.scheduling import (
     matching,
     offline_recovery,
     offline_review,
+    recovery_association,
     reconciliation,
     risk,
 )
@@ -807,6 +808,41 @@ async def append_recovery_event(
     return _recovery_event_out(entry)
 
 
+@router.post(
+    "/offline-recovery-cases/{case_id}/association",
+    response_model=schemas.RecoveryAssociationReceipt,
+    status_code=201,
+)
+async def request_recovery_association(
+    case_id: uuid.UUID,
+    payload: schemas.RecoveryAssociationRequest,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.RecoveryAssociationReceipt:
+    request_id = await recovery_association.request(
+        session, principal=principal, case_id=case_id, payload=payload.model_dump(mode="json")
+    )
+    return schemas.RecoveryAssociationReceipt(request_id=request_id)
+
+
+@router.post(
+    "/offline-recovery-cases/{case_id}/association/decision",
+    response_model=schemas.RecoveryAssociationReceipt,
+)
+async def decide_recovery_association(
+    case_id: uuid.UUID,
+    payload: schemas.RecoveryAssociationDecision,
+    principal: Principal = Depends(requires(Role.owner_admin, Role.clinical_supervisor)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.RecoveryAssociationReceipt:
+    request_id = await recovery_association.decide(
+        session, principal=principal, case_id=case_id, payload=payload.model_dump(mode="json")
+    )
+    return schemas.RecoveryAssociationReceipt(request_id=request_id)
+
+
 @router.get("/offline-recovery-cases/{case_id}", response_model=schemas.OfflineRecoveryCase)
 async def read_offline_recovery_case(
     case_id: uuid.UUID,
@@ -830,6 +866,8 @@ async def read_offline_recovery_case(
         events=[_recovery_event_out(event) for event in events],
         events_truncated=truncated,
         correction_case_id=case.details.get("correction_case_id"),
+        effective_visit_id=await offline_recovery.effective_visit(session, principal, case, entry),
+        association=await recovery_association.read(session, principal, case),
     )
 
 

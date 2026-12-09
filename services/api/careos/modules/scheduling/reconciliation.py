@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Select, and_, or_, select
+from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from careos.core.audit import AuditAction, record_audit
@@ -55,7 +55,12 @@ async def _snapshot(
                 and_(
                     ComplianceException.rule_key == offline_recovery.RULE,
                     AuditLog.action == AuditAction.evv_recovery_reported.value,
-                    AuditLog.after_state["report"]["visit_id"].as_string() == ref,
+                    or_(
+                        AuditLog.after_state["report"]["visit_id"].as_string() == ref,
+                        ComplianceException.details["associated_visit_id"].as_string() == ref,
+                        ComplianceException.details["association_candidate_visit_id"].as_string()
+                        == ref,
+                    ),
                 ),
                 and_(
                     ComplianceException.rule_key == offline_review.RULE,
@@ -80,6 +85,12 @@ async def _snapshot(
     audit_refs: list[dict[str, Any]] = []
     for source, original in rows[:MAX_SOURCES]:
         recovery = source.rule_key == offline_recovery.RULE
+        if recovery and source.details.get("association_pending_id"):
+            blockers.add("pending_association")
+        elif recovery and await offline_recovery.effective_visit(
+            session, principal, source, original
+        ) != ref:
+            blockers.add("inconsistent_revision")
         current_id = source.details.get("correction_case_id")
         disposition = source.details.get("recovery_disposition")
         closed = source.resolved_at is not None
@@ -172,16 +183,34 @@ async def _snapshot(
                             eligible.append(current_id)
         sources.append(item)
         audit_refs.append(provenance)
-    token = hash_request(
-        {
-            "visit_id": ref,
-            "baseline_fingerprint": fingerprint,
-            "visit_updated_at": visit.updated_at.isoformat(),
-            "sources": sources,
-            "provenance": audit_refs,
-            "blockers": sorted(blockers),
-        }
-    )
+    # Rejected candidate links disappear from the source set, but their audit history
+    # must prevent an older reconciliation snapshot from becoming current again.
+    association_count = (
+        await session.execute(
+            select(func.count(AuditLog.id)).where(
+                AuditLog.agency_id == principal.agency_id,
+                AuditLog.entity_type == offline_recovery.ENTITY,
+                AuditLog.action.in_(
+                    [
+                        AuditAction.evv_recovery_association_requested.value,
+                        AuditAction.evv_recovery_association_decided.value,
+                    ]
+                ),
+                AuditLog.after_state["visit_id"].as_string() == ref,
+            )
+        )
+    ).scalar_one()
+    token_data = {
+        "visit_id": ref,
+        "baseline_fingerprint": fingerprint,
+        "visit_updated_at": visit.updated_at.isoformat(),
+        "sources": sources,
+        "provenance": audit_refs,
+        "blockers": sorted(blockers),
+    }
+    if association_count:
+        token_data["association_event_count"] = association_count
+    token = hash_request(token_data)
     return {
         "visit_id": ref,
         "baseline": baseline,

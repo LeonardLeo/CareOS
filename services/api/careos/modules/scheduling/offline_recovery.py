@@ -21,6 +21,31 @@ ENTITY = "offline_recovery_report"
 WRITERS = frozenset({Role.owner_admin, Role.scheduler, Role.clinical_supervisor})
 
 
+async def effective_visit(
+    session: AsyncSession, principal: Principal, case: ComplianceException, original: AuditLog
+) -> str | None:
+    initial = (original.after_state or {})["report"]["visit_id"]
+    if initial is not None:
+        return initial
+    linked = case.details.get("associated_visit_id")
+    if linked is None:
+        return None
+    entry = (
+        await session.execute(
+            select(AuditLog).where(
+                AuditLog.agency_id == principal.agency_id,
+                AuditLog.entity_type == ENTITY,
+                AuditLog.entity_id == case.entity_id,
+                AuditLog.action == AuditAction.evv_recovery_association_decided.value,
+                AuditLog.after_state["outcome"].as_string() == "confirmed",
+            )
+        )
+    ).scalar_one_or_none()
+    if entry is None or (entry.after_state or {}).get("visit_id") != linked:
+        raise ConflictError("Recovery association integrity check failed")
+    return str(linked)
+
+
 async def report(
     session: AsyncSession, *, principal: Principal, payload: dict[str, Any]
 ) -> uuid.UUID:

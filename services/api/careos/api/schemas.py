@@ -415,6 +415,39 @@ class OfflineRecoveryPage(BaseModel):
     has_more: bool
 
 
+class RecoveryAssociationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    request_reference: uuid.UUID
+    visit_id: uuid.UUID
+    rationale: str = Field(min_length=1, max_length=1000)
+    unverified_acknowledged: Literal[True]
+
+
+class RecoveryAssociationDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    request_id: uuid.UUID
+    outcome: Literal["confirmed", "rejected"]
+    rationale: str = Field(min_length=1, max_length=1000)
+    unverified_acknowledged: Literal[True]
+
+
+class RecoveryAssociationOut(BaseModel):
+    request_id: uuid.UUID
+    request: RecoveryAssociationRequest
+    requested_by_user_id: uuid.UUID
+    requested_at: datetime
+    candidate_scheduled_start: datetime
+    candidate_scheduled_end: datetime
+    candidate_current: bool
+    decision: RecoveryAssociationDecision | None
+    decided_by_user_id: uuid.UUID | None
+    decided_at: datetime | None
+
+
+class RecoveryAssociationReceipt(BaseModel):
+    request_id: uuid.UUID
+
+
 class OfflineRecoveryCase(BaseModel):
     case_id: uuid.UUID
     report: OfflineRecoveryRequest
@@ -426,6 +459,8 @@ class OfflineRecoveryCase(BaseModel):
     events: list[RecoveryEventOut] = Field(default_factory=list)
     events_truncated: bool = False
     correction_case_id: uuid.UUID | None = None
+    effective_visit_id: uuid.UUID | None = None
+    association: RecoveryAssociationOut | None = None
 
 
 class CorrectionProposal(BaseModel):

@@ -22,6 +22,7 @@ from careos.core.audit import AuditAction, record_audit
 from careos.core.errors import ConflictError, NotFoundError
 from careos.core.security import Principal
 from careos.modules.audit.models import AuditLog
+from careos.modules.scheduling import offline_recovery
 from careos.modules.scheduling.models import ComplianceException, ScheduledVisit
 
 #: Severity order for the queue. Critical first — these block billing or mean a caregiver
@@ -109,6 +110,8 @@ async def resolve_exception(
         raise ConflictError("Document the review outcome before closing disputed evidence")
 
     if exception.rule_key == "evv.offline_recovery_required":
+        if exception.details.get("association_pending_id"):
+            raise ConflictError("Complete the pending association review before closure")
         if recovery_disposition not in {
             "external_followup",
             "evidence_unavailable",
@@ -139,7 +142,11 @@ async def resolve_exception(
         if original is None:
             raise ConflictError("Original evidence report is unavailable")
         state = original.after_state or {}
-        visit_ref = state.get("report", {}).get("visit_id") if recovery else state.get("visit_id")
+        visit_ref = (
+            await offline_recovery.effective_visit(session, principal, exception, original)
+            if recovery
+            else state.get("visit_id")
+        )
         if visit_ref:
             linked = (
                 await session.execute(

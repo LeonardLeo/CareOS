@@ -164,12 +164,12 @@ async def request(
         raise ConflictError("Original evidence report is unavailable")
     original_state = original.after_state or {}
     visit_ref = (
-        original_state.get("report", {}).get("visit_id")
+        await offline_recovery.effective_visit(session, principal, source, original)
         if source.rule_key == offline_recovery.RULE
         else original_state.get("visit_id")
     )
     if not visit_ref:
-        raise ConflictError("No visit is linked in the original report")
+        raise ConflictError("No confirmed visit association is available")
     existing = await _entry(session, principal, source.id, AuditAction.evv_correction_requested)
     if existing is not None:
         state = existing.after_state or {}
