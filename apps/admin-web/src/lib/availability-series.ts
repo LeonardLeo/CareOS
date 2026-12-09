@@ -51,3 +51,34 @@ export function expandSeries(series: Series, existing: AvailabilityWindow[]): Av
   }
   return generated;
 }
+
+
+/** A deliberately confirmed absence overrides only the intersecting parts of existing records.
+ * All inputs represent UTC instants. The caller submits the original snapshot for compare-and-set.
+ */
+export function overlayUnavailable(
+  start: string, end: string, existing: AvailabilityWindow[],
+): AvailabilityWindow[] {
+  const from = Date.parse(start), to = Date.parse(end);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) throw new Error("invalid");
+  const ordered = existing.map((window) => ({
+    window, from: Date.parse(window.start), to: Date.parse(window.end),
+  })).sort((a, b) => a.from - b.from);
+  let previousEnd = -Infinity;
+  const result: AvailabilityWindow[] = [];
+  for (const item of ordered) {
+    if (!Number.isFinite(item.from) || !Number.isFinite(item.to) ||
+        item.to <= item.from || item.from < previousEnd ||
+        typeof item.window.available !== "boolean") throw new Error("invalid");
+    previousEnd = item.to;
+    if (item.to <= from || item.from >= to) {
+      result.push({ ...item.window });
+      continue;
+    }
+    if (item.from < from) result.push({ ...item.window, end: new Date(from).toISOString() });
+    if (item.to > to) result.push({ ...item.window, start: new Date(to).toISOString() });
+  }
+  result.push({ start: new Date(from).toISOString(), end: new Date(to).toISOString(), available: false });
+  if (result.length > 100) throw new Error("limit");
+  return result.sort((a,b) => Date.parse(a.start) - Date.parse(b.start));
+}
