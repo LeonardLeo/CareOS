@@ -4,7 +4,7 @@ import { getSession } from "@/lib/session";
 
 export async function POST(request: Request) {
   const session = await getSession();
-  if (!session) return NextResponse.redirect(new URL("/login", request.url), { status: 303 });
+  if (!session) return new NextResponse(null, { status: 303, headers: { Location: "/login" } });
 
   const form = await request.formData();
   const id = String(form.get("exception_id") ?? "");
@@ -12,12 +12,9 @@ export async function POST(request: Request) {
 
   try {
     await api.resolveException(session.token, id, note);
-    return NextResponse.redirect(new URL("/exceptions?resolved=1", request.url), { status: 303 });
+    return new NextResponse(null, { status: 303, headers: { Location: "/exceptions?resolved=1" } });
   } catch (error) {
     const message = error instanceof ApiError ? error.message : "Could not resolve.";
-    return NextResponse.redirect(
-      new URL(`/exceptions?error=${encodeURIComponent(message)}`, request.url),
-      { status: 303 },
-    );
+    return new NextResponse(null, { status: 303, headers: { Location: `/exceptions?error=${encodeURIComponent(message)}` } });
   }
 }
