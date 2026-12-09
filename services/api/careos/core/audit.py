@@ -71,6 +71,7 @@ class AuditAction(enum.StrEnum):
     evv_transmitted = "evv.transmitted"
     evv_acknowledged = "evv.acknowledged"
     evv_rejected = "evv.rejected"
+    evv_offline_submitted = "evv.offline_submitted"
 
     caregiver_created = "caregiver.created"
     caregiver_availability_updated = "caregiver.availability_updated"
