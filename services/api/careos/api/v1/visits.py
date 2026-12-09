@@ -45,8 +45,9 @@ from careos.modules.scheduling import (
     matching,
     offline_recovery,
     offline_review,
-    recovery_association,
     reconciliation,
+    recovery_association,
+    recovery_integrity,
     risk,
 )
 from careos.modules.scheduling import service as scheduling_service
@@ -806,6 +807,37 @@ async def append_recovery_event(
         session, principal=principal, case_id=case_id, payload=payload.model_dump(mode="json")
     )
     return _recovery_event_out(entry)
+
+
+@router.get(
+    "/offline-recovery-cases/{case_id}/integrity", response_model=schemas.RecoveryIntegrityView
+)
+async def recovery_integrity_view(
+    case_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.RecoveryIntegrityView:
+    result = await recovery_integrity.read(session, principal=principal, case_id=case_id)
+    return schemas.RecoveryIntegrityView.model_validate(result)
+
+
+@router.post(
+    "/offline-recovery-cases/{case_id}/integrity",
+    response_model=schemas.RecoveryDigestRecord,
+    status_code=201,
+)
+async def observe_recovery_digest(
+    case_id: uuid.UUID,
+    payload: schemas.RecoveryDigestObservation,
+    principal: Principal = Depends(requires(Role.owner_admin, Role.clinical_supervisor)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.RecoveryDigestRecord:
+    result = await recovery_integrity.observe(
+        session, principal=principal, case_id=case_id, payload=payload.model_dump(mode="json")
+    )
+    return schemas.RecoveryDigestRecord.model_validate(result)
 
 
 @router.post(

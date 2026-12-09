@@ -415,6 +415,50 @@ class OfflineRecoveryPage(BaseModel):
     has_more: bool
 
 
+class RecoveryDigestObservation(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    observation_reference: uuid.UUID
+    artifact_reference: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9._-]+$")
+    custody_sequence: int = Field(ge=1)
+    observed_sha256: str = Field(pattern=r"^[a-fA-F0-9]{64}$")
+    rationale: str = Field(min_length=1, max_length=1000)
+    unverified_acknowledged: Literal[True]
+
+    @model_validator(mode="after")
+    def normalize_digest(self) -> RecoveryDigestObservation:
+        self.observed_sha256 = self.observed_sha256.lower()
+        return self
+
+
+class RecoveryDigestRecord(BaseModel):
+    observation_id: uuid.UUID
+    observation: RecoveryDigestObservation
+    recorded_by_user_id: uuid.UUID
+    recorded_at: datetime
+    expected_sha256: str
+    matches_reported_digest: bool
+    file_verified_by_server: Literal[False] = False
+
+
+class RecoveryArtifactIntegrity(BaseModel):
+    artifact_reference: str
+    custody_sequence: int
+    reported_sha256: str
+    latest_custodian_reference: str
+    latest_custody_actor_id: uuid.UUID
+    registered_by_user_id: uuid.UUID
+    latest_observation: RecoveryDigestRecord | None
+    observation_current: bool
+    mismatch_recorded: bool
+    file_verified_by_server: Literal[False] = False
+
+
+class RecoveryIntegrityView(BaseModel):
+    artifacts: list[RecoveryArtifactIntegrity]
+    truncated: bool
+    referral_blocked: bool
+
+
 class RecoveryAssociationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     request_reference: uuid.UUID

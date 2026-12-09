@@ -22,7 +22,7 @@ from careos.core.audit import AuditAction, record_audit
 from careos.core.errors import ConflictError, NotFoundError
 from careos.core.security import Principal
 from careos.modules.audit.models import AuditLog
-from careos.modules.scheduling import offline_recovery
+from careos.modules.scheduling import offline_recovery, recovery_integrity
 from careos.modules.scheduling.models import ComplianceException, ScheduledVisit
 
 #: Severity order for the queue. Critical first — these block billing or mean a caregiver
@@ -119,6 +119,10 @@ async def resolve_exception(
             "referred_for_correction",
         }:
             raise ConflictError("Select a recovery disposition before closing the report")
+        if recovery_disposition == "referred_for_correction" and (
+            await recovery_integrity.referral_blocked(session, principal, exception)
+        ):
+            raise ConflictError("Unresolved artifact integrity concerns prevent correction referral")
         exception.details = {**exception.details, "recovery_disposition": recovery_disposition}
     elif recovery_disposition is not None:
         raise ConflictError("Recovery disposition is only valid for a recovery report")

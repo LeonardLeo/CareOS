@@ -135,8 +135,19 @@ async def read_case(
     """Read the original report with a separate PHI-access audit event."""
     if principal.role not in WRITERS | {Role.auditor}:
         raise PermissionDeniedError("Offline recovery review is not permitted")
-    case = await session.get(ComplianceException, case_id)
-    if case is None or case.agency_id != principal.agency_id or case.rule_key != RULE:
+    case = (
+        await session.execute(
+            select(ComplianceException)
+            .where(
+                ComplianceException.id == case_id,
+                ComplianceException.agency_id == principal.agency_id,
+                ComplianceException.rule_key == RULE,
+            )
+            .with_for_update(read=True)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if case is None:
         raise NotFoundError("Offline recovery case not found")
     entry = (
         await session.execute(
@@ -273,7 +284,10 @@ async def append_event(
         )
     ).scalar_one_or_none()
     if previous is not None:
-        if (previous.after_state or {}).get("event") != payload:
+        if (
+            previous.actor_user_id != principal.user_id
+            or (previous.after_state or {}).get("event") != payload
+        ):
             raise ConflictError("Event reference already used with different content")
         return previous
     if case.resolved_at is not None:

@@ -88,6 +88,8 @@ class AuditAction(enum.StrEnum):
     evv_recovery_association_requested = "evv.recovery_association_requested"
     evv_recovery_association_decided = "evv.recovery_association_decided"
     evv_recovery_association_viewed = "evv.recovery_association_viewed"
+    evv_recovery_digest_observed = "evv.recovery_digest_observed"
+    evv_recovery_integrity_viewed = "evv.recovery_integrity_viewed"
     evv_correction_impact_viewed = "evv.correction_impact_viewed"
     evv_correction_impact_recorded = "evv.correction_impact_recorded"
     evv_correction_impact_history_viewed = "evv.correction_impact_history_viewed"
@@ -144,6 +146,7 @@ _PHI_READ_ACTIONS: frozenset[AuditAction] = frozenset(
         AuditAction.evv_offline_viewed,
         AuditAction.evv_recovery_viewed,
         AuditAction.evv_recovery_association_viewed,
+        AuditAction.evv_recovery_integrity_viewed,
         AuditAction.evv_recovery_listed,
         AuditAction.evv_correction_viewed,
         AuditAction.evv_correction_listed,
