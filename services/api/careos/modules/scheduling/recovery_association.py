@@ -167,16 +167,29 @@ async def decide(
         ):
             return request_id
         raise ConflictError("Association request already decided")
-    if case.resolved_at is not None or case.details.get("association_pending_id") != str(request_id):
+    if (
+        case.resolved_at is not None
+        or case.details.get("association_pending_id") != str(request_id)
+    ):
         raise ConflictError("Association request is not current")
     state = requested.after_state or {}
-    visit = await _visit(session, principal, uuid.UUID(state["visit_id"]), lock=True)
-    if payload["outcome"] == "confirmed" and _fingerprint(visit) != state["fingerprint"]:
+    try:
+        visit = await _visit(session, principal, uuid.UUID(state["visit_id"]), lock=True)
+    except NotFoundError:
+        if payload["outcome"] == "confirmed":
+            raise ConflictError(
+                "Candidate visit unavailable; reject and submit a fresh association"
+            ) from None
+        visit = None
+    if payload["outcome"] == "confirmed" and (
+        visit is None or _fingerprint(visit) != state["fingerprint"]
+    ):
         raise ConflictError("Candidate visit changed; reject and submit a fresh association")
     details = {**case.details}
     details.pop("association_pending_id", None)
     details.pop("association_candidate_visit_id", None)
     if payload["outcome"] == "confirmed":
+        assert visit is not None
         details["associated_visit_id"] = str(visit.id)
     case.details = details
     await record_audit(
@@ -189,7 +202,7 @@ async def decide(
         after_state={
             "decision": payload,
             "outcome": payload["outcome"],
-            "visit_id": str(visit.id),
+            "visit_id": state["visit_id"],
             "identity_verified": False,
             "applied": False,
         },
@@ -218,7 +231,10 @@ async def read(
             )
         )
     ).scalar_one_or_none()
-    visit = await _visit(session, principal, uuid.UUID(state["visit_id"]), lock=False)
+    try:
+        visit = await _visit(session, principal, uuid.UUID(state["visit_id"]), lock=False)
+    except NotFoundError:
+        visit = None
     await record_audit(
         session,
         principal=principal,
@@ -234,7 +250,7 @@ async def read(
         "requested_at": requested.occurred_at,
         "candidate_scheduled_start": state["scheduled_start"],
         "candidate_scheduled_end": state["scheduled_end"],
-        "candidate_current": _fingerprint(visit) == state["fingerprint"],
+        "candidate_current": visit is not None and _fingerprint(visit) == state["fingerprint"],
         "decision": (decision.after_state or {})["decision"] if decision else None,
         "decided_by_user_id": decision.actor_user_id if decision else None,
         "decided_at": decision.occurred_at if decision else None,

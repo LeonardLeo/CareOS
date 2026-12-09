@@ -453,6 +453,30 @@ export interface RecoverySummary {
   resolved_at: string | null;
   disposition: RecoveryDisposition | null;
 }
+export interface RecoveryAssociationRequest {
+  request_reference: string;
+  visit_id: string;
+  rationale: string;
+  unverified_acknowledged: true;
+}
+export interface RecoveryAssociationDecision {
+  request_id: string;
+  outcome: "confirmed" | "rejected";
+  rationale: string;
+  unverified_acknowledged: true;
+}
+export interface RecoveryAssociation {
+  request_id: string;
+  request: RecoveryAssociationRequest;
+  requested_by_user_id: string;
+  requested_at: string;
+  candidate_scheduled_start: string;
+  candidate_scheduled_end: string;
+  candidate_current: boolean;
+  decision: RecoveryAssociationDecision | null;
+  decided_by_user_id: string | null;
+  decided_at: string | null;
+}
 export interface OfflineRecoveryCase {
   case_id: string;
   report: OfflineRecoveryReport;
@@ -464,6 +488,8 @@ export interface OfflineRecoveryCase {
   events: RecoveryEventRecord[];
   events_truncated: boolean;
   correction_case_id: string | null;
+  effective_visit_id: string | null;
+  association: RecoveryAssociation | null;
 }
 
 export interface CorrectionProposal {
@@ -818,6 +844,10 @@ export const api = {
       token, method: "POST", body,
     }),
 
+  requestRecoveryAssociation: (token: string, id: string, body: RecoveryAssociationRequest) =>
+    apiFetch<{ request_id: string }>(`/v1/offline-recovery-cases/${id}/association`, { token, method: "POST", body }),
+  decideRecoveryAssociation: (token: string, id: string, body: RecoveryAssociationDecision) =>
+    apiFetch<{ request_id: string }>(`/v1/offline-recovery-cases/${id}/association/decision`, { token, method: "POST", body }),
   requestCorrection: (token: string, id: string, body: CorrectionProposal) =>
     apiFetch<{ case_id: string }>(`/v1/compliance-exceptions/${id}/correction`, {
       token, method: "POST", body,

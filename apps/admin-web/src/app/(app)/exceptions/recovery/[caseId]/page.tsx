@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { CorrectionRequestForm } from "@/components/CorrectionRequestForm";
 import { RecoveryEventForm } from "@/components/RecoveryEventForm";
-import { Card, ErrorNote, SeverityBadge } from "@/components/ui";
+import { RecoveryAssociationPanel } from "@/components/RecoveryAssociationPanel";
+import { Card, ErrorNote, InfoNote, SeverityBadge } from "@/components/ui";
 import { api } from "@/lib/api";
 import { translatorFor } from "@/lib/i18n";
 import { getLocale } from "@/lib/locale";
@@ -46,7 +47,7 @@ export default async function RecoveryCasePage({ params, searchParams }: {
     const fields = [
       [t("recoveryReference"), report.office_reference],
       [t("recoveryReason"), t(reasons[report.reason])],
-      [t("recoveryVisit"), report.visit_id ?? t("recoveryUnknown")],
+      [t("associationOriginal"), report.visit_id ?? t("recoveryUnknown")],
       [t("recoveryDeviceReference"), report.device_action_reference ?? t("recoveryUnknown")],
       [t("recoveryRecordedBy"), item.recorded_by_user_id],
       [t("recoveryRecordedAt"), new Date(item.recorded_at).toISOString()],
@@ -61,10 +62,11 @@ export default async function RecoveryCasePage({ params, searchParams }: {
           <dl className="assignment-summary">
             {fields.map(([label, value]) => <div key={label} style={{ minWidth: 0, overflowWrap: "anywhere" }}><dt className="muted small">{label}</dt><dd>{value}</dd></div>)}
           </dl>
-          {report.visit_id && <Link className="button button--secondary" href={`/exceptions/reconciliation/${report.visit_id}`}>{t("reconciliationTitle")}</Link>}
+          {item.effective_visit_id && <Link className="button button--secondary" href={`/exceptions/reconciliation/${item.effective_visit_id}`}>{t("reconciliationTitle")}</Link>}
           <p className="muted small">{t("recoveryNote")}</p>
           <p style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{report.note}</p>
         </Card>
+        {!report.visit_id && <RecoveryAssociationPanel item={item} t={t} role={session.role} userId={session.userId} />}
         <Card title={t("recoveryTimeline")}>
           <p className="muted small">{t("recoveryCustodyNotice")}</p>
           {event_error && <ErrorNote title={t("recoveryEventError")} />}
@@ -99,8 +101,8 @@ export default async function RecoveryCasePage({ params, searchParams }: {
             <p>{t("recoveryClosed")}</p>
             <p>{t("recoveryDisposition")}: {item.disposition ? t(dispositions[item.disposition]) : t("recoveryLegacyClosure")}</p>
             <p style={{ overflowWrap: "anywhere" }}>{item.resolution_note}</p>
-            {item.correction_case_id ? <Link className="button button--secondary" href={`/exceptions/correction/${item.correction_case_id}`}>{t("correctionOpen")}</Link> : item.disposition === "referred_for_correction" && report.visit_id && ["owner_admin", "scheduler", "clinical_supervisor"].includes(session.role) ? <CorrectionRequestForm sourceId={caseId} t={t} /> : null}
-          </> : ["owner_admin", "scheduler", "clinical_supervisor"].includes(session.role) ? (
+            {item.correction_case_id ? <Link className="button button--secondary" href={`/exceptions/correction/${item.correction_case_id}`}>{t("correctionOpen")}</Link> : item.disposition === "referred_for_correction" && item.effective_visit_id && ["owner_admin", "scheduler", "clinical_supervisor"].includes(session.role) ? <CorrectionRequestForm sourceId={caseId} t={t} /> : null}
+          </> : item.association && !item.association.decision ? <InfoNote title={t("associationClosed")} /> : ["owner_admin", "scheduler", "clinical_supervisor"].includes(session.role) ? (
             <form method="post" action="/api/exceptions/resolve" className="stack">
               <input type="hidden" name="exception_id" value={caseId} />
               <label className="field__label" htmlFor="recovery-disposition">{t("recoveryDisposition")}</label>

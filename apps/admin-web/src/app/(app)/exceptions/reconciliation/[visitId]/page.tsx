@@ -10,6 +10,7 @@ import { getSession } from "@/lib/session";
 export const dynamic = "force-dynamic";
 const blockers = {
   open_source: "reconciliationSourceOpen",
+  pending_association: "associationPending",
   missing_referred_proposal: "reconciliationMissingProposal",
   missing_recovery_disposition: "reconciliationMissingDisposition",
   pending_proposal: "reconciliationPending",
