@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
-import { RecoveryForm } from "@/components/RecoveryForm";
+import { RecoveryEventForm } from "@/components/RecoveryEventForm";
 import { Card, ErrorNote, SeverityBadge } from "@/components/ui";
 import { api } from "@/lib/api";
 import { translatorFor } from "@/lib/i18n";
@@ -81,26 +81,15 @@ export default async function RecoveryCasePage({ params, searchParams }: {
               </dl>}
             </div>
           ))}
-          {canWrite && <RecoveryForm action="/api/exceptions/recovery/event" errorMessage={t("recoveryEventError")} busyMessage={t("recoverySubmitting")}>
-            <input type="hidden" name="case_id" value={caseId} />
-            <input type="hidden" name="event_reference" value={randomUUID()} />
-            <label htmlFor="event-kind" className="field__label">{t("recoveryEventKind")}</label>
-            <select id="event-kind" name="kind" className="field__input">
-              {Object.entries(eventLabels).map(([value, key]) => <option key={value} value={value}>{t(key)}</option>)}
-            </select>
-            <label htmlFor="event-note" className="field__label">{t("recoveryNote")}</label>
-            <textarea id="event-note" name="note" required maxLength={1000} rows={3} className="field__input" />
-            <p className="muted small">{t("recoveryNoteHelp")}</p>
-            <label htmlFor="artifact-ref" className="field__label">{t("recoveryArtifactRef")}</label>
-            <input id="artifact-ref" name="artifact_reference" maxLength={80} className="field__input" />
-            <label htmlFor="artifact-digest" className="field__label">{t("recoveryDigest")}</label>
-            <input id="artifact-digest" name="sha256" minLength={64} maxLength={64} className="field__input" />
-            <label htmlFor="custodian-ref" className="field__label">{t("recoveryCustodian")}</label>
-            <input id="custodian-ref" name="custodian_reference" maxLength={80} className="field__input" />
-            <label htmlFor="previous-custodian" className="field__label">{t("recoveryPreviousCustodian")}</label>
-            <input id="previous-custodian" name="previous_custodian_reference" maxLength={80} className="field__input" />
-            <button type="submit" className="button button--secondary">{t("recoveryEventAdd")}</button>
-          </RecoveryForm>}
+          {canWrite && <RecoveryEventForm caseId={caseId} eventReference={randomUUID()} labels={{
+            type: t("recoveryEventKind"), preservation: t("recoveryPreservation"),
+            registration: t("recoveryArtifact"), transfer: t("recoveryTransfer"),
+            investigation: t("recoveryInvestigation"), note: t("recoveryNote"),
+            noteHelp: t("recoveryNoteHelp"), artifact: t("recoveryArtifactRef"),
+            digest: t("recoveryDigest"), custodian: t("recoveryCustodian"),
+            previous: t("recoveryPreviousCustodian"), submit: t("recoveryEventAdd"),
+            error: t("recoveryEventError"), busy: t("recoverySubmitting"),
+          }} />}
         </Card>
         <Card title={t("resolutionNote")}>
           {item.resolved_at ? <>

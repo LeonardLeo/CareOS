@@ -59,7 +59,7 @@ export default async function OfflineEvidencePage({ params }: {
             <form method="post" action="/api/exceptions/resolve" className="stack">
               <input type="hidden" name="exception_id" value={exceptionId} />
               <div className="field">
-                <label htmlFor="offline-note" className="field__label">{t("whatWasDone")}</label>
+                <label htmlFor="offline-note" className="field__label">{t("recoveryOutcome")}</label>
                 <textarea id="offline-note" name="note" className="field__input" required rows={4} maxLength={2000} />
               </div>
               <p className="muted small">{t("offlineReviewNotice")}</p>
