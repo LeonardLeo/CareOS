@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 const blockers = {
   open_source: "reconciliationSourceOpen",
   pending_association: "associationPending",
+  association_safety_hold: "holdPending",
   recovery_integrity_blocked: "integrityReferralBlocked",
   missing_referred_proposal: "reconciliationMissingProposal",
   missing_recovery_disposition: "reconciliationMissingDisposition",
@@ -69,6 +70,8 @@ export default async function ReconciliationPage({params}: {params: Promise<{vis
             <SeverityBadge severity={source.closed ? "neutral" : "warning"}>{source.closed ? t("resolved") : t("reconciliationSourceOpen")}</SeverityBadge>
           </div>
           <p className="small muted" style={{overflowWrap:"anywhere"}}>{source.source_case_id}</p>
+          {source.association_safety_status && <InfoNote title={t(source.association_safety_status === "withdrawn" ? "holdWithdrawn" : source.association_safety_status === "pending" ? "holdPending" : "holdUpheld")} />}
+          {source.association_safety_status === "withdrawn" && source.correction_case_id && <Link href={`/exceptions/correction/${source.correction_case_id}`}>{t("correctionSourceHistory")}</Link>}
           {source.disposition && <p className="small muted">{t("recoveryDisposition")}: {t(dispositions[source.disposition])}</p>}
           {source.correction_case_id && source.review_status ? <>
             <Link href={`/exceptions/correction/${source.correction_case_id}`}>{t("correctionRevision")} {source.correction_revision} · {t(statuses[source.review_status])}</Link>

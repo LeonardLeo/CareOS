@@ -156,6 +156,12 @@ async def request(
         and source.details.get("recovery_disposition") != "referred_for_correction"
     ):
         raise ConflictError("Recovery case must be referred for separate correction review")
+    existing = await _entry(session, principal, source.id, AuditAction.evv_correction_requested)
+    if existing is not None:
+        state = existing.after_state or {}
+        if existing.actor_user_id != principal.user_id or state.get("proposal") != payload:
+            raise ConflictError("A correction review already exists for this source")
+        return uuid.UUID(state["case_id"])
     # The source link is server-derived from the immutable report, not supplied by staff.
     source_action = (
         AuditAction.evv_recovery_reported
@@ -182,12 +188,6 @@ async def request(
     )
     if not visit_ref:
         raise ConflictError("No confirmed visit association is available")
-    existing = await _entry(session, principal, source.id, AuditAction.evv_correction_requested)
-    if existing is not None:
-        state = existing.after_state or {}
-        if existing.actor_user_id != principal.user_id or state.get("proposal") != payload:
-            raise ConflictError("A correction review already exists for this source")
-        return uuid.UUID(state["case_id"])
     await _check_recovery_integrity(session, principal, source)
     if datetime.fromisoformat(payload["proposed_clock_out"]) > datetime.now(UTC) + timedelta(
         minutes=5

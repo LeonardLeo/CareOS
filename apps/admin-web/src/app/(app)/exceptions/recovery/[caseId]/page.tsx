@@ -3,6 +3,7 @@ import Link from "next/link";
 import { CorrectionRequestForm } from "@/components/CorrectionRequestForm";
 import { RecoveryEventForm } from "@/components/RecoveryEventForm";
 import { RecoveryAssociationPanel } from "@/components/RecoveryAssociationPanel";
+import { AssociationSafetyPanel } from "@/components/AssociationSafetyPanel";
 import { RecoveryIntegrityPanel } from "@/components/RecoveryIntegrityPanel";
 import { Card, ErrorNote, InfoNote, SeverityBadge } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -71,6 +72,7 @@ export default async function RecoveryCasePage({ params, searchParams }: {
           <p style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{report.note}</p>
         </Card>
         {!report.visit_id && <RecoveryAssociationPanel item={item} t={t} role={session.role} userId={session.userId} />}
+        {(item.effective_visit_id || item.association_hold) && <AssociationSafetyPanel item={item} t={t} role={session.role} userId={session.userId} />}
         <Card title={t("recoveryTimeline")}>
           <p className="muted small">{t("recoveryCustodyNotice")}</p>
           {event_error && <ErrorNote title={t("recoveryEventError")} />}
@@ -107,13 +109,13 @@ export default async function RecoveryCasePage({ params, searchParams }: {
             <p>{t("recoveryDisposition")}: {item.disposition ? t(dispositions[item.disposition]) : t("recoveryLegacyClosure")}</p>
             <p style={{ overflowWrap: "anywhere" }}>{item.resolution_note}</p>
             {item.correction_case_id ? <Link className="button button--secondary" href={`/exceptions/correction/${item.correction_case_id}`}>{t("correctionOpen")}</Link> : item.disposition === "referred_for_correction" && item.effective_visit_id && ["owner_admin", "scheduler", "clinical_supervisor"].includes(session.role) ? <CorrectionRequestForm sourceId={caseId} t={t} /> : null}
-          </> : item.association && !item.association.decision ? <InfoNote title={t("associationClosed")} /> : ["owner_admin", "scheduler", "clinical_supervisor"].includes(session.role) ? (
+          </> : item.association_hold?.status === "pending" ? <InfoNote title={t("holdClosureBlocked")} /> : item.association && !item.association.decision ? <InfoNote title={t("associationClosed")} /> : ["owner_admin", "scheduler", "clinical_supervisor"].includes(session.role) ? (
             <form method="post" action="/api/exceptions/resolve" className="stack">
               <input type="hidden" name="exception_id" value={caseId} />
               <label className="field__label" htmlFor="recovery-disposition">{t("recoveryDisposition")}</label>
               <select id="recovery-disposition" name="recovery_disposition" required className="field__input">
                 <option value="">—</option>
-                {Object.entries(dispositions).map(([value, key]) => <option key={value} value={value} disabled={value === "referred_for_correction" && (!integrity || integrity.referral_blocked)}>{t(key)}</option>)}
+                {Object.entries(dispositions).map(([value, key]) => <option key={value} value={value} disabled={value === "referred_for_correction" && (!integrity || integrity.referral_blocked || item.association_hold?.status === "withdrawn")}>{t(key)}</option>)}
               </select>
               <label className="field__label" htmlFor="recovery-outcome">{t("recoveryOutcome")}</label>
               <textarea className="field__input" id="recovery-outcome" name="note" required rows={4} maxLength={2000} />

@@ -36,13 +36,15 @@ export default async function CorrectionCasePage({ params }: { params: Promise<{
       [t("correctionTransmission"), baseline.transmission_status ?? t("correctionNoEVV")],
     ];
     const current = item.review_status !== "superseded";
-    const canReplace = current && ["owner_admin", "clinical_supervisor"].includes(session.role);
+    const held = item.association_safety_status === "pending" || item.association_safety_status === "withdrawn";
+    const canReplace = current && !held && ["owner_admin", "clinical_supervisor"].includes(session.role);
     const canReview = current && !item.decision && item.requested_by_user_id !== session.userId && ["owner_admin", "clinical_supervisor"].includes(session.role);
     return <>
       <header className="page-header">
         <div><h1 className="page-title">{t("correctionTitle")}</h1><p className="page-subtitle">{t("correctionNotice")}</p></div>
         <Link href="/exceptions/correction" className="button button--secondary">{t("correctionRegister")}</Link>
       </header>
+      {held && <InfoNote title={t("holdCorrectionBlocked")} />}
       <Card title={t("correctionRevision") + " " + item.revision}>
         <SeverityBadge severity={current ? "neutral" : "warning"}>{t(current ? "correctionCurrent" : "correctionSuperseded")}</SeverityBadge>
         <div className="suggestion__actions">
@@ -105,7 +107,7 @@ export default async function CorrectionCasePage({ params }: { params: Promise<{
           {canReview ? <RecoveryForm action="/api/exceptions/correction/decision" destination="correction" errorMessage={t("correctionError")} busyMessage={t("recoverySubmitting")}>
             <input type="hidden" name="case_id" value={caseId} />
             <label htmlFor="decision" className="field__label">{t("correctionDecision")}</label>
-            <select id="decision" name="outcome" required className="field__input"><option value="">—</option><option value="endorsed_for_external_review">{t("correctionEndorse")}</option><option value="rejected">{t("correctionReject")}</option></select>
+            <select id="decision" name="outcome" required className="field__input"><option value="">—</option><option value="endorsed_for_external_review" disabled={held}>{t("correctionEndorse")}</option><option value="rejected">{t("correctionReject")}</option></select>
             <label htmlFor="decision-note" className="field__label">{t("correctionDecisionNote")}</label>
             <textarea id="decision-note" name="note" required maxLength={1000} rows={4} className="field__input" />
             <label><input type="checkbox" name="review_only_acknowledged" value="yes" required /> {t("correctionConfirm")}</label>

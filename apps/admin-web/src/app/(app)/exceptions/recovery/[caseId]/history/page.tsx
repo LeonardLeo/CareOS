@@ -17,7 +17,7 @@ export default async function RecoveryAuditHistory({params,searchParams}: {
   const t = translatorFor(locale);
   const {caseId} = await params;
   const query = await searchParams;
-  const kind = query.kind === "integrity" ? "integrity" : "association";
+  const kind = query.kind === "integrity" ? "integrity" : query.kind === "hold" ? "hold" : "association";
   const before = query.before && /^[1-9][0-9]*$/.test(query.before) ? Number(query.before) : undefined;
   if (before !== undefined && !Number.isSafeInteger(before)) return <ErrorNote title={t("couldNotLoadExceptions")} />;
   const root = `/exceptions/recovery/${caseId}`;
@@ -26,7 +26,8 @@ export default async function RecoveryAuditHistory({params,searchParams}: {
   try {
     const associations = kind === "association" ? await api.recoveryAssociationHistory(session.token,caseId,before) : null;
     const integrity = kind === "integrity" ? await api.recoveryIntegrityHistory(session.token,caseId,before) : null;
-    const next = associations?.next_before_sequence ?? integrity?.next_before_sequence;
+    const holds = kind === "hold" ? await api.associationHoldHistory(session.token,caseId,before) : null;
+    const next = associations?.next_before_sequence ?? integrity?.next_before_sequence ?? holds?.next_before_sequence;
     return <>
       <header className="page-header">
         <div><h1 className="page-title">{t("recoveryAuditHistory")}</h1><p className="page-subtitle">{t("recoveryHistoryNotice")}</p></div>
@@ -35,8 +36,9 @@ export default async function RecoveryAuditHistory({params,searchParams}: {
       <div className="suggestion__actions">
         <Link className="button button--secondary" href={root+"/history?kind=association"} aria-current={kind==="association"?"page":undefined}>{t("associationHistory")}</Link>
         <Link className="button button--secondary" href={root+"/history?kind=integrity"} aria-current={kind==="integrity"?"page":undefined}>{t("integrityHistory")}</Link>
+        <Link className="button button--secondary" href={root+"/history?kind=hold"} aria-current={kind==="hold"?"page":undefined}>{t("holdHistory")}</Link>
       </div>
-      <Card title={t(kind==="association"?"associationHistory":"integrityHistory")}>
+      <Card title={t(kind==="association"?"associationHistory":kind==="hold"?"holdHistory":"integrityHistory")}>
         {associations && associations.items.length === 0 && <InfoNote title={t("recoveryHistoryEmpty")}/>}
         {associations?.items.map(item=><div className="suggestion" key={item.request_id}>
           <div className="suggestion__head"><strong>#{item.sequence}</strong><SeverityBadge severity={item.decision?"neutral":"warning"}>{t(item.decision?.outcome==="confirmed"?"associationConfirmed":item.decision?.outcome==="rejected"?"associationRejected":"associationPending")}</SeverityBadge></div>
@@ -56,6 +58,14 @@ export default async function RecoveryAuditHistory({params,searchParams}: {
           </dl>
           <p style={{overflowWrap:"anywhere",whiteSpace:"pre-wrap"}}>{item.observation.rationale}</p>
           <p className="small muted" style={{overflowWrap:"anywhere"}}>{fmt(item.recorded_at)} · {item.recorded_by_user_id}</p>
+        </div>)}
+        {holds && holds.items.length===0 && <InfoNote title={t("recoveryHistoryEmpty")}/>}
+        {holds?.items.map(item=><div className="suggestion" key={item.hold_id}>
+          <div className="suggestion__head"><strong>#{item.sequence}</strong><SeverityBadge severity={item.status==="upheld"?"neutral":"warning"}>{t(item.status==="withdrawn"?"holdWithdrawn":item.status==="upheld"?"holdUpheld":"holdPending")}</SeverityBadge></div>
+          <p style={{overflowWrap:"anywhere"}}>{t("associationCandidate")}: {item.visit_id}</p>
+          <p style={{overflowWrap:"anywhere",whiteSpace:"pre-wrap"}}>{item.request.rationale}</p>
+          <p className="small muted" style={{overflowWrap:"anywhere"}}>{fmt(item.requested_at)} · {item.requested_by_user_id}</p>
+          {item.decision && <><p style={{overflowWrap:"anywhere",whiteSpace:"pre-wrap"}}>{item.decision.rationale}</p><p className="small muted" style={{overflowWrap:"anywhere"}}>{fmt(item.decided_at!)} · {item.decided_by_user_id}</p></>}
         </div>)}
         <div className="suggestion__actions">
           {before && <Link className="button button--secondary" href={root+"/history?kind="+kind}>{t("reconciliationNewestDecisions")}</Link>}

@@ -513,6 +513,30 @@ export interface RecoveryAssociation {
   decided_by_user_id: string | null;
   decided_at: string | null;
 }
+export type AssociationSafetyStatus = "pending" | "upheld" | "withdrawn";
+export interface AssociationHoldRequest {
+  request_reference: string;
+  rationale: string;
+  review_only_acknowledged: true;
+}
+export interface AssociationHoldDecision {
+  hold_id: string;
+  outcome: "upheld" | "withdrawn";
+  rationale: string;
+  review_only_acknowledged: true;
+}
+export interface AssociationHold {
+  hold_id: string;
+  sequence: number;
+  visit_id: string;
+  status: AssociationSafetyStatus;
+  request: AssociationHoldRequest;
+  requested_by_user_id: string;
+  requested_at: string;
+  decision: AssociationHoldDecision | null;
+  decided_by_user_id: string | null;
+  decided_at: string | null;
+}
 export interface OfflineRecoveryCase {
   case_id: string;
   report: OfflineRecoveryReport;
@@ -526,6 +550,7 @@ export interface OfflineRecoveryCase {
   correction_case_id: string | null;
   effective_visit_id: string | null;
   association: RecoveryAssociation | null;
+  association_hold: AssociationHold | null;
 }
 
 export interface CorrectionProposal {
@@ -550,6 +575,7 @@ export interface CorrectionSummary {
   resolved_at: string | null;
 }
 export interface ReconciliationSource {
+  association_safety_status: AssociationSafetyStatus | null;
   source_case_id: string;
   source_kind: "recovery" | "dispute";
   closed: boolean;
@@ -671,6 +697,7 @@ export interface CorrectionImpactView extends CorrectionImpactSnapshot {
   latest_handoff_current: boolean;
 }
 export interface CorrectionCase {
+  association_safety_status: AssociationSafetyStatus | null;
   case_id: string;
   source_case_id: string;
   source_kind: "recovery" | "dispute";
@@ -891,6 +918,14 @@ export const api = {
   recoveryIntegrityHistory: (token: string, id: string, before?: number) =>
     apiFetch<{ items: RecoveryDigestRecord[]; next_before_sequence: number | null }>(
       `/v1/offline-recovery-cases/${id}/integrity/history${before ? "?before_sequence=" + before : ""}`, { token },
+    ),
+  requestAssociationHold: (token: string, id: string, body: AssociationHoldRequest) =>
+    apiFetch<{ hold_id: string }>(`/v1/offline-recovery-cases/${id}/association-hold`, { token, method: "POST", body }),
+  decideAssociationHold: (token: string, id: string, body: AssociationHoldDecision) =>
+    apiFetch<{ hold_id: string }>(`/v1/offline-recovery-cases/${id}/association-hold/decision`, { token, method: "POST", body }),
+  associationHoldHistory: (token: string, id: string, before?: number) =>
+    apiFetch<{ items: AssociationHold[]; next_before_sequence: number | null }>(
+      `/v1/offline-recovery-cases/${id}/association-hold/history${before ? "?before_sequence=" + before : ""}`, { token },
     ),
   requestRecoveryAssociation: (token: string, id: string, body: RecoveryAssociationRequest) =>
     apiFetch<{ request_id: string }>(`/v1/offline-recovery-cases/${id}/association`, { token, method: "POST", body }),

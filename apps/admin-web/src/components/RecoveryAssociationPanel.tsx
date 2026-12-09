@@ -45,7 +45,7 @@ export function RecoveryAssociationPanel({item,t,role,userId}: {
         <button className="button" type="submit">{t("associationDecide")}</button>
       </RecoveryForm> : <p>{t("associationIndependent")}</p>)}
     </>}
-    {writer && !item.resolved_at && !item.effective_visit_id && !pending && <RecoveryForm action="/api/exceptions/recovery/association" errorMessage={t("associationError")} busyMessage={t("recoverySubmitting")}>
+    {writer && !item.resolved_at && !item.effective_visit_id && !pending && !item.association_hold && <RecoveryForm action="/api/exceptions/recovery/association" errorMessage={t("associationError")} busyMessage={t("recoverySubmitting")}>
       <input type="hidden" name="case_id" value={item.case_id} />
       <input type="hidden" name="request_reference" value={randomUUID()} />
       <label className="field__label" htmlFor="association-candidate">{t("associationCandidate")}</label>
