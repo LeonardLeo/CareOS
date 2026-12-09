@@ -225,8 +225,20 @@ async def read(
 ) -> dict[str, Any]:
     if principal.role not in READERS:
         raise PermissionDeniedError("Correction review is not permitted")
-    case = await session.get(ComplianceException, case_id)
-    if case is None or case.agency_id != principal.agency_id or case.rule_key != RULE:
+    # Keep the status and its immutable decision consistent during a concurrent replacement.
+    case = (
+        await session.execute(
+            select(ComplianceException)
+            .where(
+                ComplianceException.id == case_id,
+                ComplianceException.agency_id == principal.agency_id,
+                ComplianceException.rule_key == RULE,
+            )
+            .with_for_update(read=True)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if case is None:
         raise NotFoundError("Correction review not found")
     requested = await _entry(
         session, principal, _audit_id(case), AuditAction.evv_correction_requested
@@ -389,14 +401,13 @@ async def supersede(
         and proposal["reason"] == old["reason"]
     ):
         raise ConflictError("Replacement must contain new information or an updated baseline")
-    if snapshot["clock_in_time"] and snapshot["clock_out_time"]:
-        if (
-            datetime.fromisoformat(snapshot["clock_in_time"])
-            == datetime.fromisoformat(proposal["proposed_clock_in"])
-            and datetime.fromisoformat(snapshot["clock_out_time"])
-            == datetime.fromisoformat(proposal["proposed_clock_out"])
-        ):
-            raise ConflictError("Proposed times already match accepted EVV")
+    if snapshot["clock_in_time"] and snapshot["clock_out_time"] and (
+        datetime.fromisoformat(snapshot["clock_in_time"])
+        == datetime.fromisoformat(proposal["proposed_clock_in"])
+        and datetime.fromisoformat(snapshot["clock_out_time"])
+        == datetime.fromisoformat(proposal["proposed_clock_out"])
+    ):
+        raise ConflictError("Proposed times already match accepted EVV")
 
     next_id = uuid.uuid4()
     revision = int(case.details.get("revision", 1)) + 1

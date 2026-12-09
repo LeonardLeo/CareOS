@@ -20,7 +20,7 @@ export default async function CorrectionRegisterPage({ searchParams }: {
   if (!session) return null;
   const t = translatorFor(await getLocale());
   const query = await searchParams;
-  const status = Object.hasOwn(statuses, query.status ?? "") ? query.status as Status : "current";
+  const status = Object.prototype.hasOwnProperty.call(statuses, query.status ?? "") ? query.status as Status : "current";
   const reference = (query.reference ?? "").trim();
   const invalid = !!reference && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reference);
   const n = Number(query.offset ?? 0);
