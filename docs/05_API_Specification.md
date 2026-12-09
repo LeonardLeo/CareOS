@@ -121,6 +121,32 @@ identity, accept EVV, change visits or initiate financial or vendor side effects
 Standard rate limits and existing authentication/MFA requirements apply. See
 `WORKFORCE_RELIABILITY.md` for implementation status and outstanding release gates.
 
+### Recovery case history and investigation events
+
+- `GET /offline-recovery-cases?status=open|closed|all&reference=...&offset=0&limit=50`:
+  tenant-scoped minimal history; exact case-insensitive office reference; limit 1–100,
+  offset 0–10000. Returns `items` and `has_more`. Audited read. Internal references must
+  not contain PHI or credentials, including because they can appear in URLs.
+- `POST /offline-recovery-cases/{case_id}/events`: append an unverified staff event.
+  Required: UUID `event_reference`, `kind`, nonblank `note` (1–1000 characters).
+  Kinds: preservation_requested, investigation_note, external_artifact_registered,
+  external_transfer_recorded. External custody events require opaque artifact and
+  custodian references and a reported 64-hex SHA-256 digest; transfer also requires the
+  previous custodian reference. The digest and previous custodian must match recorded
+  history. The server assigns an ordered sequence while locking the case.
+  Identical retries return 201 and the original event, including after closure; new
+  events on a closed report or changed payloads under the same reference return 409.
+- `GET /offline-recovery-cases/{case_id}` adds `events` (latest 200, descending sequence),
+  `events_truncated` and `disposition`.
+- Recovery closure through the existing resolve endpoint requires `recovery_disposition`
+  and a nonblank note: external_followup, evidence_unavailable, duplicate_report, or
+  referred_for_correction. Other exception types do not accept a recovery disposition.
+
+Custody metadata is reported by staff from an approved external process; the API does not
+receive files, verify digests or authenticate provenance. Read roles include auditors;
+mutation roles remain owner/admin, scheduler and clinical supervisor. No accepted EVV,
+payment or vendor transmission changes are performed.
+
 ## 5. Documentation & Compliance (Phase 2)
 
 | Method | Path | Description |

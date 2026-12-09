@@ -16,8 +16,10 @@ documented milestone was completed. This file is the inventory to check instead.
 and the real workforce browser journey; all ten technical CI jobs passed. Independent
 migration approval was the sole failed gate. Workforce availability, replacement,
 assignment generations, disputed offline evidence and scoped outbox storage are covered
-in that checkpoint. Subsequent staff-assisted recovery intake is implemented on the
-draft branch but awaits final regression verification. The milestone inventory below
+in that checkpoint. Staff-assisted recovery intake subsequently passed all ten technical jobs in run 48340938107
+(commit 1a6373d), including 586 backend tests and the recovery browser journey. Recovery case
+history, administrative dispositions, and external custody metadata are later candidates
+pending final combined verification. The milestone inventory below
 remains the original assessment, not a commercial-readiness certification. See
 `WORKFORCE_RELIABILITY.md` for the current development increment and limitations.
 **Assessed by:** build increment 21 (self-serve sign-up; CareOS platform operator console)

@@ -63,7 +63,7 @@ try {
   await page.getByRole("link", { name: "synthetic-recovery-01" }).waitFor();
   await screenshot("history");
   await page.getByRole("link", { name: "synthetic-recovery-01" }).click();
-  assert.equal(page.url(), caseUrl);
+  await page.waitForURL(caseUrl);
   await page.getByText("Report closed administratively. This does not establish recovery or change accepted EVV.", { exact: true }).waitFor();
   await screenshot("closed");
   assert.deepEqual(errors, []);

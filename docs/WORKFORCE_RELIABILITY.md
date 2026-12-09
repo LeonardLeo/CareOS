@@ -166,3 +166,49 @@ extraction or chain-of-custody import, no closed-report search UI, no formal dis
 workflow or retention policy, and no correction/payment/aggregator process. The office
 reference is not a credential; keep it internal. Free-text minimization requires operator
 training and retention review. No release approval is implied.
+
+
+## Recovery case history and external custody metadata
+
+Checkpoint 48340938107 at 1a6373d passed all ten technical CI jobs, including 586 backend
+tests and the recovery browser journey. Independent migration approval remains outstanding.
+The archived workforce browser artifact 16305026203 contains 33 screenshots. A visual
+review of six selected screens (five assisted recovery screens and the restored-assignment
+review) confirmed the earlier desktop/mobile layout; the mobile forms require vertical
+scrolling and the older disputed-evidence resolution label incorrectly said optional.
+The label was corrected in this increment. No screenshot from a later commit is implied.
+
+Recovery history has a dedicated tenant-scoped, PHI-audited list endpoint and bilingual
+page with open/closed/all filters, exact case-insensitive office-reference search, and
+bounded pagination. It returns minimal metadata, not notes or device references. Office
+references are internal opaque identifiers, not client names or credentials; exact search
+places the reference in the URL. Operators must not encode PHI in these references.
+
+Authorized staff can append preservation requests, investigation notes, external artifact
+registrations and external transfer records to the immutable audit trail. The case row is
+locked to serialize event creation and closure. The server assigns an increasing sequence;
+identical event-reference retries return the original result even after closure, while
+changed payloads conflict. New events after closure are rejected. Registration requires
+an opaque artifact reference, reported SHA-256 digest and opaque custodian reference.
+Transfers require a registered artifact, matching digest and previous custodian matching
+the latest recorded custodian; they record the next custodian. These are staff assertions,
+not a verified chain of custody: CareOS has no evidence file, does not compute its hash,
+and does not authenticate external custody or source identity. No raw data upload, secure
+device extraction, file storage, identity re-attribution or accepted EVV mutation is added.
+
+Administrative closure now requires a structured disposition and nonblank note. The four
+values are external_followup, evidence_unavailable, duplicate_report and
+referred_for_correction. None authorizes a correction or payment. Historical closures
+without a disposition are explicitly labeled. Only the latest 200 events appear on the
+detail page; earlier records remain in the immutable audit trail. Full timeline pagination,
+formal investigation review and authorized reopening are outstanding.
+
+Intake and investigation forms retain input and the same retry reference while mounted
+after failed requests. The draft is not persisted in local storage; navigation or full
+reload can discard it. Contextual custody fields appear only for registration/transfer.
+New API and browser regressions cover history, role and tenant boundaries, replay,
+reported digest/custodian continuity, closure, invalid-transfer draft retention and the
+unchanged EVV record set. Intermediate CI found lint issues, old closure fixtures without
+a disposition, and a browser navigation race; later changes address these findings.
+Final combined CI and visual inspection of the new screens are required before acceptance.
+No new migrations, production deployment, compliance approval or release authorization.
