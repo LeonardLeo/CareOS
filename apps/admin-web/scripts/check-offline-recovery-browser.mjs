@@ -87,7 +87,7 @@ try {
   await reviewer.goto(caseUrl);
   await reviewer.locator("summary").filter({hasText:"Record digest observation"}).click();
   await reviewer.getByLabel("Compute SHA-256 locally (optional)").setInputFiles({name:"synthetic-private-name.txt",mimeType:"text/plain",buffer:syntheticBytes});
-  await reviewer.waitForFunction(expected=>document.querySelector(\'input[name="observed_sha256"]\')?.value===expected,expectedDigest);
+  await reviewer.waitForFunction(expected=>document.querySelector('input[name="observed_sha256"]')?.value===expected,expectedDigest);
   await reviewer.getByLabel("Digest observation rationale (required)").fill("Synthetic independent local digest computation.");
   await reviewer.getByLabel("I independently observed this digest. I understand CareOS has not verified the file or its provenance.").check();
   await reviewer.screenshot({path:output+"/assisted-recovery-digest-observation.png",fullPage:true});
