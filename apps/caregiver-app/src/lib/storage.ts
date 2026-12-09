@@ -46,9 +46,9 @@ function tx<T>(
       new Promise<T>((resolve, reject) => {
         const transaction = db.transaction(store, mode);
         const request = run(transaction.objectStore(store));
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-        transaction.oncomplete = () => db.close();
+        transaction.oncomplete = () => { db.close(); resolve(request.result); };
+        transaction.onabort = () => { db.close(); reject(transaction.error ?? new Error("Storage transaction aborted")); };
+        transaction.onerror = () => reject(transaction.error ?? request.error);
       }),
   );
 }
