@@ -20,8 +20,10 @@ in that checkpoint. Staff-assisted recovery intake subsequently passed all ten t
 (commit 1a6373d), including 586 backend tests and the recovery browser journey. Recovery case
 history, administrative dispositions and external custody metadata passed 587 backend tests
 and the real browser journey at 5fa4f91; Ruff formatting was outstanding and has been
-addressed subsequently. Independent correction proposal review is a later candidate
-pending final combined verification. The milestone inventory below
+addressed subsequently. Independent correction proposal review passed all ten technical jobs at dcff35e
+(run 48348206846), including 590 backend tests and the two-person browser journey.
+Correction register and controlled supersession are later candidates pending final
+combined verification. The milestone inventory below
 remains the original assessment, not a commercial-readiness certification. See
 `WORKFORCE_RELIABILITY.md` for the current development increment and limitations.
 **Assessed by:** build increment 21 (self-serve sign-up; CareOS platform operator console)

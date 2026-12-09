@@ -25,7 +25,7 @@ export function CorrectionRequestForm({ sourceId, t, replace }: { sourceId: stri
         <textarea id="supersession-reason" name="supersession_reason" required maxLength={1000} rows={3} className="field__input" />
       </>}
       <p className="small muted">{t("recoveryNoteHelp")}</p>
-      <label><input type="checkbox" name="review_only_acknowledged" value="yes" required /> {t("correctionConfirm")}</label>
+      <label><input type="checkbox" name="review_only_acknowledged" value="yes" required /> {t(replace ? "correctionReplacementConfirm" : "correctionConfirm")}</label>
       <button className="button button--secondary" type="submit">{title}</button>
     </RecoveryForm>
   </details>;

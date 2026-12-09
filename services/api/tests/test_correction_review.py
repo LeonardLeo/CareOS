@@ -357,6 +357,9 @@ async def test_superseded_decision_remains_historical_and_requires_new_review(
     assert revised.status_code == 201, revised.text
     second = revised.json()["case_id"]
     assert first != second
+    original_replay = await client.post(create, headers=headers, json=original)
+    assert original_replay.status_code == 201
+    assert original_replay.json()["case_id"] == first
     replay = await client.post(url + "/supersede", headers=owner, json=replacement)
     assert replay.status_code == 201 and replay.json() == revised.json()
     different = await client.post(

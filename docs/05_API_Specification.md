@@ -153,8 +153,9 @@ payment or vendor transmission changes are performed.
   disputed-evidence case or closed recovery report referred for correction. Source must
   have an immutable linked visit. Required UUID `request_reference`, timezone-aware
   `proposed_clock_in` and `proposed_clock_out`, nonblank `reason` (1–1000 characters),
-  and `review_only_acknowledged: true`. Returns HTTP 201 with `case_id`. One proposal
-  per source; identical same-actor replay returns the original case. Unknown fields
+  and `review_only_acknowledged: true`. Returns HTTP 201 with `case_id`. Initial proposal
+  per source; identical same-actor replay returns the original case. Later revisions use
+  the supersession endpoint. Unknown fields
   (including visit or caregiver identity) are rejected.
 - `GET /correction-cases/{case_id}` — PHI-audited read of immutable proposal, source
   link, recorded baseline, requester, and independent decision if present.
@@ -170,6 +171,28 @@ Creation roles: owner/admin, scheduler, clinical supervisor. Read roles also inc
 auditor. This is not authorization to execute a correction, change caregiver identity,
 accept EVV, modify claims or pay, or send an aggregator record. Actual correction
 execution requires a separate approved process. No new migration.
+
+### Correction register and superseding revisions
+
+- `GET /correction-cases?status=current|all|pending|endorsed_for_external_review|rejected|superseded&reference=<uuid>&offset=0&limit=50`:
+  minimal tenant-scoped revision history, exact case or source UUID search, audited
+  reads. Returns `items` and `has_more`; limit 1–100, offset 0–10000.
+  No proposal text, EVV baseline, vendor fields or custody metadata in list results.
+- `POST /correction-cases/{case_id}/supersede`: owner/admin or clinical supervisor
+  only, payload `proposal` (CorrectionProposal with new request reference) and
+  `supersession_reason` (nonblank, 1–1000 characters). Current revision only.
+  Returns 201 with replacement case ID. New independent review against a refreshed
+  baseline is mandatory. Identical same-actor retry returns the original replacement;
+  competing replacements, reused references and unchanged proposals against unchanged
+  baseline conflict. Original proposal and decision stay immutable.
+- Detail adds `revision`, `review_status`, `previous_case_id`,
+  `superseded_by_case_id`, `supersession_reason`. The source points to its current
+  correction revision. Superseded pending revisions cannot receive a new decision.
+  Historical creation and decision retries refer to the original historical case.
+  `applied` remains false for every revision.
+
+Supersession is not execution, reopening accepted EVV, or authorizing any payment.
+Distinct sources concerning the same visit still require reconciliation before execution.
 
 ## 5. Documentation & Compliance (Phase 2)
 

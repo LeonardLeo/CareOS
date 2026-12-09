@@ -41,7 +41,7 @@ try {
   await screenshot(independent, "review-mobile");
   await independent.getByLabel("Independent decision", { exact: true }).selectOption("endorsed_for_external_review");
   await independent.getByLabel("Decision rationale (required)").fill("Separate external review only; no EVV accepted.");
-  await independent.getByLabel("I understand this is a review-only proposal or decision, not an EVV correction.").check();
+  await independent.locator('form[action="/api/exceptions/correction/decision"]').getByLabel("I understand this is a review-only proposal or decision, not an EVV correction.").check();
   await independent.getByRole("button", { name: "Record independent decision" }).click();
   await independent.getByText("Separate external review only; no EVV accepted.", { exact: true }).waitFor();
   assert.equal(await independent.getByRole("button", { name: "Record independent decision" }).count(), 0);
@@ -53,7 +53,7 @@ try {
   await page.getByText("Create replacement proposal", { exact: true }).last().click();
   await page.getByLabel("Reason and supporting reference (required)").fill("New synthetic supporting information.");
   await page.getByLabel("Reason for replacing this proposal (required)").fill("Additional source information.");
-  await page.getByLabel("I understand this is a review-only proposal or decision, not an EVV correction.").check();
+  await page.getByLabel("I understand the replacement requires fresh independent review and does not apply a correction.").check();
   await page.getByRole("button", { name: "Create replacement proposal" }).click();
   await page.waitForURL(url => url.href !== caseUrl && /\/exceptions\/correction\/[a-f0-9-]{36}$/.test(url.pathname));
   const replacementUrl = page.url();
@@ -77,7 +77,7 @@ try {
   await independent.goto(replacementUrl);
   await independent.getByLabel("Independent decision", { exact: true }).selectOption("endorsed_for_external_review");
   await independent.getByLabel("Decision rationale (required)").fill("New independent review recorded.");
-  await independent.getByLabel("I understand this is a review-only proposal or decision, not an EVV correction.").check();
+  await independent.locator('form[action="/api/exceptions/correction/decision"]').getByLabel("I understand this is a review-only proposal or decision, not an EVV correction.").check();
   await independent.getByRole("button", { name: "Record independent decision" }).click();
   await independent.getByText("New independent review recorded.", { exact: true }).waitFor();
   await screenshot(independent, "replacement-decision");

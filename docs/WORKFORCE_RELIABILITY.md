@@ -258,3 +258,48 @@ No database migration or deployment is added. Remaining: full correction history
 controlled superseding/reopening, independently verified custody, approved actual
 correction execution with payer/aggregator-specific rules and payment reconciliation,
 representative concurrency/load testing, retention controls and independent release approval.
+
+
+## Correction register and revision lifecycle
+
+Independent review checkpoint 48348206846 (dcff35e) completed all ten technical jobs:
+590 backend tests, ten caregiver browser tests and the real workforce browser journey.
+Migration approval remains outstanding. Retrieved artifact 16308341859 (40 screenshots)
+and inspected all five correction screenshots: request, desktop review, mobile review,
+self-review blocked and recorded decision. Desktop comparison and mobile containment
+were readable. Mobile detail was lengthy and timestamps were raw ISO values; the new
+layout promotes localized UTC clock-time comparison and calculated timestamp duration,
+corrects the server assignment-generation label, and groups original metadata in a
+collapsible section. Timestamp duration is not payable or approved time.
+
+The correction register exposes minimal tenant-scoped status and revision metadata to
+existing read roles. It supports current/all/pending/endorsed/rejected/superseded filters,
+exact correction/source UUID search and bounded pagination (1–100, offset 0–10000).
+Listing is PHI-audited; reasons, baselines, custody information and vendor payloads are
+not included. Offset pagination can shift under concurrent inserts and is not an export.
+
+Only owner/admin and clinical supervisors can supersede the current revision with a
+new time proposal and nonblank replacement reason. Source and current revision locks
+serialize replacements; the visit and EVV baseline is refreshed. An identical proposal
+against an unchanged baseline is rejected unless its supporting rationale changes.
+A request reference cannot be reused anywhere in a source chain. No-op accepted clock
+pairs remain rejected. The previous proposal's decision is never overwritten: its
+queue status is superseded, it links to the replacement, and a pending revision is
+administratively closed without inventing a decision. The replacement starts pending
+and requires a different authorized reviewer, regardless of previous endorsement.
+Historical decisions are clearly labeled and cannot serve as current authorization.
+Identical same-actor supersession retries return the original replacement; the original
+creation retry still returns revision one. Competing replacements and new decisions
+on superseded pending revisions are rejected. Version-one audit entries remain keyed
+by source ID; later revisions have separate audit entity IDs and immutable entries.
+No schema migration, identity re-attribution, execution, payroll, claims or vendor writes.
+
+New API regressions cover preserved endorsement, actor restrictions, source pointer,
+search/pagination, duplicate references, stale pending revisions, concurrent replacement,
+new independent review and exact EVV invariance. Browser regression traverses predecessor,
+replacement, current/all register filters and independent rereview. Intermediate CI
+identified a nested conditional lint warning and an ambiguous shared acknowledgment
+selector; fixes committed. Final combined run and latest screenshot inspection required.
+The immutable source link is a reported association, not independent identity verification.
+Multiple distinct sources can still refer to a visit; execution must reconcile all of
+those before an authorized write can be designed. No deployment or release approval.
