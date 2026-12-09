@@ -453,6 +453,40 @@ export interface RecoverySummary {
   resolved_at: string | null;
   disposition: RecoveryDisposition | null;
 }
+export interface RecoveryDigestObservation {
+  observation_reference: string;
+  artifact_reference: string;
+  custody_sequence: number;
+  observed_sha256: string;
+  rationale: string;
+  unverified_acknowledged: true;
+}
+export interface RecoveryDigestRecord {
+  observation_id: string;
+  observation: RecoveryDigestObservation;
+  recorded_by_user_id: string;
+  recorded_at: string;
+  expected_sha256: string;
+  matches_reported_digest: boolean;
+  file_verified_by_server: false;
+}
+export interface RecoveryArtifactIntegrity {
+  artifact_reference: string;
+  custody_sequence: number;
+  reported_sha256: string;
+  latest_custodian_reference: string;
+  latest_custody_actor_id: string;
+  registered_by_user_id: string;
+  latest_observation: RecoveryDigestRecord | null;
+  observation_current: boolean;
+  mismatch_recorded: boolean;
+  file_verified_by_server: false;
+}
+export interface RecoveryIntegrityView {
+  artifacts: RecoveryArtifactIntegrity[];
+  truncated: boolean;
+  referral_blocked: boolean;
+}
 export interface RecoveryAssociationRequest {
   request_reference: string;
   visit_id: string;
@@ -844,6 +878,10 @@ export const api = {
       token, method: "POST", body,
     }),
 
+  recoveryIntegrity: (token: string, id: string) =>
+    apiFetch<RecoveryIntegrityView>(`/v1/offline-recovery-cases/${id}/integrity`, { token }),
+  observeRecoveryDigest: (token: string, id: string, body: RecoveryDigestObservation) =>
+    apiFetch<RecoveryDigestRecord>(`/v1/offline-recovery-cases/${id}/integrity`, { token, method: "POST", body }),
   requestRecoveryAssociation: (token: string, id: string, body: RecoveryAssociationRequest) =>
     apiFetch<{ request_id: string }>(`/v1/offline-recovery-cases/${id}/association`, { token, method: "POST", body }),
   decideRecoveryAssociation: (token: string, id: string, body: RecoveryAssociationDecision) =>

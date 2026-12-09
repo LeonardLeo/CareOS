@@ -3,6 +3,7 @@ import Link from "next/link";
 import { CorrectionRequestForm } from "@/components/CorrectionRequestForm";
 import { RecoveryEventForm } from "@/components/RecoveryEventForm";
 import { RecoveryAssociationPanel } from "@/components/RecoveryAssociationPanel";
+import { RecoveryIntegrityPanel } from "@/components/RecoveryIntegrityPanel";
 import { Card, ErrorNote, InfoNote, SeverityBadge } from "@/components/ui";
 import { api } from "@/lib/api";
 import { translatorFor } from "@/lib/i18n";
@@ -41,7 +42,10 @@ export default async function RecoveryCasePage({ params, searchParams }: {
   const { caseId } = await params;
   const { event_error } = await searchParams;
   try {
-    const item = await api.offlineRecovery(session.token, caseId);
+    const [item, integrity] = await Promise.all([
+      api.offlineRecovery(session.token, caseId),
+      api.recoveryIntegrity(session.token, caseId).catch(() => null),
+    ]);
     const report = item.report;
     const canWrite = !item.resolved_at && ["owner_admin", "scheduler", "clinical_supervisor"].includes(session.role);
     const fields = [
@@ -95,6 +99,7 @@ export default async function RecoveryCasePage({ params, searchParams }: {
             error: t("recoveryEventError"), busy: t("recoverySubmitting"),
           }} />}
         </Card>
+        {integrity ? <RecoveryIntegrityPanel view={integrity} caseId={caseId} closed={!!item.resolved_at} t={t} role={session.role} userId={session.userId} /> : <ErrorNote title={t("integrityUnavailable")} />}
         <Card title={t("resolutionNote")}>
           {item.resolved_at ? <>
             <SeverityBadge severity="neutral">{t("resolved")}</SeverityBadge>
@@ -108,10 +113,11 @@ export default async function RecoveryCasePage({ params, searchParams }: {
               <label className="field__label" htmlFor="recovery-disposition">{t("recoveryDisposition")}</label>
               <select id="recovery-disposition" name="recovery_disposition" required className="field__input">
                 <option value="">—</option>
-                {Object.entries(dispositions).map(([value, key]) => <option key={value} value={value}>{t(key)}</option>)}
+                {Object.entries(dispositions).map(([value, key]) => <option key={value} value={value} disabled={value === "referred_for_correction" && (!integrity || integrity.referral_blocked)}>{t(key)}</option>)}
               </select>
               <label className="field__label" htmlFor="recovery-outcome">{t("recoveryOutcome")}</label>
               <textarea className="field__input" id="recovery-outcome" name="note" required rows={4} maxLength={2000} />
+              {(!integrity || integrity.referral_blocked) && <InfoNote title={t("integrityReferralBlocked")} />}
               <p className="muted small">{t("recoveryCloseNotice")}</p>
               <button type="submit" className="button">{t("recoveryClose")}</button>
             </form>

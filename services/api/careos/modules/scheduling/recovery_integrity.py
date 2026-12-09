@@ -98,6 +98,9 @@ async def _snapshot(
         event = state["event"]
         ref = event["artifact_reference"]
         if event["kind"] == "external_artifact_registered":
+            if ref in artifacts:
+                truncated = True
+                continue
             artifacts[ref] = {
                 "artifact_reference": ref,
                 "registered_by_user_id": str(entry.actor_user_id),
@@ -107,7 +110,10 @@ async def _snapshot(
                 "mismatch_recorded": False,
                 "file_verified_by_server": False,
             }
-        artifact = artifacts[ref]
+        artifact = artifacts.get(ref)
+        if artifact is None:
+            truncated = True
+            continue
         artifact.update(
             custody_sequence=state["sequence"],
             latest_custodian_reference=event["custodian_reference"],
