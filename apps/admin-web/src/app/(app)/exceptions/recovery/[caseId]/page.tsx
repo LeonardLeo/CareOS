@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
+import { CorrectionRequestForm } from "@/components/CorrectionRequestForm";
 import { RecoveryEventForm } from "@/components/RecoveryEventForm";
 import { Card, ErrorNote, SeverityBadge } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -97,6 +98,7 @@ export default async function RecoveryCasePage({ params, searchParams }: {
             <p>{t("recoveryClosed")}</p>
             <p>{t("recoveryDisposition")}: {item.disposition ? t(dispositions[item.disposition]) : t("recoveryLegacyClosure")}</p>
             <p style={{ overflowWrap: "anywhere" }}>{item.resolution_note}</p>
+            {item.correction_case_id ? <Link className="button button--secondary" href={`/exceptions/correction/${item.correction_case_id}`}>{t("correctionOpen")}</Link> : item.disposition === "referred_for_correction" && report.visit_id && ["owner_admin", "scheduler", "clinical_supervisor"].includes(session.role) ? <CorrectionRequestForm sourceId={caseId} t={t} /> : null}
           </> : ["owner_admin", "scheduler", "clinical_supervisor"].includes(session.role) ? (
             <form method="post" action="/api/exceptions/resolve" className="stack">
               <input type="hidden" name="exception_id" value={caseId} />

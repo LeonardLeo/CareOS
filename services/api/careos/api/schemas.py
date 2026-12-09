@@ -318,6 +318,7 @@ class OfflineEvidenceReview(BaseModel):
     submitted_at: datetime
     evidence: OfflineEvidenceRequest
     received_assignment_epoch: int | None = None
+    correction_case_id: uuid.UUID | None = None
     resolved_at: datetime | None
     resolution_note: str | None
 
@@ -424,6 +425,7 @@ class OfflineRecoveryCase(BaseModel):
     disposition: RecoveryDisposition | None = None
     events: list[RecoveryEventOut] = Field(default_factory=list)
     events_truncated: bool = False
+    correction_case_id: uuid.UUID | None = None
 
 
 class CorrectionProposal(BaseModel):

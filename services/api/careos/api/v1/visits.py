@@ -827,6 +827,7 @@ async def read_offline_recovery_case(
         disposition=case.details.get("recovery_disposition"),
         events=[_recovery_event_out(event) for event in events],
         events_truncated=truncated,
+        correction_case_id=case.details.get("correction_case_id"),
     )
 
 
@@ -896,6 +897,7 @@ async def read_offline_evidence(
         submitted_at=entry.occurred_at,
         evidence=schemas.OfflineEvidenceRequest.model_validate(state["evidence"]),
         received_assignment_epoch=state.get("current_assignment_epoch"),
+        correction_case_id=case.details.get("correction_case_id"),
         resolved_at=case.resolved_at,
         resolution_note=case.details.get("resolution_note"),
     )

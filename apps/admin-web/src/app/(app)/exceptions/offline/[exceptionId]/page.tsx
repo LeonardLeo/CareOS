@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CorrectionRequestForm } from "@/components/CorrectionRequestForm";
 import { Card, ErrorNote, SeverityBadge } from "@/components/ui";
 import { api } from "@/lib/api";
 import { translatorFor } from "@/lib/i18n";
@@ -55,6 +56,7 @@ export default async function OfflineEvidencePage({ params }: {
             <SeverityBadge severity="neutral">{t("resolved")}</SeverityBadge>
             <p>{t("offlineReviewClosed")}</p>
             <p style={{ overflowWrap: "anywhere" }}>{review.resolution_note ?? "—"}</p>
+            {review.correction_case_id ? <Link className="button button--secondary" href={`/exceptions/correction/${review.correction_case_id}`}>{t("correctionOpen")}</Link> : ["owner_admin", "scheduler", "clinical_supervisor"].includes(session.role) ? <CorrectionRequestForm sourceId={exceptionId} t={t} /> : null}
           </> : canClose ? (
             <form method="post" action="/api/exceptions/resolve" className="stack">
               <input type="hidden" name="exception_id" value={exceptionId} />

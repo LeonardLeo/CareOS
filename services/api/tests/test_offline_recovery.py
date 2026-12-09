@@ -173,7 +173,6 @@ async def test_recovery_visit_link_is_tenant_scoped_and_does_not_change_visit(
         assert (await session.execute(select(EVVRecord))).scalar_one_or_none() is None
 
 
-
 async def test_recovery_history_filters_and_custody_metadata(
     client, tenant_a: TenantFixture, tenant_b: TenantFixture
 ) -> None:
@@ -219,9 +218,7 @@ async def test_recovery_history_filters_and_custody_metadata(
     for role in (Role.auditor, Role.caregiver, Role.billing_rcm):
         denied = await client.post(event_url, headers=tenant_a.headers(role), json=event)
         assert denied.status_code == 403
-    denied = await client.post(
-        event_url, headers=tenant_b.headers(Role.scheduler), json=event
-    )
+    denied = await client.post(event_url, headers=tenant_b.headers(Role.scheduler), json=event)
     assert denied.status_code == 404
     invalid = await client.post(event_url, headers=headers, json={**event, "sha256": "abc"})
     assert invalid.status_code == 422
@@ -281,9 +278,7 @@ async def test_recovery_history_filters_and_custody_metadata(
     assert [item["case_id"] for item in opened.json()["items"]] == [second.json()["case_id"]]
     async with tenant_session(tenant_a.agency_id) as session:
         entries = await session.execute(
-            select(AuditLog).where(
-                AuditLog.action == AuditAction.evv_recovery_event_recorded.value
-            )
+            select(AuditLog).where(AuditLog.action == AuditAction.evv_recovery_event_recorded.value)
         )
         assert len(entries.scalars().all()) == 2
         assert (await session.execute(select(EVVRecord))).scalar_one_or_none() is None

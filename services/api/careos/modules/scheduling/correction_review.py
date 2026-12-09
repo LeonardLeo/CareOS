@@ -187,6 +187,7 @@ async def request(
     )
     session.add(case)
     await session.flush()
+    source.details = {**source.details, "correction_case_id": str(case.id)}
     await record_audit(
         session,
         principal=principal,

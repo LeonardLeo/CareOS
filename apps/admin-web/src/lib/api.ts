@@ -405,6 +405,7 @@ export interface OfflineEvidenceReview {
   caregiver_id: string;
   submitted_at: string;
   received_assignment_epoch?: number | null;
+  correction_case_id: string | null;
   evidence: {
     kind: "clock_in" | "clock_out";
     timestamp: string;
@@ -462,8 +463,44 @@ export interface OfflineRecoveryCase {
   disposition: RecoveryDisposition | null;
   events: RecoveryEventRecord[];
   events_truncated: boolean;
+  correction_case_id: string | null;
 }
 
+export interface CorrectionProposal {
+  request_reference: string;
+  proposed_clock_in: string;
+  proposed_clock_out: string;
+  reason: string;
+  review_only_acknowledged: true;
+}
+export interface CorrectionDecision {
+  outcome: "endorsed_for_external_review" | "rejected";
+  note: string;
+  review_only_acknowledged: true;
+}
+export interface CorrectionCase {
+  case_id: string;
+  source_case_id: string;
+  proposal: CorrectionProposal;
+  baseline: {
+    visit_id: string;
+    caregiver_id: string | null;
+    assignment_epoch: number;
+    visit_status: string;
+    scheduled_start: string;
+    scheduled_end: string;
+    evv_id: string | null;
+    clock_in_time: string | null;
+    clock_out_time: string | null;
+    transmission_status: string | null;
+  };
+  requested_by_user_id: string;
+  requested_at: string;
+  decision: CorrectionDecision | null;
+  decided_by_user_id: string | null;
+  decided_at: string | null;
+  applied: false;
+}
 export interface ExceptionSummary {
   total_open: number;
   by_severity: Record<string, number>;
@@ -642,6 +679,17 @@ export const api = {
 
   appendRecoveryEvent: (token: string, id: string, body: RecoveryEvent) =>
     apiFetch<RecoveryEventRecord>(`/v1/offline-recovery-cases/${id}/events`, {
+      token, method: "POST", body,
+    }),
+
+  requestCorrection: (token: string, id: string, body: CorrectionProposal) =>
+    apiFetch<{ case_id: string }>(`/v1/compliance-exceptions/${id}/correction`, {
+      token, method: "POST", body,
+    }),
+  correctionCase: (token: string, id: string) =>
+    apiFetch<CorrectionCase>(`/v1/correction-cases/${id}`, { token }),
+  decideCorrection: (token: string, id: string, body: CorrectionDecision) =>
+    apiFetch<{ case_id: string }>(`/v1/correction-cases/${id}/decision`, {
       token, method: "POST", body,
     }),
 
