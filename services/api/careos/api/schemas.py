@@ -297,6 +297,7 @@ class RotaAssignmentItem(BaseModel):
     start: datetime
     end: datetime
     caregiver_id: uuid.UUID | None
+    actual_caregiver_id: uuid.UUID | None
     state: Literal[
         "eligible", "preserved", "outside_template", "no_rule", "past",
         "unknown_availability", "unavailable", "compliance_blocked",

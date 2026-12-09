@@ -217,7 +217,7 @@ async def _snapshot(
     *,
     lock: bool,
 ) -> tuple[dict[str, Any], dict[uuid.UUID, ScheduledVisit], dict[uuid.UUID, Caregiver]]:
-    if end < start or (end - start).days > 30:
+    if end == date.max or end < start or (end - start).days > 30:
         raise ValidationError("Assignment review requires a window of at most 31 days")
     entry = await _latest(session, principal, plan.id)
     if entry is None:
@@ -288,6 +288,7 @@ async def _snapshot(
             "start": visit.scheduled_start.isoformat(),
             "end": visit.scheduled_end.isoformat(),
             "caregiver_id": str(caregiver_id) if caregiver_id else None,
+            "actual_caregiver_id": str(visit.caregiver_id) if visit.caregiver_id else None,
             "state": "eligible",
             "reason": None,
             "conflicting_visit_id": None,

@@ -763,6 +763,38 @@ export interface GenerationPreview {
   blockers: string[];
   timezone: "UTC";
 }
+export interface RotaTemplateRequest {
+  request_reference: string;
+  expected_version: number;
+  effective_start: string;
+  effective_end: string;
+  rules: {weekday:number;caregiver_id:string}[];
+  rationale: string;
+}
+export interface RotaTemplate {
+  version:number;
+  template_id:string;
+  template:RotaTemplateRequest;
+  recorded_at:string;
+  recorded_by_user_id:string;
+}
+export type RotaAssignmentState = "eligible"|"preserved"|"outside_template"|"no_rule"|"past"|"unknown_availability"|"unavailable"|"compliance_blocked"|"overlapping_visit"|"batch_overlap"|"missing_caregiver"|"recorded_evv";
+export interface RotaAssignmentPreview {
+  care_plan_id:string;
+  template_version:number;
+  window_start:string;
+  window_end:string;
+  snapshot_token:string;
+  items:{visit_id:string;start:string;end:string;caregiver_id:string|null;actual_caregiver_id:string|null;state:RotaAssignmentState;reason:string|null;conflicting_visit_id:string|null}[];
+  counts:Partial<Record<RotaAssignmentState,number>>;
+  timezone:"UTC";
+}
+export interface RotaAssignmentReceipt {
+  batch_id:string;
+  template_version:number;
+  assigned_visit_ids:string[];
+  skipped_count:number;
+}
 export interface CarePlan {
   id: string;
   client_id: string;
@@ -1053,6 +1085,16 @@ export const api = {
   createCarePlan: (token: string, clientId: string, body: Record<string, unknown>) =>
     apiFetch<CarePlan>(`/v1/clients/${clientId}/care-plans`, { token, method: "POST", body }),
 
+  rotaTemplate: (token:string,id:string) =>
+    apiFetch<RotaTemplate|null>(`/v1/care-plans/${id}/rota-template`,{token}),
+  saveRotaTemplate: (token:string,id:string,body:RotaTemplateRequest) =>
+    apiFetch<RotaTemplate>(`/v1/care-plans/${id}/rota-template`,{token,method:"POST",body}),
+  rotaTemplateHistory: (token:string,id:string,before?:string) =>
+    apiFetch<{items:RotaTemplate[];next_before_version:number|null}>(`/v1/care-plans/${id}/rota-template/history${before?"?before_version="+encodeURIComponent(before):""}`,{token}),
+  rotaAssignmentPreview: (token:string,id:string,start:string,end:string) =>
+    apiFetch<RotaAssignmentPreview>(`/v1/care-plans/${id}/rota-assignment-preview?${new URLSearchParams({window_start:start,window_end:end})}`,{token}),
+  applyRotaAssignment: (token:string,id:string,body:{request_reference:string;snapshot_token:string;window_start:string;window_end:string;acknowledge_unfilled_exceptions:true}) =>
+    apiFetch<RotaAssignmentReceipt>(`/v1/care-plans/${id}/rota-assignment-apply`,{token,method:"POST",body}),
   generationPreview: (token: string, carePlanId: string, start: string, end: string, duration: string) => {
     const query = new URLSearchParams({window_start:start,window_end:end,duration_minutes:duration});
     return apiFetch<GenerationPreview>(`/v1/care-plans/${carePlanId}/generation-preview?${query}`, {token});

@@ -190,7 +190,9 @@ async def generate_visits(
     return [schemas.VisitOut.model_validate(v) for v in visits]
 
 
-@router.get("/care-plans/{care_plan_id}/rota-template", response_model=schemas.RotaTemplateOut | None)
+@router.get(
+    "/care-plans/{care_plan_id}/rota-template", response_model=schemas.RotaTemplateOut | None
+)
 async def read_rota_template(
     care_plan_id: uuid.UUID,
     principal: Principal = Depends(
@@ -249,7 +251,9 @@ async def rota_assignment_preview(
     ),
     session: AsyncSession = Depends(db_session),
 ) -> schemas.RotaAssignmentPreview:
-    result = await rota_assignment.preview(session, principal, care_plan_id, window_start, window_end)
+    result = await rota_assignment.preview(
+        session, principal, care_plan_id, window_start, window_end
+    )
     return schemas.RotaAssignmentPreview.model_validate(result)
 
 

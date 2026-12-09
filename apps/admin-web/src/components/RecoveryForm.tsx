@@ -9,7 +9,7 @@ export function RecoveryForm({ action, errorMessage, busyMessage, children, dest
   errorMessage: string;
   busyMessage: string;
   children: ReactNode;
-  destination?: "recovery" | "correction" | "reconciliation" | "impact";
+  destination?: "recovery" | "correction" | "reconciliation" | "impact" | "rota";
 }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -25,7 +25,9 @@ export function RecoveryForm({ action, errorMessage, busyMessage, children, dest
     try {
       const response = await fetch(action, { method: "POST", body, credentials: "same-origin" });
       const target = new URL(response.url);
-      const expected = destination === "correction"
+      const expected = destination === "rota"
+        ? /^\/clients\/[a-f0-9-]{36}\/rota\/assignments$/i
+        : destination === "correction"
         ? /^\/exceptions\/correction\/[a-f0-9-]{36}$/i
         : destination === "reconciliation"
           ? /^\/exceptions\/reconciliation\/[a-f0-9-]{36}$/i

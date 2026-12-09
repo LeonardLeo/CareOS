@@ -46,7 +46,14 @@ async def add_credential(
     expiration_date: date | None,
     verification_status: VerificationStatus,
 ) -> Credential:
-    caregiver = await session.get(Caregiver, caregiver_id)
+    # Credential additions serialize with the assignment eligibility check.
+    caregiver = (
+        await session.execute(
+            select(Caregiver)
+            .where(Caregiver.id == caregiver_id, Caregiver.agency_id == principal.agency_id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
     if caregiver is None:
         raise NotFoundError("Caregiver not found")
 

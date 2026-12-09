@@ -1793,3 +1793,14 @@ main:focus-visible {
   .rota-occurrence { grid-template-columns:minmax(0,1fr); }
   .rota-occurrence > * { max-width:100%; overflow-wrap:anywhere; }
 }
+
+.rota-weekly { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-3); }
+.rota-weekday { min-width:0; }
+.rota-weekday select { min-width:0; width:100%; }
+.rota-weekly-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr)); gap:var(--space-2); }
+.rota-weekly-summary > div { padding:var(--space-3); background:var(--surface-sunken); border-radius:var(--radius-md); display:grid; gap:var(--space-1); min-width:0; overflow-wrap:anywhere; }
+.rota-assignment-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); }
+@media(max-width:48rem) {
+  .rota-weekly { grid-template-columns:minmax(0,1fr); }
+  .rota-assignment-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}

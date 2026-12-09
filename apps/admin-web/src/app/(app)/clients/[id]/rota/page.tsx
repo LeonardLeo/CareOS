@@ -44,7 +44,10 @@ export default async function RotaReview({params,searchParams}:{
     return <>
       <header className="page-header">
         <div><h1 className="page-title">{t("rotaTitle")}</h1><p className="page-subtitle">{client.legal_name} · {t("rotaSubtitle")}</p></div>
-        <Link className="button button--secondary" href={`/clients/${id}`}>{t("rotaBack")}</Link>
+        <div className="suggestion__actions">
+          {plan && <Link className="button" href={`${root}/assignments?${new URLSearchParams({plan:plan.id,window_start:start,window_end:end})}`}>{t("assignmentTemplateLink")}</Link>}
+          <Link className="button button--secondary" href={`/clients/${id}`}>{t("rotaBack")}</Link>
+        </div>
       </header>
       {q.error && <ErrorNote title={t("rotaPreviewChanged")} detail={q.error}/>}
       <Card title={t("rotaParameters")}>
