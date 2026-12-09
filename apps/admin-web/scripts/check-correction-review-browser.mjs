@@ -50,7 +50,7 @@ try {
   await page.getByRole("link", { name: "Open correction review" }).click();
   await page.waitForURL(caseUrl);
   await page.getByText("Separate external review only; no EVV accepted.", { exact: true }).waitFor();
-  await page.getByText("Create replacement proposal", { exact: true }).last().click();
+  await page.locator("summary").filter({ hasText: "Create replacement proposal" }).click();
   await page.getByLabel("Reason and supporting reference (required)").fill("New synthetic supporting information.");
   await page.getByLabel("Reason for replacing this proposal (required)").fill("Additional source information.");
   await page.getByLabel("I understand the replacement requires fresh independent review and does not apply a correction.").check();

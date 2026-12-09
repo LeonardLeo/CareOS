@@ -82,6 +82,8 @@ class AuditAction(enum.StrEnum):
     evv_correction_decided = "evv.correction_decided"
     evv_correction_superseded = "evv.correction_superseded"
     evv_correction_listed = "evv.correction_listed"
+    evv_reconciliation_viewed = "evv.reconciliation_viewed"
+    evv_reconciliation_recorded = "evv.reconciliation_recorded"
 
     caregiver_created = "caregiver.created"
     caregiver_availability_updated = "caregiver.availability_updated"
@@ -137,6 +139,7 @@ _PHI_READ_ACTIONS: frozenset[AuditAction] = frozenset(
         AuditAction.evv_recovery_listed,
         AuditAction.evv_correction_viewed,
         AuditAction.evv_correction_listed,
+        AuditAction.evv_reconciliation_viewed,
     }
 )
 

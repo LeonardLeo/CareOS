@@ -21,7 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from careos.core.audit import AuditAction, record_audit
 from careos.core.errors import ConflictError, NotFoundError
 from careos.core.security import Principal
-from careos.modules.scheduling.models import ComplianceException
+from careos.modules.audit.models import AuditLog
+from careos.modules.scheduling.models import ComplianceException, ScheduledVisit
 
 #: Severity order for the queue. Critical first — these block billing or mean a caregiver
 #: cannot legally work — then warning, then info.
@@ -118,6 +119,40 @@ async def resolve_exception(
         exception.details = {**exception.details, "recovery_disposition": recovery_disposition}
     elif recovery_disposition is not None:
         raise ConflictError("Recovery disposition is only valid for a recovery report")
+
+    # Source row first, then visit; reconciliation only locks the visit.
+    if exception.rule_key in {"evv.offline_assignment_dispute", "evv.offline_recovery_required"}:
+        recovery = exception.rule_key == "evv.offline_recovery_required"
+        action = (
+            AuditAction.evv_recovery_reported if recovery else AuditAction.evv_offline_submitted
+        )
+        original = (
+            await session.execute(
+                select(AuditLog).where(
+                    AuditLog.agency_id == principal.agency_id,
+                    AuditLog.entity_type == exception.entity_type,
+                    AuditLog.entity_id == exception.entity_id,
+                    AuditLog.action == action.value,
+                )
+            )
+        ).scalar_one_or_none()
+        if original is None:
+            raise ConflictError("Original evidence report is unavailable")
+        state = original.after_state or {}
+        visit_ref = state.get("report", {}).get("visit_id") if recovery else state.get("visit_id")
+        if visit_ref:
+            linked = (
+                await session.execute(
+                    select(ScheduledVisit.id)
+                    .where(
+                        ScheduledVisit.id == uuid.UUID(visit_ref),
+                        ScheduledVisit.agency_id == principal.agency_id,
+                    )
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+            if linked is None:
+                raise ConflictError("Linked visit is unavailable")
 
     exception.resolved_at = datetime.now(UTC)
     exception.resolved_by_user_id = principal.user_id

@@ -307,10 +307,10 @@ async def decide(
     if case.resolved_at is not None:
         raise ConflictError("Correction case has been closed")
     state = requested.after_state or {}
-    if payload["outcome"] == "endorsed_for_external_review":
-        _, current = await _baseline(session, principal, uuid.UUID(state["baseline"]["visit_id"]))
-        if current != state["fingerprint"]:
-            raise ConflictError("Visit or EVV changed since proposal; do not endorse stale review")
+    # Even rejection changes the visit's reconciliation snapshot.
+    _, current = await _baseline(session, principal, uuid.UUID(state["baseline"]["visit_id"]))
+    if payload["outcome"] == "endorsed_for_external_review" and current != state["fingerprint"]:
+        raise ConflictError("Visit or EVV changed since proposal; do not endorse stale review")
     case.resolved_at = datetime.now(UTC)
     case.resolved_by_user_id = principal.user_id
     case.details = {**case.details, "review_status": payload["outcome"]}

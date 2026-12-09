@@ -44,8 +44,17 @@ async def report(
         return uuid.UUID(outcome.replayed_body["case_id"])
 
     if payload["visit_id"] is not None:
-        visit = await session.get(ScheduledVisit, uuid.UUID(payload["visit_id"]))
-        if visit is None or visit.agency_id != principal.agency_id:
+        visit = (
+            await session.execute(
+                select(ScheduledVisit)
+                .where(
+                    ScheduledVisit.id == uuid.UUID(payload["visit_id"]),
+                    ScheduledVisit.agency_id == principal.agency_id,
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if visit is None:
             raise NotFoundError("Visit not found")
 
     # Protect the immutable report even if the ordinary idempotency cache is later retired.
