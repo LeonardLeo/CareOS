@@ -179,7 +179,9 @@ async def test_exception_limit_applies_after_urgency_sort(tenant_a: TenantFixtur
         assert [r.id for r in result] == [rows[2].id, rows[3].id]
 
 
-async def test_monitor_catches_recent_unconfirmed_start_on_first_pass(tenant_a: TenantFixture) -> None:
+async def test_monitor_catches_recent_unconfirmed_start_on_first_pass(
+    tenant_a: TenantFixture,
+) -> None:
     now = datetime.now(UTC)
     recent = await _visit(tenant_a, now - timedelta(hours=2))
     await _visit(tenant_a, now - timedelta(days=2))
