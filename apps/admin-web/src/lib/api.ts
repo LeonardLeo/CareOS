@@ -436,8 +436,10 @@ export interface RecoveryEvent {
   artifact_reference: string | null;
   sha256: string | null;
   custodian_reference: string | null;
+  previous_custodian_reference: string | null;
 }
 export interface RecoveryEventRecord {
+  sequence: number;
   event: RecoveryEvent;
   recorded_by_user_id: string;
   recorded_at: string;

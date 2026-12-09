@@ -107,7 +107,10 @@ async def resolve_exception(
 
     if exception.rule_key == "evv.offline_recovery_required":
         if recovery_disposition not in {
-            "external_followup", "evidence_unavailable", "duplicate_report", "referred_for_correction"
+            "external_followup",
+            "evidence_unavailable",
+            "duplicate_report",
+            "referred_for_correction",
         }:
             raise ConflictError("Select a recovery disposition before closing the report")
         exception.details = {**exception.details, "recovery_disposition": recovery_disposition}

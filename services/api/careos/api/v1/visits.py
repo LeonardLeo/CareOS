@@ -778,6 +778,7 @@ async def list_offline_recovery_cases(
 def _recovery_event_out(entry: AuditLog) -> schemas.RecoveryEventOut:
     assert entry.actor_user_id is not None
     return schemas.RecoveryEventOut(
+        sequence=(entry.after_state or {})["sequence"],
         event=schemas.RecoveryEventRequest.model_validate((entry.after_state or {})["event"]),
         recorded_by_user_id=entry.actor_user_id,
         recorded_at=entry.occurred_at,

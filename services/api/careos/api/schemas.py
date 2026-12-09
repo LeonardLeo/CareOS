@@ -369,20 +369,32 @@ class RecoveryEventRequest(BaseModel):
         default=None, min_length=1, max_length=80, pattern=r"^[A-Za-z0-9._-]+$"
     )
 
+    previous_custodian_reference: str | None = Field(
+        default=None, min_length=1, max_length=80, pattern=r"^[A-Za-z0-9._-]+$"
+    )
+
     @model_validator(mode="after")
     def custody_fields(self) -> RecoveryEventRequest:
         custody = self.kind in {"external_artifact_registered", "external_transfer_recorded"}
         fields = (self.artifact_reference, self.sha256, self.custodian_reference)
         if custody and not all(fields):
-            raise ValueError("External custody events require artifact, digest and custodian references")
+            raise ValueError("Custody events require artifact, digest and custodian references")
         if not custody and any(value is not None for value in fields):
             raise ValueError("Custody metadata belongs only to external custody events")
+        if self.kind == "external_transfer_recorded":
+            if not self.previous_custodian_reference:
+                raise ValueError("Transfer requires the previous custodian reference")
+            if self.previous_custodian_reference == self.custodian_reference:
+                raise ValueError("Transfer must identify a different custodian")
+        elif self.previous_custodian_reference is not None:
+            raise ValueError("Previous custodian reference is only valid for transfers")
         if self.sha256:
             self.sha256 = self.sha256.lower()
         return self
 
 
 class RecoveryEventOut(BaseModel):
+    sequence: int
     event: RecoveryEventRequest
     recorded_by_user_id: uuid.UUID
     recorded_at: datetime

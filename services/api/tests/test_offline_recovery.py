@@ -214,6 +214,7 @@ async def test_recovery_history_filters_and_custody_metadata(
         "event_reference": str(uuid.uuid4()),
         "kind": "external_transfer_recorded",
         "custodian_reference": "office-02",
+        "previous_custodian_reference": "office-01",
     }
     for role in (Role.auditor, Role.caregiver, Role.billing_rcm):
         denied = await client.post(event_url, headers=tenant_a.headers(role), json=event)
@@ -242,12 +243,23 @@ async def test_recovery_history_filters_and_custody_metadata(
         event_url, headers=headers, json={**transfer, "sha256": "b" * 64}
     )
     assert bad_transfer.status_code == 409
+    wrong_source = await client.post(
+        event_url, headers=headers, json={**transfer, "previous_custodian_reference": "office-99"}
+    )
+    assert wrong_source.status_code == 409
     moved = await client.post(event_url, headers=headers, json=transfer)
     assert moved.status_code == 201, moved.text
     detail = await client.get(case_url, headers=auditor)
     assert detail.status_code == 200
     assert len(detail.json()["events"]) == 2
     assert detail.json()["events"][0]["event"]["kind"] == "external_transfer_recorded"
+    assert [item["sequence"] for item in detail.json()["events"]] == [2, 1]
+    stale_source = await client.post(
+        event_url,
+        headers=headers,
+        json={**transfer, "event_reference": str(uuid.uuid4()), "custodian_reference": "office-03"},
+    )
+    assert stale_source.status_code == 409
 
     resolve = f"/v1/compliance-exceptions/{case_id}/resolve"
     done = await client.post(

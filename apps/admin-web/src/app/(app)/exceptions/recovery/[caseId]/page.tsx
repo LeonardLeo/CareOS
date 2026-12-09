@@ -67,15 +67,16 @@ export default async function RecoveryCasePage({ params, searchParams }: {
           {event_error && <ErrorNote title={t("recoveryEventError")} />}
           {item.events.length === 0 && <p className="muted">{t("recoveryNoEvents")}</p>}
           {item.events_truncated && <p className="muted small">{t("recoveryTruncated")}</p>}
-          {item.events.map(({event, recorded_at, recorded_by_user_id}) => (
+          {item.events.map(({event, sequence, recorded_at, recorded_by_user_id}) => (
             <div key={event.event_reference} className="suggestion">
-              <div className="suggestion__name">{t(eventLabels[event.kind])}</div>
+              <div className="suggestion__name">#{sequence} · {t(eventLabels[event.kind])}</div>
               <p className="small muted">{new Date(recorded_at).toISOString()} · {recorded_by_user_id}</p>
               <p style={{overflowWrap: "anywhere", whiteSpace: "pre-wrap"}}>{event.note}</p>
               {event.artifact_reference && <dl className="assignment-summary" style={{overflowWrap:"anywhere"}}>
                 <div><dt>{t("recoveryArtifactRef")}</dt><dd>{event.artifact_reference}</dd></div>
                 <div><dt>{t("recoveryDigest")}</dt><dd>{event.sha256}</dd></div>
                 <div><dt>{t("recoveryCustodian")}</dt><dd>{event.custodian_reference}</dd></div>
+                {event.previous_custodian_reference && <div><dt>{t("recoveryPreviousCustodian")}</dt><dd>{event.previous_custodian_reference}</dd></div>}
               </dl>}
             </div>
           ))}
@@ -95,6 +96,8 @@ export default async function RecoveryCasePage({ params, searchParams }: {
             <input id="artifact-digest" name="sha256" minLength={64} maxLength={64} className="field__input" />
             <label htmlFor="custodian-ref" className="field__label">{t("recoveryCustodian")}</label>
             <input id="custodian-ref" name="custodian_reference" maxLength={80} className="field__input" />
+            <label htmlFor="previous-custodian" className="field__label">{t("recoveryPreviousCustodian")}</label>
+            <input id="previous-custodian" name="previous_custodian_reference" maxLength={80} className="field__input" />
             <button type="submit" className="button button--secondary">{t("recoveryEventAdd")}</button>
           </form>}
         </Card>

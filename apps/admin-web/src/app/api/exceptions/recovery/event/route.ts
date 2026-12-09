@@ -19,6 +19,7 @@ export async function POST(request: Request) {
       artifact_reference: String(form.get("artifact_reference") ?? "").trim() || null,
       sha256: String(form.get("sha256") ?? "").trim() || null,
       custodian_reference: String(form.get("custodian_reference") ?? "").trim() || null,
+      previous_custodian_reference: String(form.get("previous_custodian_reference") ?? "").trim() || null,
     });
     return redirect();
   } catch {

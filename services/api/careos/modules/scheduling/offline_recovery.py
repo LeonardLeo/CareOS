@@ -196,7 +196,7 @@ async def history(
             AuditLog.entity_id == case.entity_id,
             AuditLog.action == AuditAction.evv_recovery_event_recorded.value,
         )
-        .order_by(AuditLog.occurred_at.desc(), AuditLog.id.desc())
+        .order_by(AuditLog.after_state["sequence"].as_integer().desc(), AuditLog.id.desc())
         .limit(201)
     )
     rows = list(result.scalars().all())
@@ -264,7 +264,24 @@ async def append_event(
             registered = (artifacts.after_state or {}).get("event", {})
             if registered.get("sha256") != payload["sha256"]:
                 raise ConflictError("Reported transfer digest differs from registered digest")
+            latest = (
+                await session.execute(
+                    query.where(
+                        AuditLog.after_state["event"]["artifact_reference"].as_string()
+                        == payload["artifact_reference"]
+                    )
+                    .order_by(AuditLog.after_state["sequence"].as_integer().desc())
+                    .limit(1)
+                )
+            ).scalar_one()
+            last_custodian = (latest.after_state or {})["event"]["custodian_reference"]
+            if last_custodian != payload["previous_custodian_reference"]:
+                raise ConflictError("Reported previous custodian does not match the latest record")
 
+    # Row lock serializes this sequence across concurrent writers; transaction-start
+    # timestamps alone cannot reliably represent custody order.
+    sequence = int(case.details.get("recovery_event_count", 0)) + 1
+    case.details = {**case.details, "recovery_event_count": sequence}
     return await record_audit(
         session,
         principal=principal,
@@ -272,5 +289,5 @@ async def append_event(
         action=AuditAction.evv_recovery_event_recorded,
         entity_type=ENTITY,
         entity_id=case.entity_id,
-        after_state={"event": payload},
+        after_state={"event": payload, "sequence": sequence},
     )
