@@ -26,7 +26,6 @@ from careos.core import idempotency
 from careos.core.audit import AuditAction, record_audit
 from careos.core.crypto import decrypt_field
 from careos.core.errors import (
-    ComplianceGateError,
     NotFoundError,
     PermissionDeniedError,
     ValidationError,
