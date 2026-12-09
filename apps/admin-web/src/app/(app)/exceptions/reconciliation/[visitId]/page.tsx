@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
-import { Card, ErrorNote, SeverityBadge } from "@/components/ui";
+import { Card, ErrorNote, InfoNote, SeverityBadge } from "@/components/ui";
 import { RecoveryForm } from "@/components/RecoveryForm";
 import { api } from "@/lib/api";
 import { translatorFor } from "@/lib/i18n";
@@ -17,6 +17,10 @@ const blockers = {
   inconsistent_revision: "reconciliationInconsistent",
   source_limit_exceeded: "reconciliationLimit",
   no_linked_sources: "reconciliationNone",
+} as const;
+const dispositions = {
+  external_followup: "recoveryExternalFollowup", evidence_unavailable: "recoveryUnavailable",
+  duplicate_report: "recoveryDuplicate", referred_for_correction: "recoveryCorrection",
 } as const;
 const statuses = {
   pending: "correctionPending", endorsed_for_external_review: "correctionEndorse",
@@ -38,7 +42,7 @@ export default async function ReconciliationPage({params}: {params: Promise<{vis
     return <>
       <header className="page-header">
         <div><h1 className="page-title">{t("reconciliationTitle")}</h1><p className="page-subtitle">{t("reconciliationNotice")}</p></div>
-        <Link className="button button--secondary" href="/exceptions/correction">{t("correctionRegister")}</Link>
+        <div className="suggestion__actions"><Link className="button button--secondary" href="/exceptions/correction">{t("correctionRegister")}</Link><Link className="button button--secondary" href={`/exceptions/reconciliation/${visitId}/history`}>{t("reconciliationHistory")}</Link></div>
       </header>
       <Card title={t("reconciliationAccepted")}>
         <dl className="assignment-summary">
@@ -54,7 +58,7 @@ export default async function ReconciliationPage({params}: {params: Promise<{vis
           <div><dt className="small muted">{t("reconciliationPairs")}</dt><dd>{item.distinct_candidate_times}</dd></div>
           <div><dt className="small muted">{t("reconciliationBlockers")}</dt><dd>{item.blockers.length}</dd></div>
         </dl>
-        <p className={item.distinct_candidate_times > 1 ? "notice" : "small muted"}>{t(item.distinct_candidate_times > 1 ? "reconciliationConflict" : "reconciliationNoConflict")}</p>
+        {item.distinct_candidate_times > 1 ? <InfoNote title={t("reconciliationConflict")} /> : <p className="small muted">{t("reconciliationNoConflict")}</p>}
         <p className="small muted">{t("reconciliationUnlinkedWarning")}</p>
         {item.blockers.length > 0 ? <ul>{item.blockers.map(code => <li key={code}>{t(blockers[code as keyof typeof blockers] ?? "reconciliationUnknownBlocker")}</li>)}</ul> : <p>{t("reconciliationReady")}</p>}
         {item.sources.map(source => <div key={source.source_case_id} className="suggestion">
@@ -63,6 +67,7 @@ export default async function ReconciliationPage({params}: {params: Promise<{vis
             <SeverityBadge severity={source.closed ? "neutral" : "warning"}>{source.closed ? t("resolved") : t("reconciliationSourceOpen")}</SeverityBadge>
           </div>
           <p className="small muted" style={{overflowWrap:"anywhere"}}>{source.source_case_id}</p>
+          {source.disposition && <p className="small muted">{t("recoveryDisposition")}: {t(dispositions[source.disposition])}</p>}
           {source.correction_case_id && source.review_status ? <>
             <Link href={`/exceptions/correction/${source.correction_case_id}`}>{t("correctionRevision")} {source.correction_revision} · {t(statuses[source.review_status])}</Link>
             <dl className="assignment-summary">
@@ -80,6 +85,7 @@ export default async function ReconciliationPage({params}: {params: Promise<{vis
           {item.latest_decision.decision.selected_case_id && <Link href={`/exceptions/correction/${item.latest_decision.decision.selected_case_id}`}>{t("correctionOpen")}</Link>}
           <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{item.latest_decision.decision.rationale}</p>
           <p className="small muted" style={{overflowWrap:"anywhere"}}>{fmt(item.latest_decision.recorded_at)} · {item.latest_decision.recorded_by_user_id}</p>
+          <Link className="button button--secondary" href={`/exceptions/reconciliation/${visitId}/history/${item.latest_decision.decision_id}`}>{t("reconciliationInspectDecision")}</Link>
         </> : <p>{t("reconciliationNoDecision")}</p>}
         {!item.latest_decision?.current && item.blockers.length === 0 && (canReview ? <RecoveryForm action="/api/exceptions/reconciliation" destination="reconciliation" errorMessage={t("reconciliationError")} busyMessage={t("recoverySubmitting")}>
           <input type="hidden" name="visit_id" value={visitId} />

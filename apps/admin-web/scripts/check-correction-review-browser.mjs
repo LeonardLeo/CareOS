@@ -125,6 +125,12 @@ try {
   await independent.getByRole("button", { name: "Record reconciliation decision" }).click();
   await independent.getByText("Decision matches current snapshot", { exact: true }).waitFor();
   await screenshot(independent, "reconciliation-decision");
+  await independent.getByRole("link", { name: "Reconciliation decision history" }).click();
+  await independent.getByRole("heading", { name: "Reconciliation decision history", exact: true }).waitFor();
+  await screenshot(independent, "reconciliation-history");
+  await independent.getByRole("link", { name: "Inspect recorded decision" }).click();
+  await independent.getByRole("heading", { name: "Evidence snapshot at decision time", exact: true }).waitFor();
+  await screenshot(independent, "reconciliation-snapshot");
   assert.deepEqual(errors, []);
   console.log("Independent correction review, revision and reconciliation browser journey passed.");
 } catch (error) {

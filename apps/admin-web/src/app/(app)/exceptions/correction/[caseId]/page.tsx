@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Card, ErrorNote, SeverityBadge } from "@/components/ui";
+import { Card, ErrorNote, InfoNote, SeverityBadge } from "@/components/ui";
 import { RecoveryForm } from "@/components/RecoveryForm";
 import { CorrectionRequestForm } from "@/components/CorrectionRequestForm";
 import { api } from "@/lib/api";
@@ -95,7 +95,7 @@ export default async function CorrectionCasePage({ params }: { params: Promise<{
       </details>
       <Card title={t("correctionDecision")}>
         {item.decision ? <>
-          {!current && <p className="notice">{t("correctionHistorical")}</p>}
+          {!current && <InfoNote title={t("correctionHistorical")} />}
           <SeverityBadge severity="neutral">{t(item.decision.outcome === "rejected" ? "correctionReject" : "correctionEndorse")}</SeverityBadge>
           <p>{t("correctionReviewer")}: {item.decided_by_user_id} · {fmt(item.decided_at)}</p>
           <p style={{whiteSpace:"pre-wrap", overflowWrap:"anywhere"}}>{item.decision.note}</p>

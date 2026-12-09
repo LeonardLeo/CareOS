@@ -61,6 +61,7 @@ export default async function RecoveryCasePage({ params, searchParams }: {
           <dl className="assignment-summary">
             {fields.map(([label, value]) => <div key={label} style={{ minWidth: 0, overflowWrap: "anywhere" }}><dt className="muted small">{label}</dt><dd>{value}</dd></div>)}
           </dl>
+          {report.visit_id && <Link className="button button--secondary" href={`/exceptions/reconciliation/${report.visit_id}`}>{t("reconciliationTitle")}</Link>}
           <p className="muted small">{t("recoveryNote")}</p>
           <p style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{report.note}</p>
         </Card>

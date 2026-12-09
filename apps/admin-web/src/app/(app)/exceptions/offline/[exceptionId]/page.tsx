@@ -50,6 +50,7 @@ export default async function OfflineEvidencePage({ params }: {
             ))}
           </dl>
           <p className="muted small">{t("offlineReviewEpochExplanation")}</p>
+          <Link className="button button--secondary" href={`/exceptions/reconciliation/${review.visit_id}`}>{t("reconciliationTitle")}</Link>
         </Card>
         <Card title={t("resolutionNote")}>
           {review.resolved_at ? <>

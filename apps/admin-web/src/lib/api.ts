@@ -508,7 +508,7 @@ export interface ReconciliationDecision {
   rationale: string;
   review_only_acknowledged: true;
 }
-export interface ReconciliationView {
+export interface ReconciliationSnapshot {
   visit_id: string;
   baseline: CorrectionCase["baseline"];
   snapshot_token: string;
@@ -516,6 +516,9 @@ export interface ReconciliationView {
   distinct_candidate_times: number;
   blockers: string[];
   eligible_case_ids: string[];
+  applied: false;
+}
+export interface ReconciliationView extends ReconciliationSnapshot {
   latest_decision: {
     decision_id: string;
     sequence: number;
@@ -524,6 +527,18 @@ export interface ReconciliationView {
     decision: ReconciliationDecision;
     current: boolean;
   } | null;
+}
+export interface ReconciliationHistorySummary {
+  decision_id: string;
+  sequence: number;
+  recorded_by_user_id: string;
+  recorded_at: string;
+  outcome: ReconciliationDecision["outcome"];
+  selected_case_id: string | null;
+}
+export interface ReconciliationHistoricalRecord extends ReconciliationHistorySummary {
+  decision: ReconciliationDecision;
+  snapshot: ReconciliationSnapshot;
   applied: false;
 }
 export interface CorrectionCase {
@@ -757,6 +772,12 @@ export const api = {
     apiFetch<{ decision_id: string }>(`/v1/visits/${visitId}/correction-reconciliation`, {
       token, method: "POST", body,
     }),
+  reconciliationHistory: (token: string, visitId: string, before?: number) =>
+    apiFetch<{ items: ReconciliationHistorySummary[]; next_before_sequence: number | null }>(
+      `/v1/visits/${visitId}/correction-reconciliation/history${before ? "?before_sequence=" + before : ""}`, { token },
+    ),
+  reconciliationHistoricalRecord: (token: string, visitId: string, decisionId: string) =>
+    apiFetch<ReconciliationHistoricalRecord>(`/v1/visits/${visitId}/correction-reconciliation/history/${decisionId}`, { token }),
   correctionCase: (token: string, id: string) =>
     apiFetch<CorrectionCase>(`/v1/correction-cases/${id}`, { token }),
   decideCorrection: (token: string, id: string, body: CorrectionDecision) =>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { ErrorNote } from "./ui";
 
 /** Preserve the mounted draft and stable retry reference without persistent browser storage. */
 export function RecoveryForm({ action, errorMessage, busyMessage, children, destination = "recovery" }: {
@@ -46,7 +47,7 @@ export function RecoveryForm({ action, errorMessage, busyMessage, children, dest
   }
 
   return <form method="post" action={action} onSubmit={submit} className="stack" aria-busy={busy}>
-    {failed && <p className="notice" role="alert">{errorMessage}</p>}
+    {failed && <ErrorNote title={errorMessage} />}
     <fieldset disabled={busy} style={{border: 0, padding: 0, margin: 0, minWidth: 0}} className="stack">
       {children}
     </fieldset>

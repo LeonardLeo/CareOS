@@ -349,7 +349,9 @@ async def history(
     entries = list(
         (
             await session.execute(
-                query.order_by(AuditLog.after_state["sequence"].as_integer().desc()).limit(limit + 1)
+                query.order_by(AuditLog.after_state["sequence"].as_integer().desc()).limit(
+                    limit + 1
+                )
             )
         ).scalars()
     )
