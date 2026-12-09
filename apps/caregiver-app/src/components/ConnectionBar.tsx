@@ -26,6 +26,7 @@ export function ConnectionBar({ sync, t }: { sync: SyncApi; t: Translator }) {
   else label = t("online");
 
   return (
+    <>
     <div
       className={`conn ${tone}`}
       // Announced when it changes, so a screen-reader user learns they went offline without
@@ -43,5 +44,12 @@ export function ConnectionBar({ sync, t }: { sync: SyncApi; t: Translator }) {
         </button>
       )}
     </div>
+    {sync.unlinkedEvidence && <div className="note note--danger" role="alert">{t("evidenceUnlinked")}</div>}
+    {sync.reviewReceipts.length > 0 && <details className="note note--queued" style={{ margin: "var(--space-2)" }}>
+      <summary>{t("evidenceReviewTitle")} ({sync.reviewReceipts.length})</summary>
+      <p className="small">{t("evidenceReviewDetail")}</p>
+      {sync.reviewReceipts.map((action) => <p key={action.clientLocalUuid} className="small" style={{ overflowWrap: "anywhere" }}>{t("evidenceReceipt")}: {action.reviewReceipt}</p>)}
+    </details>}
+    </>
   );
 }
