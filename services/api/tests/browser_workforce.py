@@ -205,12 +205,18 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                 original = await session.get(Caregiver, original_id)
                 assert original is not None
                 actual = original.availability_windows
-                assert len(actual) == 3
-                assert actual[0]["available"] is False
-                for interval, day in zip(actual[1:], (series_first, series_last), strict=True):
-                    assert interval["available"] is True
-                    assert datetime.fromisoformat(interval["start"]) == day + timedelta(hours=22)
-                    assert datetime.fromisoformat(interval["end"]) == day + timedelta(hours=26)
+                assert len(actual) == 5
+                expected = [
+                    (start, end, False),
+                    (series_first + timedelta(hours=22), series_first + timedelta(hours=23), True),
+                    (series_first + timedelta(hours=23), series_first + timedelta(days=1), False),
+                    (series_first + timedelta(days=1), series_first + timedelta(hours=26), True),
+                    (series_last + timedelta(hours=22), series_last + timedelta(hours=26), True),
+                ]
+                for interval, (left, right, available) in zip(actual, expected, strict=True):
+                    assert interval["available"] is available
+                    assert datetime.fromisoformat(interval["start"]) == left
+                    assert datetime.fromisoformat(interval["end"]) == right
         except Exception:
             # Disposable synthetic data only. Include server diagnostics on failed CI runs.
             print((tmp_path / "api.log").read_text()[-8000:])
