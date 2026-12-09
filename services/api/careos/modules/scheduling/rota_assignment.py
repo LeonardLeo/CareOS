@@ -28,7 +28,13 @@ from careos.modules.audit.models import AuditLog
 from careos.modules.credentialing.models import Caregiver, Credential
 from careos.modules.scheduling import service
 from careos.modules.scheduling.availability import availability_for
-from careos.modules.scheduling.models import CarePlan, Client, EVVRecord, ScheduledVisit, VisitStatus
+from careos.modules.scheduling.models import (
+    CarePlan,
+    Client,
+    EVVRecord,
+    ScheduledVisit,
+    VisitStatus,
+)
 
 ENTITY = "care_plan_rota"
 MAX_VISITS = 100
