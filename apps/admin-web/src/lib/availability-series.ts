@@ -19,8 +19,7 @@ function date(value: string): number {
 }
 function minutes(value: string): number {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) throw new Error("invalid");
-  const [hours, mins] = value.split(":").map(Number);
-  return hours * 60 + mins;
+  return Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
 }
 
 export function expandSeries(series: Series, existing: AvailabilityWindow[]): AvailabilityWindow[] {
@@ -45,8 +44,10 @@ export function expandSeries(series: Series, existing: AvailabilityWindow[]): Av
     from: Date.parse(window.start), to: Date.parse(window.end),
   })).sort((a,b) => a.from - b.from);
   if (all.some((window) => !Number.isFinite(window.from) || !Number.isFinite(window.to) || window.to <= window.from)) throw new Error("invalid");
-  for (let i = 1; i < all.length; i++) {
-    if (all[i].from < all[i-1].to) throw new Error("overlap");
+  let previousEnd = -Infinity;
+  for (const interval of all) {
+    if (interval.from < previousEnd) throw new Error("overlap");
+    previousEnd = interval.to;
   }
   return generated;
 }
