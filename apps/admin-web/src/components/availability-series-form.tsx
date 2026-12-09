@@ -58,11 +58,11 @@ export function AvailabilitySeriesForm({ caregiverId, windows, locale }: {
       </fieldset>
       <div className="grid-2">
         <div className="field">
-          <label className="field__label" htmlFor="series-start">{t("availabilityStart")}</label>
+          <label className="field__label" htmlFor="series-start">{t("seriesStart")}</label>
           <input className="field__input" type="time" id="series-start" name="start" required value={series.start} onChange={(e) => update("start", e.target.value)} />
         </div>
         <div className="field">
-          <label className="field__label" htmlFor="series-end">{t("availabilityEnd")}</label>
+          <label className="field__label" htmlFor="series-end">{t("seriesEnd")}</label>
           <input className="field__input" type="time" id="series-end" name="end" required value={series.end} onChange={(e) => update("end", e.target.value)} />
         </div>
       </div>
