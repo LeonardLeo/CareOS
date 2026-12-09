@@ -26,7 +26,9 @@ export function AvailabilitySeriesForm({ caregiverId, windows, locale }: {
         : t("seriesInvalid");
     }
   }
-  const ready = generated.length > 0 && !problem;
+  const firstInterval = generated[0];
+  const lastInterval = generated.at(-1);
+  const ready = Boolean(firstInterval && lastInterval && !problem);
   return (
     <form method="post" action="/api/availability" className="stack">
       <input type="hidden" name="caregiver" value={caregiverId} />
@@ -74,9 +76,9 @@ export function AvailabilitySeriesForm({ caregiverId, windows, locale }: {
       <p className="muted small">{t("seriesOvernight")}</p>
       {problem && <p role="alert" className="error-note">{problem}</p>}
       <div className="series-preview" aria-live="polite">
-        {ready ? <>
+        {ready && firstInterval && lastInterval ? <>
           <strong>{t("seriesPreviewCount", { count: generated.length })}</strong>
-          <span className="small">{t("seriesPreviewRange", { first: generated[0].start.slice(0, 16).replace("T", " "), last: generated.at(-1)!.end.slice(0, 16).replace("T", " ") })}</span>
+          <span className="small">{t("seriesPreviewRange", { first: firstInterval.start.slice(0, 16).replace("T", " "), last: lastInterval.end.slice(0, 16).replace("T", " ") })}</span>
         </> : <span className="muted small">{t("seriesPreviewEmpty")}</span>}
       </div>
       <button className="button" type="submit" disabled={!ready}>{t("seriesSave")}</button>
