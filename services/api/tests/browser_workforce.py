@@ -24,6 +24,7 @@ from careos.modules.scheduling.models import (
 )
 from careos.workers import workforce
 from tests.conftest import TenantFixture, make_client_with_plan
+from tests.test_correction_review import make_reviewer
 
 ROOT = Path(__file__).resolve().parents[3]
 WEB = ROOT / "apps" / "admin-web"
@@ -103,10 +104,12 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
         original_id, alternative_id, visit_id = original.id, alternative.id, visit.id
         carry_id, night_id, simultaneous_id = carry.id, night.id, simultaneous.id
 
+    reviewer_id = await make_reviewer(tenant_a)
     env = dict(os.environ)
     env.update(
         CAREOS_API_URL="http://127.0.0.1:8100",
         WORKFORCE_BROWSER_SESSION=tenant_a.token(),
+        CORRECTION_REVIEWER_SESSION=tenant_a.token(Role.clinical_supervisor, reviewer_id),
         WORKFORCE_REPLACEMENT_SESSION=create_token(
             user_id=tenant_a.owner_id,
             agency_id=tenant_a.agency_id,
@@ -288,6 +291,41 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                     }
             async with tenant_session(tenant_a.agency_id) as session:
                 evv_before = (await session.execute(select(EVVRecord.id))).scalars().all()
+            async with tenant_session(tenant_a.agency_id) as session:
+                correction_source = (
+                    await session.execute(
+                        select(ComplianceException).where(
+                            ComplianceException.rule_key == dispute_rule,
+                            ComplianceException.resolved_at.is_not(None),
+                            ComplianceException.details["visit_id"].as_string() == str(dispute_id),
+                        )
+                    )
+                ).scalar_one()
+                source_id = correction_source.id
+            env["CORRECTION_SOURCE"] = str(source_id)
+            correction_browser = await asyncio.create_subprocess_exec(
+                "node", "scripts/check-correction-review-browser.mjs", cwd=WEB, env=env
+            )
+            processes.append(correction_browser)
+            assert await asyncio.wait_for(correction_browser.wait(), timeout=120) == 0
+            async with tenant_session(tenant_a.agency_id) as session:
+                correction = (
+                    await session.execute(
+                        select(ComplianceException).where(
+                            ComplianceException.rule_key == "evv.correction_review_required"
+                        )
+                    )
+                ).scalar_one()
+                assert correction.resolved_by_user_id == reviewer_id
+                assert correction.details["review_status"] == "endorsed_for_external_review"
+                assert correction.entity_id == source_id
+                visit = await session.get(ScheduledVisit, dispute_id)
+                assert visit is not None and visit.status == VisitStatus.assigned
+                assert visit.caregiver_id == original_id
+                evv = await session.execute(
+                    select(EVVRecord).where(EVVRecord.scheduled_visit_id == dispute_id)
+                )
+                assert evv.scalar_one_or_none() is None
             recovery_browser = await asyncio.create_subprocess_exec(
                 "node", "scripts/check-offline-recovery-browser.mjs", cwd=WEB, env=env
             )
