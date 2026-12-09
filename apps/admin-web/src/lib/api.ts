@@ -427,6 +427,29 @@ export interface OfflineRecoveryReport {
   unverified_acknowledged: true;
 }
 
+export type RecoveryDisposition = "external_followup" | "evidence_unavailable" | "duplicate_report" | "referred_for_correction";
+export type RecoveryEventKind = "preservation_requested" | "external_artifact_registered" | "external_transfer_recorded" | "investigation_note";
+export interface RecoveryEvent {
+  event_reference: string;
+  kind: RecoveryEventKind;
+  note: string;
+  artifact_reference: string | null;
+  sha256: string | null;
+  custodian_reference: string | null;
+}
+export interface RecoveryEventRecord {
+  event: RecoveryEvent;
+  recorded_by_user_id: string;
+  recorded_at: string;
+}
+export interface RecoverySummary {
+  case_id: string;
+  office_reference: string;
+  reason: OfflineRecoveryReport["reason"];
+  recorded_at: string;
+  resolved_at: string | null;
+  disposition: RecoveryDisposition | null;
+}
 export interface OfflineRecoveryCase {
   case_id: string;
   report: OfflineRecoveryReport;
@@ -434,6 +457,9 @@ export interface OfflineRecoveryCase {
   recorded_at: string;
   resolved_at: string | null;
   resolution_note: string | null;
+  disposition: RecoveryDisposition | null;
+  events: RecoveryEventRecord[];
+  events_truncated: boolean;
 }
 
 export interface ExceptionSummary {
@@ -604,14 +630,27 @@ export const api = {
   offlineRecovery: (token: string, id: string) =>
     apiFetch<OfflineRecoveryCase>(`/v1/offline-recovery-cases/${id}`, { token }),
 
+  recoveryCases: (token: string, status: string, reference: string, offset: number) => {
+    const query = new URLSearchParams({ status, offset: String(offset), limit: "25" });
+    if (reference) query.set("reference", reference);
+    return apiFetch<{ items: RecoverySummary[]; has_more: boolean }>(
+      `/v1/offline-recovery-cases?${query}`, { token },
+    );
+  },
+
+  appendRecoveryEvent: (token: string, id: string, body: RecoveryEvent) =>
+    apiFetch<RecoveryEventRecord>(`/v1/offline-recovery-cases/${id}/events`, {
+      token, method: "POST", body,
+    }),
+
   exceptionSummary: (token: string) =>
     apiFetch<ExceptionSummary>("/v1/compliance-exceptions/summary", { token }),
 
-  resolveException: (token: string, id: string, note: string | null) =>
+  resolveException: (token: string, id: string, note: string | null, recoveryDisposition?: RecoveryDisposition) =>
     apiFetch<ComplianceException>(`/v1/compliance-exceptions/${id}/resolve`, {
       token,
       method: "POST",
-      body: { note },
+      body: { note, ...(recoveryDisposition ? { recovery_disposition: recoveryDisposition } : {}) },
     }),
 
   users: (token: string, agencyId: string) =>

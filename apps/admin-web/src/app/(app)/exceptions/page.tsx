@@ -66,7 +66,8 @@ export default async function ExceptionsPage({
               {t("exceptionsSubtitle")}
             </p>
           </div>
-          {session.role !== "auditor" && <Link className="button button--secondary" href="/exceptions/recovery/new">{t("recoveryNew")}</Link>}
+          <div className="stack"><Link className="button button--secondary" href="/exceptions/recovery">{t("recoveryHistory")}</Link>
+          {session.role !== "auditor" && <Link className="button button--secondary" href="/exceptions/recovery/new">{t("recoveryNew")}</Link>}</div>
         </header>
 
         {resolved && (
