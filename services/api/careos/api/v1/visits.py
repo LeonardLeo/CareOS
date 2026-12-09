@@ -36,7 +36,7 @@ from careos.core.security import Principal
 from careos.modules.agency.models import Role
 from careos.modules.compliance_rules import engine as rules_engine
 from careos.modules.credentialing.models import Caregiver
-from careos.modules.scheduling import exceptions_service, matching
+from careos.modules.scheduling import exceptions_service, matching, risk
 from careos.modules.scheduling import service as scheduling_service
 from careos.modules.scheduling.models import (
     CaptureMethod,
@@ -385,21 +385,15 @@ async def assignment_risks(
     ).all()
     findings = []
     for visit, caregiver in rows[:limit]:
-        try:
-            await scheduling_service.assert_assignable(session, caregiver=caregiver, visit=visit)
-            overlap = await scheduling_service.find_overlapping_visit(
-                session, caregiver_id=caregiver.id, visit=visit
-            )
-            if overlap is not None:
-                raise ComplianceGateError("Caregiver is assigned to an overlapping visit")
-        except ComplianceGateError as exc:
+        reason = await risk.assignment_failure(session, visit=visit, caregiver=caregiver)
+        if reason:
             findings.append(
                 schemas.AssignmentRiskOut(
                     visit_id=visit.id,
                     caregiver_id=caregiver.id,
                     scheduled_start=visit.scheduled_start,
                     scheduled_end=visit.scheduled_end,
-                    reason=str(exc),
+                    reason=reason,
                 )
             )
     return schemas.AssignmentRiskPage(
