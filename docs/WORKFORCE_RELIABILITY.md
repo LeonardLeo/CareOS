@@ -129,3 +129,40 @@ transmission, or deletion of unresolved evidence is introduced.
 Remaining gates: complete CI at the final head, browser screenshots and human inspection,
 production-volume query profiling, independently approved migration review, a supported
 assisted recovery process, and retention/device security policy. No release is approved.
+
+
+## Staff-assisted evidence recovery intake
+
+Verified checkpoint 48335402215 (commit 09e755d): 584 backend tests, 31 caregiver unit
+tests, ten caregiver browser tests, and the expanded real workforce browser journey all
+passed. All ten technical jobs passed. Independent migration approval remains failed.
+
+A separate recovery report is now available to authorized agency owners, schedulers and
+clinical supervisors through the exception queue. It accepts an office ticket reference,
+reason, minimal context, optional independently identified tenant visit UUID and optional
+device action reference. It explicitly rejects caregiver identity, coordinates and other
+undeclared fields. The office reference is case-insensitive and provides tenant-scoped
+idempotency; an altered payload using the same reference conflicts rather than overwrites.
+The original report is immutable, while the existing exception row tracks operational
+closure. Authorized reviewers, including read-only auditors, can read the original report
+through a dedicated PHI-audited endpoint. Nonblank resolution documentation is required.
+
+A report is a staff assertion, not an authenticated device claim or an accepted clock
+record. It does not restore access, import device data, identify a caregiver, modify a
+visit, change payment, initiate vendor transmission or prove that care took place. Unknown
+visit and device references may be left blank. No automatic ownership reassignment or
+export of local raw evidence is introduced. An authenticated caregiver can see their own
+escalated action references; the signed-out screen gives generic assistance instructions
+without disclosing any device-specific records. The existing unlinked-device warning
+remains. Staff must use an approved identity-verification and device-inspection process
+outside this intake. Do not enter passwords, coordinates or medical details in notes.
+
+New tests exercise authorization, cross-tenant visit linkage, immutable report replay,
+legacy unknown identity, read auditing, closure and no EVV mutation. A real browser journey
+creates and closes a report, captures desktop/mobile screenshots, and checks that the
+existing EVV set is unchanged. These are new candidates pending full CI, not verified
+release evidence. No migration is introduced. Remaining limitations: no controlled device
+extraction or chain-of-custody import, no closed-report search UI, no formal disposition
+workflow or retention policy, and no correction/payment/aggregator process. The office
+reference is not a credential; keep it internal. Free-text minimization requires operator
+training and retention review. No release approval is implied.

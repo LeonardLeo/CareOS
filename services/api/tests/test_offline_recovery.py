@@ -109,28 +109,22 @@ async def test_recovery_without_identity_is_audited_and_idempotent(
     assert detail.json()["resolved_at"] is not None
 
     async with tenant_session(tenant_a.agency_id) as session:
-        cases_result = (
-            await session.execute(
-                select(ComplianceException).where(
-                    ComplianceException.rule_key == "evv.offline_recovery_required"
-                )
+        cases_result = await session.execute(
+            select(ComplianceException).where(
+                ComplianceException.rule_key == "evv.offline_recovery_required"
             )
         )
         cases = cases_result.scalars().all()
         assert len(cases) == 1
         assert cases[0].details["report_status"] == "unverified"
         assert "note" not in cases[0].details
-        reports_result = (
-            await session.execute(
-                select(AuditLog).where(AuditLog.action == AuditAction.evv_recovery_reported.value)
-            )
+        reports_result = await session.execute(
+            select(AuditLog).where(AuditLog.action == AuditAction.evv_recovery_reported.value)
         )
         reports = reports_result.scalars().all()
         assert len(reports) == 1
-        reads_result = (
-            await session.execute(
-                select(AuditLog).where(AuditLog.action == AuditAction.evv_recovery_viewed.value)
-            )
+        reads_result = await session.execute(
+            select(AuditLog).where(AuditLog.action == AuditAction.evv_recovery_viewed.value)
         )
         reads = reads_result.scalars().all()
         assert len(reads) == 2 and all(row.is_phi_access for row in reads)

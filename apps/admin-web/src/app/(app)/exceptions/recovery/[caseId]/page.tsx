@@ -51,9 +51,9 @@ export default async function RecoveryCasePage({ params }: { params: Promise<{ c
           </> : ["owner_admin", "scheduler", "clinical_supervisor"].includes(session.role) ? (
             <form method="post" action="/api/exceptions/resolve" className="stack">
               <input type="hidden" name="exception_id" value={caseId} />
-              <label className="field__label" htmlFor="recovery-outcome">{t("whatWasDone")}</label>
+              <label className="field__label" htmlFor="recovery-outcome">{t("recoveryOutcome")}</label>
               <textarea className="field__input" id="recovery-outcome" name="note" required rows={4} maxLength={2000} />
-              <p className="muted small">{t("recoveryClosed")}</p>
+              <p className="muted small">{t("recoveryCloseNotice")}</p>
               <button type="submit" className="button">{t("recoveryClose")}</button>
             </form>
           ) : <p>{t("offlineReviewReadOnly")}</p>}

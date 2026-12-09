@@ -286,6 +286,8 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                         "clock_in",
                         "clock_out",
                     }
+            async with tenant_session(tenant_a.agency_id) as session:
+                evv_before = (await session.execute(select(EVVRecord.id))).scalars().all()
             recovery_browser = await asyncio.create_subprocess_exec(
                 "node", "scripts/check-offline-recovery-browser.mjs", cwd=WEB, env=env
             )
@@ -311,9 +313,8 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                 assert entry.after_state is not None
                 assert entry.after_state["report"]["visit_id"] is None
                 assert entry.after_state["report"]["device_action_reference"] is None
-                assert (
-                    await session.execute(select(EVVRecord))
-                ).scalar_one_or_none() is None
+                evv_after = (await session.execute(select(EVVRecord.id))).scalars().all()
+                assert set(evv_before) == set(evv_after)
         except Exception:
             # Disposable synthetic data only. Include server diagnostics on failed CI runs.
             print((tmp_path / "api.log").read_text()[-8000:])

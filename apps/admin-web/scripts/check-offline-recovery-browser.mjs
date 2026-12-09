@@ -36,7 +36,7 @@ try {
   await screenshot("mobile-report");
   await page.setViewportSize({ width: 1440, height: 960 });
   await screenshot("desktop-report");
-  await page.getByLabel("What was done?", { exact: true }).fill("Authorized office follow-up arranged.");
+  await page.getByLabel("Documented outcome (required)", { exact: true }).fill("Authorized office follow-up arranged.");
   await page.getByRole("button", { name: "Document outcome and close report" }).click();
   await page.waitForURL("**/exceptions?resolved=*");
   await page.goto(caseUrl);
