@@ -411,3 +411,8 @@ local/possible external/missing exposure, no-selection blocking, strict request 
 role/tenant isolation, stale and concurrent retry semantics, immutable history and pagination.
 Extended browser journey records a handoff for a visit with no EVV record, inspects history,
 and checks database invariance. Final combined CI and fresh visual inspection required.
+
+An additional synthetic financial-lineage noninterference regression seeds a paid claim,
+claim line, remittance and authorization through test fixtures only. It compares all
+columns of those records, the visit and accepted EVV before and after the workflow and
+checks that private financial/EDI fields are not returned. This is not Phase 3 functionality.
