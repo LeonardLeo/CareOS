@@ -125,3 +125,152 @@ async def read_case(
         entity_id=case.entity_id,
     )
     return case, entry
+
+
+async def list_cases(
+    session: AsyncSession,
+    *,
+    principal: Principal,
+    status: str,
+    reference: str | None,
+    offset: int,
+    limit: int,
+) -> tuple[list[tuple[ComplianceException, AuditLog]], bool]:
+    """Only minimal report metadata, not investigation notes or device identifiers."""
+    if principal.role not in WRITERS | {Role.auditor}:
+        raise PermissionDeniedError("Offline recovery review is not permitted")
+    query = (
+        select(ComplianceException, AuditLog)
+        .join(
+            AuditLog,
+            (AuditLog.entity_id == ComplianceException.entity_id)
+            & (AuditLog.agency_id == ComplianceException.agency_id),
+        )
+        .where(
+            ComplianceException.agency_id == principal.agency_id,
+            ComplianceException.rule_key == RULE,
+            AuditLog.entity_type == ENTITY,
+            AuditLog.action == AuditAction.evv_recovery_reported.value,
+        )
+    )
+    if status == "open":
+        query = query.where(ComplianceException.resolved_at.is_(None))
+    elif status == "closed":
+        query = query.where(ComplianceException.resolved_at.is_not(None))
+    if reference:
+        query = query.where(
+            AuditLog.after_state["report"]["office_reference"].as_string() == reference.lower()
+        )
+    result = await session.execute(
+        query.order_by(ComplianceException.created_at.desc(), ComplianceException.id.desc())
+        .offset(offset)
+        .limit(limit + 1)
+    )
+    rows = [(case, entry) for case, entry in result.all()]
+    await record_audit(
+        session,
+        principal=principal,
+        agency_id=principal.agency_id,
+        action=AuditAction.evv_recovery_listed,
+        entity_type=ENTITY,
+        after_state={
+            "status_filter": status,
+            "reference_filter": bool(reference),
+            "offset": offset,
+            "returned": min(len(rows), limit),
+        },
+    )
+    return rows[:limit], len(rows) > limit
+
+
+async def history(
+    session: AsyncSession, *, principal: Principal, case: ComplianceException
+) -> tuple[list[AuditLog], bool]:
+    if principal.role not in WRITERS | {Role.auditor} or case.agency_id != principal.agency_id:
+        raise PermissionDeniedError("Offline recovery review is not permitted")
+    result = await session.execute(
+        select(AuditLog)
+        .where(
+            AuditLog.agency_id == principal.agency_id,
+            AuditLog.entity_type == ENTITY,
+            AuditLog.entity_id == case.entity_id,
+            AuditLog.action == AuditAction.evv_recovery_event_recorded.value,
+        )
+        .order_by(AuditLog.occurred_at.desc(), AuditLog.id.desc())
+        .limit(201)
+    )
+    rows = list(result.scalars().all())
+    return rows[:200], len(rows) > 200
+
+
+async def append_event(
+    session: AsyncSession, *, principal: Principal, case_id: uuid.UUID, payload: dict[str, Any]
+) -> AuditLog:
+    """Record an external custody assertion, never accept or store an evidence file."""
+    if principal.role not in WRITERS:
+        raise PermissionDeniedError("Offline recovery reporting is not permitted")
+    case = (
+        await session.execute(
+            select(ComplianceException)
+            .where(
+                ComplianceException.id == case_id,
+                ComplianceException.agency_id == principal.agency_id,
+                ComplianceException.rule_key == RULE,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if case is None:
+        raise NotFoundError("Offline recovery case not found")
+    # Locking the case serializes retries, transfers and administrative closure.
+    query = select(AuditLog).where(
+        AuditLog.agency_id == principal.agency_id,
+        AuditLog.entity_type == ENTITY,
+        AuditLog.entity_id == case.entity_id,
+        AuditLog.action == AuditAction.evv_recovery_event_recorded.value,
+    )
+    previous = (
+        await session.execute(
+            query.where(
+                AuditLog.after_state["event"]["event_reference"].as_string()
+                == payload["event_reference"]
+            )
+        )
+    ).scalar_one_or_none()
+    if previous is not None:
+        if (previous.after_state or {}).get("event") != payload:
+            raise ConflictError("Event reference already used with different content")
+        return previous
+    if case.resolved_at is not None:
+        raise ConflictError("Closed recovery reports cannot receive new events")
+
+    if payload["kind"] in {"external_artifact_registered", "external_transfer_recorded"}:
+        artifacts = (
+            await session.execute(
+                query.where(
+                    AuditLog.after_state["event"]["artifact_reference"].as_string()
+                    == payload["artifact_reference"],
+                    AuditLog.after_state["event"]["kind"].as_string()
+                    == "external_artifact_registered",
+                )
+            )
+        ).scalar_one_or_none()
+        if payload["kind"] == "external_artifact_registered" and artifacts is not None:
+            raise ConflictError("Artifact reference is already registered in this report")
+        if payload["kind"] == "external_transfer_recorded":
+            if artifacts is None:
+                raise ConflictError("Register the external artifact before recording transfer")
+            registered = (artifacts.after_state or {}).get("event", {})
+            if registered.get("sha256") != payload["sha256"]:
+                raise ConflictError("Reported transfer digest differs from registered digest")
+
+    return await record_audit(
+        session,
+        principal=principal,
+        agency_id=principal.agency_id,
+        action=AuditAction.evv_recovery_event_recorded,
+        entity_type=ENTITY,
+        entity_id=case.entity_id,
+        after_state={"event": payload},
+    )

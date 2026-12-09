@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, date, datetime, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from sqlalchemy import func, select
@@ -33,6 +34,7 @@ from careos.core.errors import (
 from careos.core.rbac import requires
 from careos.core.security import Principal
 from careos.modules.agency.models import Role
+from careos.modules.audit.models import AuditLog
 from careos.modules.compliance_rules import engine as rules_engine
 from careos.modules.credentialing.models import Caregiver
 from careos.modules.scheduling import (
@@ -743,6 +745,64 @@ async def create_offline_recovery_case(
     return schemas.OfflineRecoveryReceipt(case_id=case_id)
 
 
+@router.get("/offline-recovery-cases", response_model=schemas.OfflineRecoveryPage)
+async def list_offline_recovery_cases(
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+    status: Literal["open", "closed", "all"] = Query(default="open"),
+    reference: str | None = Query(default=None, max_length=80, pattern=r"^[A-Za-z0-9._-]+$"),
+    offset: int = Query(default=0, ge=0, le=10000),
+    limit: int = Query(default=50, ge=1, le=100),
+) -> schemas.OfflineRecoveryPage:
+    rows, has_more = await offline_recovery.list_cases(
+        session, principal=principal, status=status, reference=reference, offset=offset, limit=limit
+    )
+    return schemas.OfflineRecoveryPage(
+        items=[
+            schemas.OfflineRecoverySummary(
+                case_id=case.id,
+                office_reference=(entry.after_state or {})["report"]["office_reference"],
+                reason=(entry.after_state or {})["report"]["reason"],
+                recorded_at=entry.occurred_at,
+                resolved_at=case.resolved_at,
+                disposition=case.details.get("recovery_disposition"),
+            )
+            for case, entry in rows
+        ],
+        has_more=has_more,
+    )
+
+
+def _recovery_event_out(entry: AuditLog) -> schemas.RecoveryEventOut:
+    assert entry.actor_user_id is not None
+    return schemas.RecoveryEventOut(
+        event=schemas.RecoveryEventRequest.model_validate((entry.after_state or {})["event"]),
+        recorded_by_user_id=entry.actor_user_id,
+        recorded_at=entry.occurred_at,
+    )
+
+
+@router.post(
+    "/offline-recovery-cases/{case_id}/events",
+    response_model=schemas.RecoveryEventOut,
+    status_code=201,
+)
+async def append_recovery_event(
+    case_id: uuid.UUID,
+    payload: schemas.RecoveryEventRequest,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.RecoveryEventOut:
+    entry = await offline_recovery.append_event(
+        session, principal=principal, case_id=case_id, payload=payload.model_dump(mode="json")
+    )
+    return _recovery_event_out(entry)
+
+
 @router.get("/offline-recovery-cases/{case_id}", response_model=schemas.OfflineRecoveryCase)
 async def read_offline_recovery_case(
     case_id: uuid.UUID,
@@ -753,6 +813,7 @@ async def read_offline_recovery_case(
 ) -> schemas.OfflineRecoveryCase:
     case, entry = await offline_recovery.read_case(session, principal=principal, case_id=case_id)
     state = entry.after_state or {}
+    events, truncated = await offline_recovery.history(session, principal=principal, case=case)
     assert entry.actor_user_id is not None
     return schemas.OfflineRecoveryCase(
         case_id=case.id,
@@ -761,6 +822,9 @@ async def read_offline_recovery_case(
         recorded_at=entry.occurred_at,
         resolved_at=case.resolved_at,
         resolution_note=case.details.get("resolution_note"),
+        disposition=case.details.get("recovery_disposition"),
+        events=[_recovery_event_out(event) for event in events],
+        events_truncated=truncated,
     )
 
 
@@ -805,6 +869,10 @@ async def resolve_compliance_exception(
 ) -> schemas.ComplianceExceptionOut:
     """Resolve an exception — an audited act by a named person, not a silent dismissal."""
     resolved = await exceptions_service.resolve_exception(
-        session, principal=principal, exception_id=exception_id, note=payload.note
+        session,
+        principal=principal,
+        exception_id=exception_id,
+        note=payload.note,
+        recovery_disposition=payload.recovery_disposition,
     )
     return schemas.ComplianceExceptionOut.model_validate(resolved)

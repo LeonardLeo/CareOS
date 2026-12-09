@@ -346,6 +346,62 @@ class OfflineRecoveryReceipt(BaseModel):
     status: Literal["recorded_for_assistance"] = "recorded_for_assistance"
 
 
+RecoveryDisposition = Literal[
+    "external_followup", "evidence_unavailable", "duplicate_report", "referred_for_correction"
+]
+
+
+class RecoveryEventRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    event_reference: uuid.UUID
+    kind: Literal[
+        "preservation_requested",
+        "external_artifact_registered",
+        "external_transfer_recorded",
+        "investigation_note",
+    ]
+    note: str = Field(min_length=1, max_length=1000)
+    artifact_reference: str | None = Field(
+        default=None, min_length=1, max_length=80, pattern=r"^[A-Za-z0-9._-]+$"
+    )
+    sha256: str | None = Field(default=None, pattern=r"^[a-fA-F0-9]{64}$")
+    custodian_reference: str | None = Field(
+        default=None, min_length=1, max_length=80, pattern=r"^[A-Za-z0-9._-]+$"
+    )
+
+    @model_validator(mode="after")
+    def custody_fields(self) -> RecoveryEventRequest:
+        custody = self.kind in {"external_artifact_registered", "external_transfer_recorded"}
+        fields = (self.artifact_reference, self.sha256, self.custodian_reference)
+        if custody and not all(fields):
+            raise ValueError("External custody events require artifact, digest and custodian references")
+        if not custody and any(value is not None for value in fields):
+            raise ValueError("Custody metadata belongs only to external custody events")
+        if self.sha256:
+            self.sha256 = self.sha256.lower()
+        return self
+
+
+class RecoveryEventOut(BaseModel):
+    event: RecoveryEventRequest
+    recorded_by_user_id: uuid.UUID
+    recorded_at: datetime
+
+
+class OfflineRecoverySummary(BaseModel):
+    case_id: uuid.UUID
+    office_reference: str
+    reason: str
+    recorded_at: datetime
+    resolved_at: datetime | None
+    disposition: RecoveryDisposition | None = None
+
+
+class OfflineRecoveryPage(BaseModel):
+    items: list[OfflineRecoverySummary]
+    has_more: bool
+
+
 class OfflineRecoveryCase(BaseModel):
     case_id: uuid.UUID
     report: OfflineRecoveryRequest
@@ -353,6 +409,9 @@ class OfflineRecoveryCase(BaseModel):
     recorded_at: datetime
     resolved_at: datetime | None
     resolution_note: str | None
+    disposition: RecoveryDisposition | None = None
+    events: list[RecoveryEventOut] = Field(default_factory=list)
+    events_truncated: bool = False
 
 
 class EVVStatusOut(ORMModel):
@@ -739,7 +798,8 @@ class ExceptionSummaryOut(BaseModel):
 
 
 class ResolveException(BaseModel):
-    note: str | None = None
+    note: str | None = Field(default=None, max_length=2000)
+    recovery_disposition: RecoveryDisposition | None = None
 
 
 # --- Outbound webhooks (05_API_Specification.md Section 7) ---------------------------------

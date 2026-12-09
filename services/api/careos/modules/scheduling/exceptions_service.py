@@ -75,6 +75,7 @@ async def resolve_exception(
     principal: Principal,
     exception_id: uuid.UUID,
     note: str | None = None,
+    recovery_disposition: str | None = None,
 ) -> ComplianceException:
     """Mark an exception resolved.
 
@@ -89,7 +90,7 @@ async def resolve_exception(
             .execution_options(populate_existing=True)
         )
     ).scalar_one_or_none()
-    if exception is None:
+    if exception is None or exception.agency_id != principal.agency_id:
         raise NotFoundError("Compliance exception not found")
     if exception.resolved_at is not None:
         raise ConflictError("This exception is already resolved")
@@ -104,6 +105,15 @@ async def resolve_exception(
     ):
         raise ConflictError("Document the review outcome before closing disputed evidence")
 
+    if exception.rule_key == "evv.offline_recovery_required":
+        if recovery_disposition not in {
+            "external_followup", "evidence_unavailable", "duplicate_report", "referred_for_correction"
+        }:
+            raise ConflictError("Select a recovery disposition before closing the report")
+        exception.details = {**exception.details, "recovery_disposition": recovery_disposition}
+    elif recovery_disposition is not None:
+        raise ConflictError("Recovery disposition is only valid for a recovery report")
+
     exception.resolved_at = datetime.now(UTC)
     exception.resolved_by_user_id = principal.user_id
     if note:
@@ -117,6 +127,10 @@ async def resolve_exception(
         action=AuditAction.compliance_exception_resolved,
         entity_type="compliance_exception",
         entity_id=exception.id,
-        after_state={"rule_key": exception.rule_key, "note": note},
+        after_state={
+            "rule_key": exception.rule_key,
+            "note": note,
+            "recovery_disposition": recovery_disposition,
+        },
     )
     return exception
