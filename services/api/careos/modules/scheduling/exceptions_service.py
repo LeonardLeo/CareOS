@@ -15,7 +15,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from careos.core.audit import AuditAction, record_audit
@@ -52,11 +52,9 @@ async def list_exceptions(
     if severity:
         query = query.where(ComplianceException.severity == severity)
 
-    rows = (await session.execute(query.limit(limit))).scalars().all()
-    return sorted(
-        rows,
-        key=lambda e: (_SEVERITY_RANK.get(e.severity, 9), e.created_at),
-    )
+    severity_rank = case(_SEVERITY_RANK, value=ComplianceException.severity, else_=9)
+    query = query.order_by(severity_rank, ComplianceException.created_at, ComplianceException.id)
+    return list((await session.execute(query.limit(limit))).scalars().all())
 
 
 async def summarize(session: AsyncSession) -> ExceptionSummary:
@@ -83,7 +81,14 @@ async def resolve_exception(
     Resolution is an audited act by a named person, not a silent dismissal: someone is
     asserting the underlying problem is dealt with, and an auditor may later ask who.
     """
-    exception = await session.get(ComplianceException, exception_id)
+    exception = (
+        await session.execute(
+            select(ComplianceException)
+            .where(ComplianceException.id == exception_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
     if exception is None:
         raise NotFoundError("Compliance exception not found")
     if exception.resolved_at is not None:
