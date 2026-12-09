@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { AvailabilityLeaveForm } from "@/components/availability-leave-form";
 import { AvailabilitySeriesForm } from "@/components/availability-series-form";
-import { Card, EmptyState, ErrorNote, SeverityBadge, Table } from "@/components/ui";
+import { Card, EmptyState, ErrorNote, SeverityBadge } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
 import { translatorFor } from "@/lib/i18n";
 import { getLocale } from "@/lib/locale";
@@ -59,44 +59,35 @@ export default async function AvailabilityPage({
             </form>
           )}
         </Card>
-        {selected && canEdit && windows.length < 100 && (
-          <Card title={t("seriesTitle")} subtitle={t("seriesSubtitle")}>
-            <AvailabilitySeriesForm key={selected.id + expected} caregiverId={selected.id} windows={windows} locale={locale} />
-          </Card>
-        )}
-        {selected && canEdit && (
-          <Card title={t("leaveTitle")} subtitle={t("leaveSubtitle")}>
-            <AvailabilityLeaveForm key={selected.id + expected} caregiverId={selected.id} windows={windows} locale={locale} />
-          </Card>
-        )}
         {selected && (
           <Card title={t("availabilityRecorded")} subtitle={selected.legal_name}>
             {windows.length === 0 ? (
               <EmptyState title={t("availabilityEmpty")} detail={t("availabilityEmptyDetail")} />
             ) : (
-              <Table
-                headers={[t("availabilityStart"), t("availabilityEnd"), t("colStatus"), ...(canEdit ? [""] : [])]}
-                caption={t("availabilityRecorded")}
-              >
+              <ul className="availability-records" aria-label={t("availabilityRecorded")}>
                 {windows.map((window, index) => (
-                  <tr key={window.start}>
-                    <td>{new Date(window.start).toISOString().slice(0, 16).replace("T", " ")}</td>
-                    <td>{new Date(window.end).toISOString().slice(0, 16).replace("T", " ")}</td>
-                    <td><SeverityBadge severity={window.available ? "good" : "warning"}>{t(window.available ? "availabilityAvailable" : "availabilityUnavailable")}</SeverityBadge></td>
+                  <li key={window.start} className="availability-record" data-availability={window.available ? "available" : "unavailable"}>
+                    <div className="availability-record__time">
+                      <span className="muted small">{t("availabilityStart")}</span>
+                      <strong>{new Date(window.start).toISOString().slice(0, 16).replace("T", " ")}</strong>
+                    </div>
+                    <div className="availability-record__time">
+                      <span className="muted small">{t("availabilityEnd")}</span>
+                      <strong>{new Date(window.end).toISOString().slice(0, 16).replace("T", " ")}</strong>
+                    </div>
+                    <div><SeverityBadge severity={window.available ? "good" : "warning"}>{t(window.available ? "availabilityAvailable" : "availabilityUnavailable")}</SeverityBadge></div>
                     {canEdit && (
-                      <td>
-                        <form method="post" action="/api/availability">
-                          <input type="hidden" name="caregiver" value={selected.id} />
-                          <input type="hidden" name="expected" value={expected} />
-                          <input type="hidden" name="operation" value="remove" />
-                          <input type="hidden" name="index" value={index} />
-                          <button className="button button--secondary button--small" type="submit" aria-label={`${t("availabilityRemove")} ${window.start}`}>{t("availabilityRemove")}</button>
-                        </form>
-                      </td>
+                      <form method="post" action="/api/availability">
+                        <input type="hidden" name="caregiver" value={selected.id} />
+                        <input type="hidden" name="expected" value={expected} />
+                        <input type="hidden" name="operation" value="remove" />
+                        <input type="hidden" name="index" value={index} />
+                        <button className="button button--secondary button--small" type="submit" aria-label={`${t("availabilityRemove")} ${window.start}`}>{t("availabilityRemove")}</button>
+                      </form>
                     )}
-                  </tr>
+                  </li>
                 ))}
-              </Table>
+              </ul>
             )}
             {canEdit && windows.length < 100 && (
               <form method="post" action="/api/availability" style={{ marginTop: "var(--space-4)" }}>
@@ -124,6 +115,22 @@ export default async function AvailabilityPage({
               </form>
             )}
             {canEdit && windows.length >= 100 && <p className="muted">{t("availabilityLimit")}</p>}
+          </Card>
+        )}
+        {selected && canEdit && (
+          <Card title={t("availabilityManage")}>
+            {windows.length < 100 && (
+              <details id="weekly-pattern-panel" className="availability-tool">
+                <summary>{t("seriesTitle")}</summary>
+                <p className="muted small">{t("seriesSubtitle")}</p>
+                <AvailabilitySeriesForm key={selected.id + expected} caregiverId={selected.id} windows={windows} locale={locale} />
+              </details>
+            )}
+            <details id="leave-panel" className="availability-tool">
+              <summary>{t("leaveTitle")}</summary>
+              <p className="muted small">{t("leaveSubtitle")}</p>
+              <AvailabilityLeaveForm key={selected.id + expected} caregiverId={selected.id} windows={windows} locale={locale} />
+            </details>
           </Card>
         )}
       </>
