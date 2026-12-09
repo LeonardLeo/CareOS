@@ -10,6 +10,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from careos.config import get_settings
+from careos.core.audit import AuditAction, record_audit
 from careos.db.session import tenant_session
 from careos.modules.credentialing.models import Caregiver
 from careos.modules.scheduling.models import ComplianceException, ScheduledVisit, VisitStatus
@@ -138,7 +139,21 @@ async def monitor_agency(
                     )
                     .returning(ComplianceException.id)
                 )
-                if (await session.execute(stmt)).scalar_one_or_none() is not None:
+                alert_id = (await session.execute(stmt)).scalar_one_or_none()
+                if alert_id is not None:
+                    await record_audit(
+                        session,
+                        principal=None,
+                        agency_id=agency_id,
+                        action=AuditAction.workforce_alert_raised,
+                        entity_type="compliance_exception",
+                        entity_id=alert_id,
+                        after_state={
+                            "source": "workforce_monitor",
+                            "rule_key": rule,
+                            "visit_id": str(visit.id),
+                        },
+                    )
                     run.raised += 1
 
         for key, alert in open_by_key.items():
@@ -164,6 +179,19 @@ async def monitor_agency(
                     "resolution_note": "Condition no longer present in workforce review",
                     "resolution_source": "workforce_monitor",
                 }
+                await record_audit(
+                    session,
+                    principal=None,
+                    agency_id=agency_id,
+                    action=AuditAction.workforce_alert_resolved,
+                    entity_type="compliance_exception",
+                    entity_id=alert.id,
+                    after_state={
+                        "source": "workforce_monitor",
+                        "rule_key": alert.rule_key,
+                        "visit_id": str(alert.entity_id),
+                    },
+                )
                 run.resolved += 1
         await session.flush()
     return run
