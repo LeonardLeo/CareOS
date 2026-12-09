@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { api, type AvailabilityWindow } from "@/lib/api";
 import { getSession } from "@/lib/session";
-import { expandSeries } from "@/lib/availability-series";
+import { expandSeries, overlayUnavailable } from "@/lib/availability-series";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -38,6 +38,9 @@ export async function POST(request: Request) {
         end: utcInterval(form.get("end")),
         available: form.get("available") === "true",
       }];
+    } else if (operation === "leave") {
+      if (form.get("confirmed") !== "yes") throw new Error("Leave override not confirmed");
+      windows = overlayUnavailable(utcInterval(form.get("start")), utcInterval(form.get("end")), expected);
     } else if (operation === "series") {
       const rawDays = form.getAll("weekday").map(String);
       if (rawDays.some((day) => !/^[0-6]$/.test(day)) ||
