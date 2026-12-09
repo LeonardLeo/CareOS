@@ -6,7 +6,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from careos.config import get_settings
@@ -19,6 +19,7 @@ RISK_RULE = "workforce.assignment_ineligible"
 CONFIRM_RULE = "workforce.confirmation_due"
 RULES = (RISK_RULE, CONFIRM_RULE)
 HORIZON = timedelta(days=14)
+LATE_LOOKBACK = timedelta(days=1)
 MAX_SCAN = 5000
 
 
@@ -35,8 +36,7 @@ async def monitor_agency(
 ) -> WorkforceRun:
     """Inspect upcoming work and previously raised alerts, scoped by RLS.
 
-    A confirmation reminder is due inside the configured lead time. This is an
-    operational warning, not a regulatory finding. Past unresolved alerts are retained
+    A confirmation reminder is due inside the configured lead time, or for assigned\n    visits whose start passed within the last day. This is an operational warning,\n    not a regulatory finding. Past unresolved alerts are retained
     for human review; crossing a time boundary must not imply that care was delivered.
     """
     now = now or datetime.now(UTC)
@@ -49,9 +49,18 @@ async def monitor_agency(
                 .outerjoin(Caregiver, Caregiver.id == ScheduledVisit.caregiver_id)
                 .where(
                     ScheduledVisit.agency_id == agency_id,
-                    ScheduledVisit.status.in_((VisitStatus.assigned, VisitStatus.confirmed)),
-                    ScheduledVisit.scheduled_start >= now,
-                    ScheduledVisit.scheduled_start < now + HORIZON,
+                    or_(
+                        and_(
+                            ScheduledVisit.status.in_((VisitStatus.assigned, VisitStatus.confirmed)),
+                            ScheduledVisit.scheduled_start >= now,
+                            ScheduledVisit.scheduled_start < now + HORIZON,
+                        ),
+                        and_(
+                            ScheduledVisit.status == VisitStatus.assigned,
+                            ScheduledVisit.scheduled_start < now,
+                            ScheduledVisit.scheduled_start >= now - LATE_LOOKBACK,
+                        ),
+                    ),
                 )
                 .order_by(ScheduledVisit.scheduled_start, ScheduledVisit.id)
                 .limit(MAX_SCAN + 1)
@@ -78,19 +87,24 @@ async def monitor_agency(
         )
         open_by_key = {(alert.rule_key, alert.entity_id): alert for alert in open_alerts}
         seen: set[tuple[str, uuid.UUID]] = set()
-        examined = set()
+        checked: set[tuple[str, uuid.UUID]] = set()
 
         for visit, caregiver in rows:
             run.examined += 1
-            examined.add(visit.id)
-            reason = await assignment_failure(session, visit=visit, caregiver=caregiver)
             findings = []
-            if reason:
-                findings.append((RISK_RULE, "critical", reason))
+            if visit.scheduled_start >= now:
+                checked.add((RISK_RULE, visit.id))
+                reason = await assignment_failure(session, visit=visit, caregiver=caregiver)
+                if reason:
+                    findings.append((RISK_RULE, "critical", reason))
+            checked.add((CONFIRM_RULE, visit.id))
             if visit.status is VisitStatus.assigned and visit.scheduled_start <= now + lead:
-                findings.append(
-                    (CONFIRM_RULE, "warning", "Upcoming visit awaits caregiver confirmation")
+                message = (
+                    "Scheduled start passed without caregiver confirmation"
+                    if visit.scheduled_start < now
+                    else "Upcoming visit awaits caregiver confirmation"
                 )
+                findings.append((CONFIRM_RULE, "warning", message))
             for rule, severity, message in findings:
                 key = (rule, visit.id)
                 seen.add(key)
@@ -133,15 +147,14 @@ async def monitor_agency(
             # Only clear an alert if its condition was actually checked, or the visit
             # was cancelled. Past missed/unconfirmed work stays visible for review.
             visit = await session.get(ScheduledVisit, alert.entity_id, populate_existing=True)
-            cleared = alert.entity_id in examined or (
+            cleared = key in checked or (
                 visit is not None and visit.status is VisitStatus.cancelled
             )
             if (
                 visit is not None
                 and alert.rule_key == CONFIRM_RULE
-                and visit.status in (
-                    VisitStatus.confirmed, VisitStatus.in_progress, VisitStatus.completed
-                )
+                and visit.status
+                in (VisitStatus.confirmed, VisitStatus.in_progress, VisitStatus.completed)
             ):
                 cleared = True
             if cleared:
