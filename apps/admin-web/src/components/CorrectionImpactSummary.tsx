@@ -22,8 +22,8 @@ const blockerLabels = {
   reconciliation_blocked: "impactReconciliationBlocked",
 } as const;
 
-export function CorrectionImpactSummary({item, t, locale}: {
-  item: CorrectionImpactSnapshot; t: Translator; locale: string;
+export function CorrectionImpactSummary({item, t, locale, historical = false}: {
+  item: CorrectionImpactSnapshot; t: Translator; locale: string; historical?: boolean;
 }) {
   const date = new Intl.DateTimeFormat(locale === "es" ? "es-ES" : "en-GB", {
     dateStyle: "medium", timeStyle: "medium", timeZone: "UTC",
@@ -52,10 +52,11 @@ export function CorrectionImpactSummary({item, t, locale}: {
     [t("impactDuration"), duration(timing.recorded_duration_seconds), duration(timing.proposed_duration_seconds), duration(timing.duration_delta_seconds, true)],
   ];
   return <>
-    <Card title={t("impactCurrentSelection")}>
+    <Card title={t(historical ? "reconciliationHistoricalCandidate" : "impactCurrentSelection")}>
       <SeverityBadge severity={item.selected_case_id ? "neutral" : "warning"}>{t(item.selected_case_id ? "reconciliationSelected" : "impactNoSelection")}</SeverityBadge>
       <p className="small muted">{t("reconciliationLinked")}: {item.source_count}</p>
       {item.selected_case_id && <Link href={`/exceptions/correction/${item.selected_case_id}`}>{t("impactInspectSelection")}</Link>}
+      {item.reconciliation_decision_id && <Link className="button button--secondary" href={`/exceptions/reconciliation/${item.visit_id}/history/${item.reconciliation_decision_id}`}>{t("reconciliationInspectDecision")}</Link>}
       {item.handoff_blockers.length > 0 && <ul>{item.handoff_blockers.map(code=><li key={code}>{t(blockerLabels[code as keyof typeof blockerLabels] ?? "reconciliationUnknownBlocker")}</li>)}</ul>}
     </Card>
     <Card title={t("impactTiming")}>

@@ -131,6 +131,26 @@ try {
   await independent.getByRole("link", { name: "Inspect recorded decision" }).click();
   await independent.getByRole("heading", { name: "Evidence snapshot at decision time", exact: true }).waitFor();
   await screenshot(independent, "reconciliation-snapshot");
+  await independent.goto(reconciliationUrl);
+  await independent.getByRole("link", { name: "Correction impact assessment" }).click();
+  await independent.getByRole("heading", { name: "Correction impact assessment", level: 1 }).waitFor();
+  await independent.getByText("No local EVV record", { exact: true }).waitFor();
+  await independent.getByRole("heading", { name: "Execution unavailable", exact: true }).waitFor();
+  await screenshot(independent, "impact-desktop");
+  await independent.setViewportSize({ width: 390, height: 844 });
+  await screenshot(independent, "impact-mobile");
+  await independent.getByLabel("Assessment handoff rationale (required)").fill("Synthetic internal handoff; external verification and financial assessment remain outstanding.");
+  await independent.getByLabel("I confirm this is an internal review record only. It does not authorize or transmit a correction.").check();
+  await independent.getByRole("button", { name: "Record internal assessment handoff" }).click();
+  await independent.getByText("Handoff matches current assessment", { exact: true }).waitFor();
+  await screenshot(independent, "impact-handoff");
+  await independent.getByRole("link", { name: "Assessment handoff history" }).click();
+  await independent.getByRole("heading", { name: "Assessment handoff history", level: 1 }).waitFor();
+  await independent.getByRole("link", { name: "Inspect recorded handoff" }).click();
+  await independent.getByRole("heading", { name: "Recorded assessment snapshot", level: 1 }).waitFor();
+  await independent.getByRole("heading", { name: "Execution unavailable", exact: true }).waitFor();
+  assert.equal(await independent.getByRole("button", { name: "Record internal assessment handoff" }).count(), 0);
+  await screenshot(independent, "impact-history");
   assert.deepEqual(errors, []);
   console.log("Independent correction review, revision and reconciliation browser journey passed.");
 } catch (error) {

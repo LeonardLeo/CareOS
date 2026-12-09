@@ -351,6 +351,22 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                 assert reconciled.after_state is not None
                 assert reconciled.after_state["applied"] is False
                 assert reconciled.after_state["snapshot"]["distinct_candidate_times"] == 2
+                impact = (
+                    await session.execute(
+                        select(AuditLog).where(
+                            AuditLog.action == AuditAction.evv_correction_impact_recorded.value,
+                            AuditLog.entity_id == dispute_id,
+                        )
+                    )
+                ).scalar_one()
+                assert impact.actor_user_id == reviewer_id
+                assert impact.after_state is not None
+                assessment = impact.after_state["snapshot"]
+                assert assessment["reconciliation_decision_id"] == str(reconciled.id)
+                assert assessment["execution_allowed"] is False
+                assert assessment["applied"] is False
+                assert assessment["exposure"]["financial_impact_assessed"] is False
+                assert assessment["exposure"]["exposure"] == "no_local_record"
                 visit = await session.get(ScheduledVisit, dispute_id)
                 assert visit is not None and visit.status == VisitStatus.assigned
                 assert visit.caregiver_id == original_id

@@ -21,7 +21,7 @@ export default async function HistoricalImpact({params}: {params: Promise<{visit
       <header className="page-header"><div><h1 className="page-title">{t("impactHistoricalTitle")}</h1><p className="page-subtitle">#{item.sequence}</p></div><Link className="button button--secondary" href={root + "/history"}>{t("impactHistory")}</Link></header>
       <InfoNote title={t("impactHistoricalNotice")} />
       <Card title={t("impactRecordHandoff")}><p style={{overflowWrap:"anywhere",whiteSpace:"pre-wrap"}}>{item.handoff.rationale}</p><p className="small muted" style={{overflowWrap:"anywhere"}}>{item.recorded_by_user_id} · {item.recorded_at}</p></Card>
-      <CorrectionImpactSummary item={item.snapshot} t={t} locale={locale} />
+      <CorrectionImpactSummary item={item.snapshot} t={t} locale={locale} historical />
     </>;
   } catch {
     return <ErrorNote title={t("couldNotLoadExceptions")} />;
