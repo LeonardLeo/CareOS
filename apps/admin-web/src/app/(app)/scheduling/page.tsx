@@ -127,15 +127,17 @@ export default async function SchedulingPage({
 
         <Card title={t("pendingConfirmationTitle")} subtitle={t("pendingConfirmationSubtitle")}>
           {awaitingConfirmation.length === 0 ? <EmptyState title={t("pendingConfirmationEmpty")} /> : (
-            <Table headers={[t("colWhen"), t("colCaregiver"), ""]} caption={t("pendingConfirmationTitle")}>
+            <ul className="confirmation-list" aria-label={t("pendingConfirmationTitle")}>
               {awaitingConfirmation.map((visit) => (
-                <tr key={visit.id}>
-                  <td>{formatDateTime(visit.scheduled_start)}</td>
-                  <td>{caregiverNames.get(visit.caregiver_id ?? "") ?? visit.caregiver_id}</td>
-                  <td><Link className="button button--secondary button--small" href={`/assignment-risks/${visit.id}`}>{t("pendingConfirmationAction")}</Link></td>
-                </tr>
+                <li key={visit.id} className="confirmation-list__item">
+                  <div className="confirmation-list__details">
+                    <strong>{caregiverNames.get(visit.caregiver_id ?? "") ?? visit.caregiver_id}</strong>
+                    <span className="muted small">{formatDateTime(visit.scheduled_start)}</span>
+                  </div>
+                  <Link className="button button--secondary button--small" href={`/assignment-risks/${visit.id}`}>{t("pendingConfirmationAction")}</Link>
+                </li>
               ))}
-            </Table>
+            </ul>
           )}
         </Card>
 
