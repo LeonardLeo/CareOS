@@ -83,17 +83,17 @@ export class IndexedDbOutboxStorage implements OutboxStorage {
 }
 
 /** Cached schedule, so the app opens to a usable day with no network at all. */
-export async function cacheSchedule(payload: unknown): Promise<void> {
+export async function cacheSchedule(payload: unknown, owner?: string): Promise<void> {
   await tx(CACHE_STORE, "readwrite", (s) =>
-    s.put({ payload, cachedAt: new Date().toISOString() }, "schedule"),
+    s.put({ payload, owner, cachedAt: new Date().toISOString() }, "schedule"),
   );
 }
 
-export async function readCachedSchedule<T>(): Promise<{ payload: T; cachedAt: string } | null> {
-  const row = await tx<{ payload: T; cachedAt: string } | undefined>(CACHE_STORE, "readonly", (s) =>
+export async function readCachedSchedule<T>(owner?: string): Promise<{ payload: T; cachedAt: string } | null> {
+  const row = await tx<{ payload: T; cachedAt: string; owner?: string } | undefined>(CACHE_STORE, "readonly", (s) =>
     s.get("schedule"),
   );
-  return row ?? null;
+  return row && (owner === undefined || row.owner === owner) ? row : null;
 }
 
 /**
