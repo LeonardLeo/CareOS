@@ -496,6 +496,39 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                 assert generated[2].caregiver_id is None
                 assert generated[2].scheduled_start == rota_start + timedelta(days=2)
                 assert generated[2].scheduled_end == rota_start + timedelta(days=2, hours=1)
+                selected_caregiver = await session.get(Caregiver, tenant_a.caregiver_id)
+                assert selected_caregiver is not None
+                selected_caregiver.availability_windows = [
+                    *selected_caregiver.availability_windows,
+                    {
+                        "start": rota_start.isoformat(),
+                        "end": (rota_start + timedelta(hours=1)).isoformat(),
+                        "available": True,
+                    },
+                ]
+            env["ROTA_CAREGIVER"] = str(tenant_a.caregiver_id)
+            recurring_browser = await asyncio.create_subprocess_exec(
+                "node", "scripts/check-recurring-assignment-browser.mjs", cwd=WEB, env=env
+            )
+            processes.append(recurring_browser)
+            assert await asyncio.wait_for(recurring_browser.wait(), timeout=120) == 0
+            async with tenant_session(tenant_a.agency_id) as session:
+                rows = (
+                    (
+                        await session.execute(
+                            select(ScheduledVisit)
+                            .where(ScheduledVisit.care_plan_id == rota_plan)
+                            .order_by(ScheduledVisit.scheduled_start)
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                assert rows[0].caregiver_id == tenant_a.caregiver_id
+                assert rows[0].status == VisitStatus.assigned
+                assert rows[1].status == VisitStatus.cancelled
+                assert rows[2].status == VisitStatus.open
+                assert rows[2].caregiver_id is None
         except Exception:
             # Disposable synthetic data only. Include server diagnostics on failed CI runs.
             print((tmp_path / "api.log").read_text()[-8000:])

@@ -205,7 +205,8 @@ async def read_rota_template(
 
 
 @router.post(
-    "/care-plans/{care_plan_id}/rota-template", response_model=schemas.RotaTemplateOut,
+    "/care-plans/{care_plan_id}/rota-template",
+    response_model=schemas.RotaTemplateOut,
     status_code=201,
 )
 async def save_rota_template(
@@ -221,7 +222,8 @@ async def save_rota_template(
 
 
 @router.get(
-    "/care-plans/{care_plan_id}/rota-template/history", response_model=schemas.RotaTemplateHistory,
+    "/care-plans/{care_plan_id}/rota-template/history",
+    response_model=schemas.RotaTemplateHistory,
 )
 async def rota_template_history(
     care_plan_id: uuid.UUID,

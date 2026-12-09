@@ -25,7 +25,7 @@ from careos.core.idempotency import hash_request
 from careos.core.security import Principal
 from careos.modules.agency.models import Role
 from careos.modules.audit.models import AuditLog
-from careos.modules.credentialing.models import Caregiver
+from careos.modules.credentialing.models import Caregiver, Credential
 from careos.modules.scheduling import service
 from careos.modules.scheduling.availability import availability_for
 from careos.modules.scheduling.models import CarePlan, EVVRecord, ScheduledVisit, VisitStatus
@@ -57,9 +57,7 @@ async def _plan(
     return plan
 
 
-def _events(
-    principal: Principal, plan_id: uuid.UUID, action: AuditAction
-) -> Select[AuditLog]:
+def _events(principal: Principal, plan_id: uuid.UUID, action: AuditAction) -> Select[AuditLog]:
     return select(AuditLog).where(
         AuditLog.agency_id == principal.agency_id,
         AuditLog.entity_type == ENTITY,
@@ -158,8 +156,7 @@ async def _replay(
         )
     ).scalar_one_or_none()
     if entry is not None and (
-        entry.actor_user_id != principal.user_id
-        or (entry.after_state or {}).get(key) != payload
+        entry.actor_user_id != principal.user_id or (entry.after_state or {}).get(key) != payload
     ):
         raise ConflictError("Rota request reference already used")
     return entry
@@ -224,10 +221,7 @@ async def _snapshot(
         raise ConflictError("Save a rota template before reviewing assignments")
     state = entry.after_state or {}
     template = state["template"]
-    rules = {
-        rule["weekday"]: uuid.UUID(rule["caregiver_id"])
-        for rule in template["rules"]
-    }
+    rules = {rule["weekday"]: uuid.UUID(rule["caregiver_id"]) for rule in template["rules"]}
     first = datetime.combine(start, datetime.min.time(), UTC)
     last = datetime.combine(end + timedelta(days=1), datetime.min.time(), UTC)
     query = (
@@ -244,9 +238,7 @@ async def _snapshot(
     if lock:
         query = query.with_for_update()
     visits = list(
-        (
-            await session.execute(query.execution_options(populate_existing=True))
-        ).scalars()
+        (await session.execute(query.execution_options(populate_existing=True))).scalars()
     )
     if len(visits) > MAX_VISITS:
         raise ConflictError("Assignment review exceeds 100 visits; choose a shorter window")
@@ -267,6 +259,21 @@ async def _snapshot(
             await session.execute(caregivers_query.execution_options(populate_existing=True))
         ).scalars()
     }
+    credentials = list(
+        (
+            await session.execute(
+                select(Credential)
+                .where(
+                    Credential.agency_id == principal.agency_id,
+                    Credential.caregiver_id.in_(caregivers.keys()),
+                )
+                .order_by(Credential.id)
+                .limit(2001)
+            )
+        ).scalars()
+    )
+    if len(credentials) > 2000:
+        raise ConflictError("Credential review exceeds supported bound")
     evv_ids = set(
         (
             await session.execute(
@@ -299,11 +306,15 @@ async def _snapshot(
             row["state"] = "recorded_evv"
         elif visit.scheduled_start <= now:
             row["state"] = "past"
-        elif not (
-            date.fromisoformat(template["effective_start"])
-            <= day
-            <= date.fromisoformat(template["effective_end"])
-        ) or day < plan.effective_start or (plan.effective_end and day > plan.effective_end):
+        elif (
+            not (
+                date.fromisoformat(template["effective_start"])
+                <= day
+                <= date.fromisoformat(template["effective_end"])
+            )
+            or day < plan.effective_start
+            or (plan.effective_end and day > plan.effective_end)
+        ):
             row["state"] = "outside_template"
         elif caregiver_id is None:
             row["state"] = "no_rule"
@@ -336,7 +347,7 @@ async def _snapshot(
     conflicts: set[uuid.UUID] = set()
     for group in candidates.values():
         for index, left in enumerate(group):
-            for right in group[index + 1:]:
+            for right in group[index + 1 :]:
                 if right.scheduled_start >= left.scheduled_end:
                     break
                 conflicts.update((left.id, right.id))
@@ -367,6 +378,17 @@ async def _snapshot(
             "caregivers": [
                 {"id": str(c.id), "updated_at": c.updated_at.isoformat()}
                 for c in caregivers.values()
+            ],
+            "credentials": [
+                {
+                    "id": str(c.id),
+                    "caregiver_id": str(c.caregiver_id),
+                    "type": c.credential_type,
+                    "verification": c.verification_status.value,
+                    "issue_date": c.issue_date.isoformat() if c.issue_date else None,
+                    "expiry": c.expiration_date.isoformat() if c.expiration_date else None,
+                }
+                for c in credentials
             ],
         }
     )

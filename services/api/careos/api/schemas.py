@@ -299,9 +299,18 @@ class RotaAssignmentItem(BaseModel):
     caregiver_id: uuid.UUID | None
     actual_caregiver_id: uuid.UUID | None
     state: Literal[
-        "eligible", "preserved", "outside_template", "no_rule", "past",
-        "unknown_availability", "unavailable", "compliance_blocked",
-        "overlapping_visit", "batch_overlap", "missing_caregiver", "recorded_evv",
+        "eligible",
+        "preserved",
+        "outside_template",
+        "no_rule",
+        "past",
+        "unknown_availability",
+        "unavailable",
+        "compliance_blocked",
+        "overlapping_visit",
+        "batch_overlap",
+        "missing_caregiver",
+        "recorded_evv",
     ]
     reason: str | None = None
     conflicting_visit_id: uuid.UUID | None = None

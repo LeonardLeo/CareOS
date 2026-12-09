@@ -91,7 +91,7 @@ export default async function RecurringAssignments({params,searchParams}:{
           <div className="suggestion__head"><strong>{t("assignmentTemplateVersion")} {item.version}</strong><span className="small muted">{fmt(item.recorded_at)}</span></div>
           <p className="small muted">{item.template.effective_start} – {item.template.effective_end}</p>
           <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{item.template.rationale}</p>
-          <dl className="assignment-summary">{item.template.rules.map(rule=><div key={rule.weekday}><dt>{t(weekdays[rule.weekday])}</dt><dd>{name(rule.caregiver_id)}</dd></div>)}</dl>
+          <dl className="assignment-summary">{item.template.rules.map(rule=><div key={rule.weekday}><dt>{t(weekdays[rule.weekday] ?? "assignmentTemplateNoRule")}</dt><dd>{name(rule.caregiver_id)}</dd></div>)}</dl>
         </div>)}
         <div className="suggestion__actions">{q.before&&<Link className="button button--secondary" href={here+"&history=1"}>{t("reconciliationNewestDecisions")}</Link>}{historical.next_before_version&&<Link className="button button--secondary" href={here+"&history=1&before="+historical.next_before_version}>{t("reconciliationEarlierDecisions")}</Link>}</div>
       </Card>}
