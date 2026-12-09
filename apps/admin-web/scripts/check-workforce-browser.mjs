@@ -131,6 +131,9 @@ try {
   await page.screenshot({ path: output + "/timeline-mobile.png", fullPage: true });
   await page.setViewportSize({ width: 1440, height: 960 });
   await fit();
+  await page.locator(".schedule-details summary").click();
+  assert.equal(await page.locator(".schedule-details__item").count(), 4);
+  await page.locator(".schedule-details summary").click();
   await night.first().focus();
   await page.getByRole("tooltip").waitFor();
   await page.keyboard.press("Escape");
@@ -210,6 +213,34 @@ try {
   await series.getByText(/This pattern overlaps recorded availability/).waitFor();
   assert.ok(await save.isDisabled());
   await page.screenshot({ path: output + "/weekly-pattern-conflict.png", fullPage: true });
+  const leave = page.locator("form").filter({ has: page.locator("#leave-start") });
+  const saveLeave = leave.getByRole("button", { name: "Record absence" });
+  const absenceStart = process.env.WORKFORCE_SERIES_FIRST + "T23:00";
+  const nextDay = new Date(process.env.WORKFORCE_SERIES_FIRST + "T00:00Z");
+  nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+  const absenceEnd = nextDay.toISOString().slice(0, 10) + "T00:00";
+  const staleSnapshot = await leave.locator('input[name="expected"]').inputValue();
+  await leave.locator("#leave-start").fill(absenceStart);
+  await leave.locator("#leave-end").fill(absenceEnd);
+  await leave.getByText("1 existing intervals affected; 5 intervals after saving.", { exact: true }).waitFor();
+  assert.ok(await saveLeave.isDisabled());
+  await leave.getByRole("checkbox").check();
+  await saveLeave.click();
+  await page.getByText("Availability updated. Existing assignments were not changed.").waitFor();
+  assert.equal(await page.getByRole("cell", { name: "Available", exact: true }).count(), 3);
+  assert.equal(await page.getByRole("cell", { name: "Unavailable", exact: true }).count(), 2);
+  const stale = await context.request.post(base + "/api/availability", {
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    data: new URLSearchParams({ caregiver, expected: staleSnapshot, operation: "leave", start: absenceStart, end: absenceEnd, confirmed: "yes" }).toString(),
+    maxRedirects: 0,
+  });
+  assert.equal(stale.status(), 303);
+  assert.match(stale.headers().location, /error=1/);
+  await page.reload();
+  assert.equal(await page.getByRole("cell", { name: "Available", exact: true }).count(), 3);
+  assert.equal(await page.getByRole("cell", { name: "Unavailable", exact: true }).count(), 2);
+  await fit();
+  await page.screenshot({ path: output + "/absence-override-desktop.png", fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
 
   await context.addCookies([{ name: "careos_locale", value: "es", url: base }]);
@@ -219,7 +250,7 @@ try {
   await fit();
   await page.screenshot({ path: output + "/availability-spanish-mobile.png", fullPage: true });
   assert.deepEqual(errors, []);
-  console.log("Workforce browser checks passed; nineteen screenshots captured.");
+  console.log("Workforce browser checks passed; twenty screenshots captured.");
 } catch (error) {
   console.error("Browser failed at", new URL(page.url()).pathname);
   await page.screenshot({ path: output + "/failure.png", fullPage: true });
