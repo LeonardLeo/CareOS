@@ -465,10 +465,38 @@ class CorrectionBaseline(BaseModel):
     transmission_status: str | None
 
 
+CorrectionStatus = Literal["pending", "endorsed_for_external_review", "rejected", "superseded"]
+
+
+class CorrectionSupersession(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    proposal: CorrectionProposal
+    supersession_reason: str = Field(min_length=1, max_length=1000)
+
+
+class CorrectionSummary(BaseModel):
+    case_id: uuid.UUID
+    source_case_id: uuid.UUID
+    revision: int
+    review_status: CorrectionStatus
+    created_at: datetime
+    resolved_at: datetime | None
+
+
+class CorrectionPage(BaseModel):
+    items: list[CorrectionSummary]
+    has_more: bool
+
+
 class CorrectionCase(BaseModel):
     case_id: uuid.UUID
     source_case_id: uuid.UUID
     source_kind: Literal["recovery", "dispute"]
+    revision: int = 1
+    review_status: CorrectionStatus = "pending"
+    previous_case_id: uuid.UUID | None = None
+    superseded_by_case_id: uuid.UUID | None = None
+    supersession_reason: str | None = None
     proposal: CorrectionProposal
     baseline: CorrectionBaseline
     requested_by_user_id: uuid.UUID

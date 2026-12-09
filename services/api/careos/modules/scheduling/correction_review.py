@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from careos.core.audit import AuditAction, record_audit
@@ -61,6 +61,11 @@ async def _entry(
             )
         )
     ).scalar_one_or_none()
+
+
+def _audit_id(case: ComplianceException) -> uuid.UUID:
+    # Version-one audit events were keyed by source; subsequent revisions use case IDs.
+    return case.id if case.details.get("revision", 1) > 1 else case.entity_id
 
 
 async def _baseline(
@@ -192,7 +197,7 @@ async def request(
         entity_type=ENTITY,
         entity_id=source.id,
         message="Proposed EVV time correction requires independent review.",
-        details={"review_status": "pending", "source_case_id": str(source.id)},
+        details={"review_status": "pending", "source_case_id": str(source.id), "revision": 1},
     )
     session.add(case)
     await session.flush()
@@ -224,11 +229,11 @@ async def read(
     if case is None or case.agency_id != principal.agency_id or case.rule_key != RULE:
         raise NotFoundError("Correction review not found")
     requested = await _entry(
-        session, principal, case.entity_id, AuditAction.evv_correction_requested
+        session, principal, _audit_id(case), AuditAction.evv_correction_requested
     )
     if requested is None:
         raise NotFoundError("Correction proposal not found")
-    decided = await _entry(session, principal, case.entity_id, AuditAction.evv_correction_decided)
+    decided = await _entry(session, principal, _audit_id(case), AuditAction.evv_correction_decided)
     state = requested.after_state or {}
     await record_audit(
         session,
@@ -236,12 +241,17 @@ async def read(
         agency_id=principal.agency_id,
         action=AuditAction.evv_correction_viewed,
         entity_type=ENTITY,
-        entity_id=case.entity_id,
+        entity_id=_audit_id(case),
     )
     return {
         "case_id": case.id,
         "source_case_id": case.entity_id,
         "source_kind": state["source_kind"],
+        "revision": case.details.get("revision", 1),
+        "review_status": case.details["review_status"],
+        "previous_case_id": case.details.get("previous_case_id"),
+        "superseded_by_case_id": case.details.get("superseded_by_case_id"),
+        "supersession_reason": state.get("supersession_reason"),
         "proposal": state["proposal"],
         "baseline": state["baseline"],
         "requested_by_user_id": requested.actor_user_id,
@@ -266,13 +276,13 @@ async def decide(
     if case.rule_key != RULE:
         raise NotFoundError("Correction review not found")
     requested = await _entry(
-        session, principal, case.entity_id, AuditAction.evv_correction_requested
+        session, principal, _audit_id(case), AuditAction.evv_correction_requested
     )
     if requested is None:
         raise NotFoundError("Correction proposal not found")
     if requested.actor_user_id == principal.user_id:
         raise PermissionDeniedError("A different staff member must review this proposal")
-    previous = await _entry(session, principal, case.entity_id, AuditAction.evv_correction_decided)
+    previous = await _entry(session, principal, _audit_id(case), AuditAction.evv_correction_decided)
     if previous is not None:
         if (
             previous.actor_user_id == principal.user_id
@@ -280,6 +290,8 @@ async def decide(
         ):
             return
         raise ConflictError("Correction review already has a decision")
+    if case.details.get("superseded_by_case_id"):
+        raise ConflictError("Correction proposal has been superseded")
     if case.resolved_at is not None:
         raise ConflictError("Correction case has been closed")
     state = requested.after_state or {}
@@ -296,6 +308,185 @@ async def decide(
         agency_id=principal.agency_id,
         action=AuditAction.evv_correction_decided,
         entity_type=ENTITY,
-        entity_id=case.entity_id,
+        entity_id=_audit_id(case),
         after_state={"decision": payload, "applied": False},
     )
+
+
+async def supersede(
+    session: AsyncSession,
+    *,
+    principal: Principal,
+    case_id: uuid.UUID,
+    payload: dict[str, Any],
+) -> uuid.UUID:
+    """Replace the current review without rewriting its original decision or evidence."""
+    if principal.role not in REVIEWERS:
+        raise PermissionDeniedError("Correction supersession is not permitted")
+    candidate = await session.get(ComplianceException, case_id)
+    if candidate is None or candidate.agency_id != principal.agency_id:
+        raise NotFoundError("Correction review not found")
+    if candidate.rule_key != RULE:
+        raise NotFoundError("Correction review not found")
+    # Source first, then revision, then visit/EVV; requests and supersessions serialize
+    # on the same source. Decision only locks its revision and never locks the source.
+    source = await _locked_case(session, principal, candidate.entity_id)
+    case = await _locked_case(session, principal, case_id)
+    prior = await _entry(session, principal, _audit_id(case), AuditAction.evv_correction_superseded)
+    if prior is not None:
+        state = prior.after_state or {}
+        if prior.actor_user_id == principal.user_id and state.get("replacement") == payload:
+            return uuid.UUID(state["next_case_id"])
+        raise ConflictError("Correction revision already superseded")
+    if source.details.get("correction_case_id") != str(case.id):
+        raise ConflictError("Only the latest correction revision can be superseded")
+    if case.details.get("superseded_by_case_id"):
+        raise ConflictError("Correction revision already superseded")
+    requested = await _entry(session, principal, _audit_id(case), AuditAction.evv_correction_requested)
+    if requested is None:
+        raise NotFoundError("Correction proposal not found")
+    state = requested.after_state or {}
+    proposal = payload["proposal"]
+    if datetime.fromisoformat(proposal["proposed_clock_out"]) > datetime.now(UTC) + timedelta(
+        minutes=5
+    ):
+        raise ConflictError("Proposed care times cannot be in the future")
+    snapshot, fingerprint = await _baseline(
+        session, principal, uuid.UUID(state["baseline"]["visit_id"])
+    )
+    if proposal["request_reference"] == state["proposal"]["request_reference"]:
+        raise ConflictError("Use a new request reference for a replacement proposal")
+    old = state["proposal"]
+    same_proposed_times = all(
+        datetime.fromisoformat(proposal[key]) == datetime.fromisoformat(old[key])
+        for key in ("proposed_clock_in", "proposed_clock_out")
+    )
+    if (
+        fingerprint == state["fingerprint"]
+        and same_proposed_times
+        and proposal["reason"] == old["reason"]
+    ):
+        raise ConflictError("Replacement must contain new information or an updated baseline")
+    if snapshot["clock_in_time"] and snapshot["clock_out_time"]:
+        if (
+            datetime.fromisoformat(snapshot["clock_in_time"])
+            == datetime.fromisoformat(proposal["proposed_clock_in"])
+            and datetime.fromisoformat(snapshot["clock_out_time"])
+            == datetime.fromisoformat(proposal["proposed_clock_out"])
+        ):
+            raise ConflictError("Proposed times already match accepted EVV")
+
+    next_id = uuid.uuid4()
+    revision = int(case.details.get("revision", 1)) + 1
+    previous_status = case.details["review_status"]
+    case.details = {
+        **case.details,
+        "review_status": "superseded",
+        "superseded_by_case_id": str(next_id),
+        "previous_review_status": previous_status,
+    }
+    if case.resolved_at is None:
+        case.resolved_at = datetime.now(UTC)
+        case.resolved_by_user_id = principal.user_id
+    # Free the existing partial unique index for the next open revision.
+    await session.flush()
+    next_case = ComplianceException(
+        id=next_id,
+        agency_id=principal.agency_id,
+        rule_key=RULE,
+        severity="critical",
+        entity_type=ENTITY,
+        entity_id=source.id,
+        message="Revised EVV time correction requires independent review.",
+        details={
+            "review_status": "pending",
+            "source_case_id": str(source.id),
+            "revision": revision,
+            "previous_case_id": str(case.id),
+        },
+    )
+    session.add(next_case)
+    source.details = {**source.details, "correction_case_id": str(next_id)}
+    await session.flush()
+    await record_audit(
+        session,
+        principal=principal,
+        agency_id=principal.agency_id,
+        action=AuditAction.evv_correction_superseded,
+        entity_type=ENTITY,
+        entity_id=_audit_id(case),
+        after_state={
+            "next_case_id": str(next_id),
+            "previous_status": previous_status,
+            "replacement": payload,
+        },
+    )
+    await record_audit(
+        session,
+        principal=principal,
+        agency_id=principal.agency_id,
+        action=AuditAction.evv_correction_requested,
+        entity_type=ENTITY,
+        entity_id=next_id,
+        after_state={
+            "case_id": str(next_id),
+            "source_kind": state["source_kind"],
+            "proposal": proposal,
+            "baseline": snapshot,
+            "fingerprint": fingerprint,
+            "supersession_reason": payload["supersession_reason"],
+            "previous_case_id": str(case.id),
+        },
+    )
+    return next_id
+
+
+async def list_cases(
+    session: AsyncSession,
+    *,
+    principal: Principal,
+    status: str,
+    reference: uuid.UUID | None,
+    offset: int,
+    limit: int,
+) -> tuple[list[dict[str, Any]], bool]:
+    if principal.role not in READERS:
+        raise PermissionDeniedError("Correction review is not permitted")
+    query = select(ComplianceException).where(
+        ComplianceException.agency_id == principal.agency_id,
+        ComplianceException.rule_key == RULE,
+    )
+    if status == "current":
+        query = query.where(ComplianceException.details["review_status"].as_string() != "superseded")
+    elif status != "all":
+        query = query.where(ComplianceException.details["review_status"].as_string() == status)
+    if reference:
+        query = query.where(
+            or_(ComplianceException.id == reference, ComplianceException.entity_id == reference)
+        )
+    result = await session.execute(
+        query.order_by(ComplianceException.created_at.desc(), ComplianceException.id.desc())
+        .offset(offset)
+        .limit(limit + 1)
+    )
+    rows = list(result.scalars().all())
+    items = [
+        {
+            "case_id": row.id,
+            "source_case_id": row.entity_id,
+            "revision": row.details.get("revision", 1),
+            "review_status": row.details["review_status"],
+            "created_at": row.created_at,
+            "resolved_at": row.resolved_at,
+        }
+        for row in rows[:limit]
+    ]
+    await record_audit(
+        session,
+        principal=principal,
+        agency_id=principal.agency_id,
+        action=AuditAction.evv_correction_listed,
+        entity_type=ENTITY,
+        after_state={"status": status, "filtered": reference is not None, "returned": len(items)},
+    )
+    return items, len(rows) > limit

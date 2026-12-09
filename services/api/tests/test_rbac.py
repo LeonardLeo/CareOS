@@ -197,6 +197,8 @@ EXPECTED_ACCESS: dict[str, list[str]] = {
         "scheduler",
     ],
     "POST /v1/correction-cases/{case_id}/decision": ["clinical_supervisor", "owner_admin"],
+    "POST /v1/correction-cases/{case_id}/supersede": ["clinical_supervisor", "owner_admin"],
+    "GET /v1/correction-cases": ["auditor", "clinical_supervisor", "owner_admin", "scheduler"],
     "GET /v1/offline-recovery-cases": [
         "auditor",
         "clinical_supervisor",

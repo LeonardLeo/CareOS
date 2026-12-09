@@ -850,6 +850,45 @@ async def request_correction(
     return schemas.CorrectionReceipt(case_id=case_id)
 
 
+@router.get("/correction-cases", response_model=schemas.CorrectionPage)
+async def list_correction_cases(
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+    status: Literal[
+        "current", "all", "pending", "endorsed_for_external_review", "rejected", "superseded"
+    ] = Query(default="current"),
+    reference: uuid.UUID | None = Query(default=None),
+    offset: int = Query(default=0, ge=0, le=10000),
+    limit: int = Query(default=50, ge=1, le=100),
+) -> schemas.CorrectionPage:
+    items, has_more = await correction_review.list_cases(
+        session, principal=principal, status=status, reference=reference, offset=offset, limit=limit
+    )
+    return schemas.CorrectionPage(
+        items=[schemas.CorrectionSummary.model_validate(item) for item in items],
+        has_more=has_more,
+    )
+
+
+@router.post(
+    "/correction-cases/{case_id}/supersede",
+    response_model=schemas.CorrectionReceipt,
+    status_code=201,
+)
+async def supersede_correction(
+    case_id: uuid.UUID,
+    payload: schemas.CorrectionSupersession,
+    principal: Principal = Depends(requires(Role.owner_admin, Role.clinical_supervisor)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.CorrectionReceipt:
+    next_id = await correction_review.supersede(
+        session, principal=principal, case_id=case_id, payload=payload.model_dump(mode="json")
+    )
+    return schemas.CorrectionReceipt(case_id=next_id)
+
+
 @router.get("/correction-cases/{case_id}", response_model=schemas.CorrectionCase)
 async def read_correction(
     case_id: uuid.UUID,
