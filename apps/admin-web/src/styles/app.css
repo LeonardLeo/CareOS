@@ -1775,16 +1775,16 @@ main:focus-visible {
 .rota-fields > div { min-width:0; }
 .rota-fields input { width:100%; min-width:0; }
 .rota-metrics { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:var(--space-3); }
-.rota-metric { border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--space-4); display:grid; gap:var(--space-2); min-width:0; overflow-wrap:anywhere; }
+.rota-metric { border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--space-4); background:var(--surface); display:grid; gap:var(--space-2); min-width:0; overflow-wrap:anywhere; }
 .rota-metric strong { font-size:1.65rem; line-height:1.1; }
-.rota-metric[data-rota-state="conflict"] { border-inline-start:3px solid var(--ink-muted); }
+.rota-metric[data-rota-state="conflict"][data-active="true"] { border-inline-start:3px solid var(--critical); }
 .rota-group { border-top:1px solid var(--border); padding-block:var(--space-3); }
 .rota-group summary { cursor:pointer; display:flex; justify-content:space-between; gap:var(--space-3); font-weight:600; }
 .rota-group summary::before { content:"+"; }
 .rota-group[open] summary::before { content:"−"; }
 .rota-group summary span { flex:1; }
 .rota-occurrences { margin-top:var(--space-3); display:grid; gap:var(--space-2); }
-.rota-occurrence { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--space-2) var(--space-3); padding:var(--space-3); border-radius:var(--radius-md); background:var(--surface-subtle); align-items:start; }
+.rota-occurrence { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--space-2) var(--space-3); padding:var(--space-3); border-radius:var(--radius-md); background:var(--surface-sunken); align-items:start; }
 .rota-occurrence p { margin:0; overflow-wrap:anywhere; }
 .rota-occurrence > p { grid-column:1 / -1; }
 @media(max-width:48rem) {

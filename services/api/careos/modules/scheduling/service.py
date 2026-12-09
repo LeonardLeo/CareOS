@@ -288,9 +288,14 @@ async def _generation_preview(
     by_start: dict[datetime, list[ScheduledVisit]] = {}
     for visit in existing:
         by_start.setdefault(visit.scheduled_start, []).append(visit)
+    missing = [start for start in starts if start not in by_start]
+    planned_conflicts: set[datetime] = set()
+    for left, right in zip(missing, missing[1:], strict=False):
+        if left + duration > right:
+            planned_conflicts.update((left, right))
     items: list[dict[str, Any]] = []
     conflicts = 0
-    for index, start in enumerate(starts):
+    for start in starts:
         end = start + duration
         exact = by_start.get(start, [])
         overlaps = [
@@ -302,10 +307,7 @@ async def _generation_preview(
             and visit.scheduled_end > start
         ]
         # Detect collisions among not-yet-created recurrence occurrences too.
-        planned_overlap = (
-            (index > 0 and starts[index - 1] + duration > start)
-            or (index + 1 < len(starts) and end > starts[index + 1])
-        )
+        planned_overlap = start in planned_conflicts
         if len(exact) > 1:
             state = "conflict"
         elif exact:

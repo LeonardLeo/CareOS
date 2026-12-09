@@ -17,6 +17,7 @@ from careos.modules.agency.models import Role
 from careos.modules.audit.models import AuditLog
 from careos.modules.credentialing.models import Caregiver, EmploymentStatus, ExclusionCheckStatus
 from careos.modules.scheduling.models import (
+    CarePlan,
     ComplianceException,
     EVVRecord,
     ScheduledVisit,
@@ -437,6 +438,64 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                 assert hold.after_state["applied"] is False
                 evv_after = (await session.execute(select(EVVRecord.id))).scalars().all()
                 assert set(evv_before) == set(evv_after)
+
+            rota_client, rota_plan = await make_client_with_plan(
+                tenant_a, service_code=None, legal_name="Synthetic Rota Client"
+            )
+            rota_start = (datetime.now(UTC) + timedelta(days=14)).replace(
+                hour=9, minute=0, second=0, microsecond=0
+            )
+            async with tenant_session(tenant_a.agency_id) as session:
+                plan = await session.get(CarePlan, rota_plan)
+                assert plan is not None
+                plan.effective_start = rota_start.date()
+                plan.visit_frequency_rule = {"rrule": "FREQ=DAILY;COUNT=3", "start_hour": 9}
+                first = ScheduledVisit(
+                    agency_id=tenant_a.agency_id,
+                    care_plan_id=rota_plan,
+                    scheduled_start=rota_start,
+                    scheduled_end=rota_start + timedelta(minutes=45),
+                    status=VisitStatus.open,
+                )
+                cancelled = ScheduledVisit(
+                    agency_id=tenant_a.agency_id,
+                    care_plan_id=rota_plan,
+                    scheduled_start=rota_start + timedelta(days=1),
+                    scheduled_end=rota_start + timedelta(days=1, hours=1),
+                    status=VisitStatus.cancelled,
+                )
+                session.add_all([first, cancelled])
+                await session.flush()
+                preserved = [first.id, cancelled.id]
+            env["ROTA_CLIENT"] = str(rota_client)
+            env["ROTA_PLAN"] = str(rota_plan)
+            env["ROTA_START"] = rota_start.date().isoformat()
+            env["ROTA_END"] = (rota_start + timedelta(days=2)).date().isoformat()
+            rota_browser = await asyncio.create_subprocess_exec(
+                "node", "scripts/check-rota-review-browser.mjs", cwd=WEB, env=env
+            )
+            processes.append(rota_browser)
+            assert await asyncio.wait_for(rota_browser.wait(), timeout=120) == 0
+            async with tenant_session(tenant_a.agency_id) as session:
+                generated = (
+                    (
+                        await session.execute(
+                            select(ScheduledVisit)
+                            .where(ScheduledVisit.care_plan_id == rota_plan)
+                            .order_by(ScheduledVisit.scheduled_start)
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                assert len(generated) == 3
+                assert [row.id for row in generated[:2]] == preserved
+                assert generated[0].scheduled_end == rota_start + timedelta(minutes=45)
+                assert generated[1].status == VisitStatus.cancelled
+                assert generated[2].status == VisitStatus.open
+                assert generated[2].caregiver_id is None
+                assert generated[2].scheduled_start == rota_start + timedelta(days=2)
+                assert generated[2].scheduled_end == rota_start + timedelta(days=2, hours=1)
         except Exception:
             # Disposable synthetic data only. Include server diagnostics on failed CI runs.
             print((tmp_path / "api.log").read_text()[-8000:])

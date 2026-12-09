@@ -114,9 +114,7 @@ async def _snapshot(
                     "association_safety_status": safety,
                 }
             )
-            audit_refs.append(
-                {"source_audit_id": str(original.id), "withdrawn": True}
-            )
+            audit_refs.append({"source_audit_id": str(original.id), "withdrawn": True})
             continue
         active_sources += 1
         if recovery and source.details.get("association_pending_id"):

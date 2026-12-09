@@ -63,7 +63,7 @@ export default async function RotaReview({params,searchParams}:{
       {error && <ErrorNote title={t("rotaError")} detail={error}/>}
       {preview && <>
         <div className="rota-metrics" aria-label={t("rotaReviewStatus")}>
-          {(["new","existing","cancelled","duration_changed","conflict"] as GenerationState[]).map(state=><div key={state} className="rota-metric" data-rota-state={state}>
+          {(["new","existing","cancelled","duration_changed","conflict"] as GenerationState[]).map(state=><div key={state} className="rota-metric" data-rota-state={state} data-active={Boolean(preview.counts[state])}>
             <span className="small muted">{t(labels[state])}</span><strong>{preview.counts[state]??0}</strong>
           </div>)}
         </div>

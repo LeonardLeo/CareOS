@@ -74,7 +74,8 @@ async def test_hold_invalidates_handoff_and_withdrawal_excludes_candidate(
     denied = await client.post(url, headers=tenant_b.headers(), json=body)
     assert denied.status_code == 404
     for role in (Role.auditor, Role.caregiver, Role.billing_rcm):
-        assert (await client.post(url, headers=tenant_a.headers(role), json=body)).status_code == 403
+        denied = await client.post(url, headers=tenant_a.headers(role), json=body)
+        assert denied.status_code == 403
     accepted, retry = await asyncio.gather(
         client.post(url, headers=owner, json=body),
         client.post(url, headers=owner, json=body),
@@ -136,7 +137,8 @@ async def test_hold_invalidates_handoff_and_withdrawal_excludes_candidate(
     assert denied.status_code == 409
     await _select(client, reviewer, recon, alternative)
     assert (await client.post(url, headers=owner, json=_hold())).status_code == 409
-    assert (await client.post(root + "/association", headers=owner, json=_request(visit))).status_code == 409
+    denied = await client.post(root + "/association", headers=owner, json=_request(visit))
+    assert denied.status_code == 409
     page = await client.get(url + "/history", headers=reviewer, params={"limit": 1})
     assert page.status_code == 200
     assert page.json()["items"][0]["status"] == "withdrawn"
@@ -165,10 +167,10 @@ async def test_original_link_hold_blocks_closure_and_pending_endorsement(
     closure = f"/v1/compliance-exceptions/{source}/resolve"
     referral = {"note": "Synthetic review.", "recovery_disposition": "referred_for_correction"}
     assert (await client.post(closure, headers=owner, json=referral)).status_code == 409
-    assert (
-        await client.post(url + "/decision", headers=reviewer,
-                          json=_resolve(first.json()["hold_id"], "upheld"))
-    ).status_code == 200
+    upheld = await client.post(
+        url + "/decision", headers=reviewer, json=_resolve(first.json()["hold_id"], "upheld")
+    )
+    assert upheld.status_code == 200
     await close_source(client, owner, source)
     case = await _create(client, owner, source, proposal(start))
     second = await client.post(url, headers=owner, json=_hold())
@@ -181,8 +183,7 @@ async def test_original_link_hold_blocks_closure_and_pending_endorsement(
     decision = f"/v1/correction-cases/{case}/decision"
     assert (await client.post(decision, headers=reviewer, json=endorsement)).status_code == 409
     withdrawn = await client.post(
-        url + "/decision", headers=reviewer,
-        json=_resolve(second.json()["hold_id"], "withdrawn"),
+        url + "/decision", headers=reviewer, json=_resolve(second.json()["hold_id"], "withdrawn")
     )
     assert withdrawn.status_code == 200
     assert (await client.post(decision, headers=reviewer, json=endorsement)).status_code == 409
@@ -193,9 +194,9 @@ async def test_original_link_hold_blocks_closure_and_pending_endorsement(
     detail = (await client.get(root, headers=owner)).json()
     assert detail["report"]["visit_id"] == str(visit)
     assert detail["effective_visit_id"] is None
-    current = (await client.get(
-        f"/v1/visits/{visit}/correction-reconciliation", headers=reviewer
-    )).json()
+    current = (
+        await client.get(f"/v1/visits/{visit}/correction-reconciliation", headers=reviewer)
+    ).json()
     assert current["blockers"] == ["no_linked_sources"]
     assert current["eligible_case_ids"] == []
     assert await evv_snapshot(tenant_a, evv) == before
