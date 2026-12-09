@@ -461,8 +461,16 @@ async def generate_visits(
         raise NotFoundError("Care plan not found")
     care_plan = locked_plan
 
-    client = await session.get(Client, care_plan.client_id)
-    if client is None or client.agency_id != principal.agency_id:
+    # Share the client lock with recurring assignment review across care plans.
+    client = (
+        await session.execute(
+            select(Client)
+            .where(Client.id == care_plan.client_id, Client.agency_id == principal.agency_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if client is None:
         raise NotFoundError("Care plan references a client that does not exist")
 
     # Validate the service-code triple before inserting. `scheduled_visit` has a composite

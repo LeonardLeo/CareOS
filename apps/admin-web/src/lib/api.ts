@@ -778,7 +778,7 @@ export interface RotaTemplate {
   recorded_at:string;
   recorded_by_user_id:string;
 }
-export type RotaAssignmentState = "eligible"|"preserved"|"outside_template"|"no_rule"|"past"|"unknown_availability"|"unavailable"|"compliance_blocked"|"overlapping_visit"|"batch_overlap"|"missing_caregiver"|"recorded_evv";
+export type RotaAssignmentState = "eligible"|"preserved"|"outside_template"|"no_rule"|"past"|"unknown_availability"|"unavailable"|"compliance_blocked"|"overlapping_visit"|"batch_overlap"|"client_overlap"|"missing_caregiver"|"recorded_evv";
 export interface RotaAssignmentPreview {
   care_plan_id:string;
   template_version:number;

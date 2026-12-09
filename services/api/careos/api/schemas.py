@@ -309,6 +309,7 @@ class RotaAssignmentItem(BaseModel):
         "compliance_blocked",
         "overlapping_visit",
         "batch_overlap",
+        "client_overlap",
         "missing_caregiver",
         "recorded_evv",
     ]

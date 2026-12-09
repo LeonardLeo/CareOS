@@ -28,7 +28,7 @@ from careos.modules.audit.models import AuditLog
 from careos.modules.credentialing.models import Caregiver, Credential
 from careos.modules.scheduling import service
 from careos.modules.scheduling.availability import availability_for
-from careos.modules.scheduling.models import CarePlan, EVVRecord, ScheduledVisit, VisitStatus
+from careos.modules.scheduling.models import CarePlan, Client, EVVRecord, ScheduledVisit, VisitStatus
 
 ENTITY = "care_plan_rota"
 MAX_VISITS = 100
@@ -55,6 +55,47 @@ async def _plan(
     if plan is None:
         raise NotFoundError("Care plan not found")
     return plan
+
+
+async def _lock_client(session: AsyncSession, principal: Principal, plan: CarePlan) -> None:
+    client = (
+        await session.execute(
+            select(Client.id)
+            .where(Client.id == plan.client_id, Client.agency_id == principal.agency_id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if client is None:
+        raise NotFoundError("Care plan client not found")
+
+
+async def _client_conflicts(
+    session: AsyncSession, principal: Principal, plan: CarePlan, visits: list[ScheduledVisit]
+) -> list[ScheduledVisit]:
+    if not visits:
+        return []
+    rows = list(
+        (
+            await session.execute(
+                select(ScheduledVisit)
+                .join(CarePlan, CarePlan.id == ScheduledVisit.care_plan_id)
+                .where(
+                    ScheduledVisit.agency_id == principal.agency_id,
+                    CarePlan.agency_id == principal.agency_id,
+                    CarePlan.client_id == plan.client_id,
+                    CarePlan.id != plan.id,
+                    ScheduledVisit.status.notin_([VisitStatus.cancelled, VisitStatus.missed]),
+                    ScheduledVisit.scheduled_start < max(v.scheduled_end for v in visits),
+                    ScheduledVisit.scheduled_end > min(v.scheduled_start for v in visits),
+                )
+                .order_by(ScheduledVisit.scheduled_start, ScheduledVisit.id)
+                .limit(1001)
+            )
+        ).scalars()
+    )
+    if len(rows) > 1000:
+        raise ConflictError("Cross-plan visit review exceeds supported bound")
+    return rows
 
 
 def _events(principal: Principal, plan_id: uuid.UUID, action: AuditAction) -> Select[AuditLog]:
@@ -242,6 +283,7 @@ async def _snapshot(
     )
     if len(visits) > MAX_VISITS:
         raise ConflictError("Assignment review exceeds 100 visits; choose a shorter window")
+    client_conflicts = await _client_conflicts(session, principal, plan, visits)
     # All visit locks precede caregiver locks; match the ordinary visit->caregiver order.
     caregivers_query = (
         select(Caregiver)
@@ -341,7 +383,20 @@ async def _snapshot(
                         row["state"] = "overlapping_visit"
                         row["conflicting_visit_id"] = str(conflict)
                     else:
-                        candidates.setdefault(caregiver_id, []).append(visit)
+                        overlapping_client = next(
+                            (
+                                other.id
+                                for other in client_conflicts
+                                if other.scheduled_start < visit.scheduled_end
+                                and other.scheduled_end > visit.scheduled_start
+                            ),
+                            None,
+                        )
+                        if overlapping_client:
+                            row["state"] = "client_overlap"
+                            row["conflicting_visit_id"] = str(overlapping_client)
+                        else:
+                            candidates.setdefault(caregiver_id, []).append(visit)
         items.append(row)
     # Mark all internally competing candidates rather than selecting an arbitrary winner.
     conflicts: set[uuid.UUID] = set()
@@ -378,6 +433,16 @@ async def _snapshot(
             "caregivers": [
                 {"id": str(c.id), "updated_at": c.updated_at.isoformat()}
                 for c in caregivers.values()
+            ],
+            "client_conflicts": [
+                {
+                    "id": str(v.id),
+                    "start": v.scheduled_start.isoformat(),
+                    "end": v.scheduled_end.isoformat(),
+                    "status": v.status.value,
+                    "updated_at": v.updated_at.isoformat(),
+                }
+                for v in client_conflicts
             ],
             "credentials": [
                 {
@@ -435,6 +500,8 @@ async def apply(
     )
     if replay:
         return _receipt(replay)
+    # Serialize with generation on other plans belonging to this client.
+    await _lock_client(session, principal, plan)
     view, visits, caregivers = await _snapshot(
         session,
         principal,

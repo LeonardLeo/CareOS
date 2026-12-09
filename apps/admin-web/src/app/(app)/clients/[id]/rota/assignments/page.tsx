@@ -14,7 +14,7 @@ const states={
   eligible:"assignmentTemplateEligible",preserved:"assignmentTemplatePreserved",outside_template:"assignmentTemplateOutside",
   no_rule:"assignmentTemplateNoRule",past:"assignmentTemplatePast",unknown_availability:"assignmentTemplateUnknown",
   unavailable:"assignmentTemplateUnavailable",compliance_blocked:"assignmentTemplateCompliance",
-  overlapping_visit:"assignmentTemplateOverlap",batch_overlap:"assignmentTemplateBatchOverlap",
+  overlapping_visit:"assignmentTemplateOverlap",batch_overlap:"assignmentTemplateBatchOverlap",client_overlap:"assignmentTemplateClientOverlap",
   missing_caregiver:"assignmentTemplateMissing",recorded_evv:"assignmentTemplateEVV",
 } as const;
 export default async function RecurringAssignments({params,searchParams}:{
@@ -118,6 +118,7 @@ export default async function RecurringAssignments({params,searchParams}:{
               <p className="small">{t("assignmentTemplatePreferred")}: {name(item.caregiver_id)}</p>
               {item.actual_caregiver_id&&<p className="small">{t("assignmentTemplateActual")}: {name(item.actual_caregiver_id)}</p>}
               {item.reason&&<p className="small muted">{item.reason}</p>}
+              {item.conflicting_visit_id&&<p className="small muted" style={{overflowWrap:"anywhere"}}>{item.conflicting_visit_id}</p>}
             </div>)}</div></details>;
           })}
         </Card>
