@@ -401,11 +401,15 @@ async def supersede(
         and proposal["reason"] == old["reason"]
     ):
         raise ConflictError("Replacement must contain new information or an updated baseline")
-    if snapshot["clock_in_time"] and snapshot["clock_out_time"] and (
-        datetime.fromisoformat(snapshot["clock_in_time"])
-        == datetime.fromisoformat(proposal["proposed_clock_in"])
-        and datetime.fromisoformat(snapshot["clock_out_time"])
-        == datetime.fromisoformat(proposal["proposed_clock_out"])
+    if (
+        snapshot["clock_in_time"]
+        and snapshot["clock_out_time"]
+        and (
+            datetime.fromisoformat(snapshot["clock_in_time"])
+            == datetime.fromisoformat(proposal["proposed_clock_in"])
+            and datetime.fromisoformat(snapshot["clock_out_time"])
+            == datetime.fromisoformat(proposal["proposed_clock_out"])
+        )
     ):
         raise ConflictError("Proposed times already match accepted EVV")
 

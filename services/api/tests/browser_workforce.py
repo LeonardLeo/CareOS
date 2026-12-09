@@ -310,12 +310,16 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
             assert await asyncio.wait_for(correction_browser.wait(), timeout=120) == 0
             async with tenant_session(tenant_a.agency_id) as session:
                 corrections = (
-                    await session.execute(
-                        select(ComplianceException).where(
-                            ComplianceException.rule_key == "evv.correction_review_required"
+                    (
+                        await session.execute(
+                            select(ComplianceException).where(
+                                ComplianceException.rule_key == "evv.correction_review_required"
+                            )
                         )
                     )
-                ).scalars().all()
+                    .scalars()
+                    .all()
+                )
                 assert len(corrections) == 2
                 old, current = sorted(corrections, key=lambda row: row.details["revision"])
                 assert old.details["review_status"] == "superseded"
