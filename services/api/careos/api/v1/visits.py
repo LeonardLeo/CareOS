@@ -485,14 +485,16 @@ async def clock_in(
         payload={
             "visit_id": str(visit_id),
             **payload.model_dump(
-                mode="json", exclude={"assignment_epoch"} if payload.assignment_epoch is None else set()
+                mode="json",
+                exclude={"assignment_epoch"} if payload.assignment_epoch is None else set(),
             ),
         },
     )
+    # Replays must still satisfy current visit access.
+    visit = await _load_visit(session, visit_id, principal)
     if outcome.is_replay:
         return schemas.EVVStatusOut.model_validate(outcome.replayed_body)
 
-    visit = await _load_visit(session, visit_id, principal)
     record = await scheduling_service.clock_in(
         session,
         principal=principal,
@@ -537,14 +539,16 @@ async def clock_out(
         payload={
             "visit_id": str(visit_id),
             **payload.model_dump(
-                mode="json", exclude={"assignment_epoch"} if payload.assignment_epoch is None else set()
+                mode="json",
+                exclude={"assignment_epoch"} if payload.assignment_epoch is None else set(),
             ),
         },
     )
+    # Replays must still satisfy current visit access.
+    visit = await _load_visit(session, visit_id, principal)
     if outcome.is_replay:
         return schemas.ClockOutResponse.model_validate(outcome.replayed_body)
 
-    visit = await _load_visit(session, visit_id, principal)
     record = await scheduling_service.clock_out(
         session,
         principal=principal,
@@ -596,7 +600,8 @@ async def submit_offline_evidence(
         principal=principal,
         visit_id=visit_id,
         evidence=payload.model_dump(
-            mode="json", exclude={"assignment_epoch"} if payload.assignment_epoch is None else set()
+            mode="json",
+            exclude={"assignment_epoch"} if payload.assignment_epoch is None else set(),
         ),
         timestamp=payload.timestamp,
     )
