@@ -120,7 +120,11 @@ class AuditAction(enum.StrEnum):
 #: Actions that constitute access to another person's PHI and are therefore recorded even
 #: though they change nothing — HIPAA's audit-control requirement covers reads.
 _PHI_READ_ACTIONS: frozenset[AuditAction] = frozenset(
-    {AuditAction.client_viewed, AuditAction.caregiver_schedule_viewed, AuditAction.evv_offline_viewed}
+    {
+        AuditAction.client_viewed,
+        AuditAction.caregiver_schedule_viewed,
+        AuditAction.evv_offline_viewed,
+    }
 )
 
 
