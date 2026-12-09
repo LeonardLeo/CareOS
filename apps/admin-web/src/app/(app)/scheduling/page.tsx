@@ -62,7 +62,7 @@ export default async function SchedulingPage({
     const startDate = start.toISOString().slice(0, 10);
     const [gaps, allVisits] = await Promise.all([
       api.gaps(session.token, 24 * 14),
-      visitWindow(session.token, startDate, end.toISOString().slice(0, 10)),
+      visitWindow(session.token, startDate, end.toISOString().slice(0, 10), true),
     ]);
 
     const awaitingConfirmation = allVisits.filter((v) => v.status === "assigned" && v.caregiver_id && new Date(v.scheduled_start).getTime() >= Date.now());
