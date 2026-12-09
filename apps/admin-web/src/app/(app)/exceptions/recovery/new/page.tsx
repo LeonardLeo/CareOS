@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RecoveryForm } from "@/components/RecoveryForm";
 import { Card, ErrorNote } from "@/components/ui";
 import { translatorFor } from "@/lib/i18n";
 import { getLocale } from "@/lib/locale";
@@ -24,7 +25,7 @@ export default async function NewRecoveryPage({ searchParams }: {
       </header>
       {error && <ErrorNote title={t("recoveryError")} />}
       <Card title={t("recoveryTitle")}>
-        <form method="post" action="/api/exceptions/recovery" className="stack">
+        <RecoveryForm action="/api/exceptions/recovery" errorMessage={t("recoveryError")} busyMessage={t("recoverySubmitting")}>
           <div className="field">
             <label className="field__label" htmlFor="office-reference">{t("recoveryReference")}</label>
             <input className="field__input" id="office-reference" name="office_reference" required minLength={8} maxLength={80} autoComplete="off" aria-describedby="office-reference-help" />
@@ -54,7 +55,7 @@ export default async function NewRecoveryPage({ searchParams }: {
           </div>
           <label><input type="checkbox" name="unverified_acknowledged" value="yes" required /> {t("recoveryConfirm")}</label>
           <button className="button" type="submit">{t("recoveryNew")}</button>
-        </form>
+        </RecoveryForm>
       </Card>
     </>
   );

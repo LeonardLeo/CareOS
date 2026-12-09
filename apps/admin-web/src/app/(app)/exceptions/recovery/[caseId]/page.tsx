@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
+import { RecoveryForm } from "@/components/RecoveryForm";
 import { Card, ErrorNote, SeverityBadge } from "@/components/ui";
 import { api } from "@/lib/api";
 import { translatorFor } from "@/lib/i18n";
@@ -80,7 +81,7 @@ export default async function RecoveryCasePage({ params, searchParams }: {
               </dl>}
             </div>
           ))}
-          {canWrite && <form method="post" action="/api/exceptions/recovery/event" className="stack">
+          {canWrite && <RecoveryForm action="/api/exceptions/recovery/event" errorMessage={t("recoveryEventError")} busyMessage={t("recoverySubmitting")}>
             <input type="hidden" name="case_id" value={caseId} />
             <input type="hidden" name="event_reference" value={randomUUID()} />
             <label htmlFor="event-kind" className="field__label">{t("recoveryEventKind")}</label>
@@ -99,7 +100,7 @@ export default async function RecoveryCasePage({ params, searchParams }: {
             <label htmlFor="previous-custodian" className="field__label">{t("recoveryPreviousCustodian")}</label>
             <input id="previous-custodian" name="previous_custodian_reference" maxLength={80} className="field__input" />
             <button type="submit" className="button button--secondary">{t("recoveryEventAdd")}</button>
-          </form>}
+          </RecoveryForm>}
         </Card>
         <Card title={t("resolutionNote")}>
           {item.resolved_at ? <>
