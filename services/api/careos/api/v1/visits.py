@@ -39,6 +39,7 @@ from careos.modules.compliance_rules import engine as rules_engine
 from careos.modules.credentialing.models import Caregiver
 from careos.modules.scheduling import (
     assignment_epoch,
+    association_safety,
     correction_impact,
     correction_review,
     exceptions_service,
@@ -921,6 +922,64 @@ async def recovery_integrity_history(
     return schemas.RecoveryIntegrityHistoryPage.model_validate(result)
 
 
+@router.post(
+    "/offline-recovery-cases/{case_id}/association-hold",
+    response_model=schemas.AssociationHoldReceipt,
+    status_code=201,
+)
+async def request_association_hold(
+    case_id: uuid.UUID,
+    payload: schemas.AssociationHoldRequest,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.AssociationHoldReceipt:
+    hold_id = await association_safety.request(
+        session, principal=principal, case_id=case_id, payload=payload.model_dump(mode="json")
+    )
+    return schemas.AssociationHoldReceipt(hold_id=hold_id)
+
+
+@router.post(
+    "/offline-recovery-cases/{case_id}/association-hold/decision",
+    response_model=schemas.AssociationHoldReceipt,
+)
+async def decide_association_hold(
+    case_id: uuid.UUID,
+    payload: schemas.AssociationHoldDecision,
+    principal: Principal = Depends(requires(Role.owner_admin, Role.clinical_supervisor)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.AssociationHoldReceipt:
+    hold_id = await association_safety.decide(
+        session, principal=principal, case_id=case_id, payload=payload.model_dump(mode="json")
+    )
+    return schemas.AssociationHoldReceipt(hold_id=hold_id)
+
+
+@router.get(
+    "/offline-recovery-cases/{case_id}/association-hold/history",
+    response_model=schemas.AssociationHoldPage,
+)
+async def association_hold_history(
+    case_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+    before_sequence: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> schemas.AssociationHoldPage:
+    result = await association_safety.history(
+        session,
+        principal=principal,
+        case_id=case_id,
+        before_sequence=before_sequence,
+        limit=limit,
+    )
+    return schemas.AssociationHoldPage.model_validate(result)
+
+
 @router.get("/offline-recovery-cases/{case_id}", response_model=schemas.OfflineRecoveryCase)
 async def read_offline_recovery_case(
     case_id: uuid.UUID,
@@ -935,6 +994,7 @@ async def read_offline_recovery_case(
     assert entry.actor_user_id is not None
     effective = await offline_recovery.effective_visit(session, principal, case, entry)
     association = await recovery_association.read(session, principal, case)
+    hold = await association_safety.read(session, principal, case)
     return schemas.OfflineRecoveryCase(
         case_id=case.id,
         report=schemas.OfflineRecoveryRequest.model_validate(state["report"]),
@@ -947,6 +1007,7 @@ async def read_offline_recovery_case(
         events_truncated=truncated,
         correction_case_id=case.details.get("correction_case_id"),
         effective_visit_id=uuid.UUID(effective) if effective else None,
+        association_hold=schemas.AssociationHoldOut.model_validate(hold) if hold else None,
         association=(
             schemas.RecoveryAssociationOut.model_validate(association) if association else None
         ),

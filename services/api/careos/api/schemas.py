@@ -500,6 +500,46 @@ class RecoveryIntegrityHistoryPage(BaseModel):
     next_before_sequence: int | None
 
 
+AssociationSafetyStatus = Literal["pending", "upheld", "withdrawn"]
+
+
+class AssociationHoldRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    request_reference: uuid.UUID
+    rationale: str = Field(min_length=1, max_length=1000)
+    review_only_acknowledged: Literal[True]
+
+
+class AssociationHoldDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    hold_id: uuid.UUID
+    outcome: Literal["upheld", "withdrawn"]
+    rationale: str = Field(min_length=1, max_length=1000)
+    review_only_acknowledged: Literal[True]
+
+
+class AssociationHoldOut(BaseModel):
+    hold_id: uuid.UUID
+    sequence: int
+    visit_id: uuid.UUID
+    status: AssociationSafetyStatus
+    request: AssociationHoldRequest
+    requested_by_user_id: uuid.UUID
+    requested_at: datetime
+    decision: AssociationHoldDecision | None
+    decided_by_user_id: uuid.UUID | None
+    decided_at: datetime | None
+
+
+class AssociationHoldPage(BaseModel):
+    items: list[AssociationHoldOut]
+    next_before_sequence: int | None
+
+
+class AssociationHoldReceipt(BaseModel):
+    hold_id: uuid.UUID
+
+
 class RecoveryAssociationReceipt(BaseModel):
     request_id: uuid.UUID
 
@@ -517,6 +557,7 @@ class OfflineRecoveryCase(BaseModel):
     correction_case_id: uuid.UUID | None = None
     effective_visit_id: uuid.UUID | None = None
     association: RecoveryAssociationOut | None = None
+    association_hold: AssociationHoldOut | None = None
 
 
 class CorrectionProposal(BaseModel):
@@ -580,6 +621,7 @@ class CorrectionPage(BaseModel):
 
 
 class CorrectionCase(BaseModel):
+    association_safety_status: AssociationSafetyStatus | None = None
     case_id: uuid.UUID
     source_case_id: uuid.UUID
     source_kind: Literal["recovery", "dispute"]
@@ -603,6 +645,7 @@ class CorrectionReceipt(BaseModel):
 
 
 class ReconciliationSource(BaseModel):
+    association_safety_status: AssociationSafetyStatus | None = None
     source_case_id: uuid.UUID
     source_kind: Literal["recovery", "dispute"]
     closed: bool

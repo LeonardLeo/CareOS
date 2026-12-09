@@ -81,8 +81,7 @@ async def _snapshot(
     blockers: set[str] = set()
     if len(rows) > MAX_SOURCES:
         blockers.add("source_limit_exceeded")
-    if not rows:
-        blockers.add("no_linked_sources")
+    active_sources = 0
     sources: list[dict[str, Any]] = []
     eligible: list[str] = []
     pairs: set[tuple[datetime, datetime]] = set()
@@ -90,10 +89,41 @@ async def _snapshot(
     audit_refs: list[dict[str, Any]] = []
     for source, original in rows[:MAX_SOURCES]:
         recovery = source.rule_key == offline_recovery.RULE
+        safety = (
+            await offline_recovery.association_safety_status(session, principal, source)
+            if recovery
+            else None
+        )
+        if safety == "pending":
+            blockers.add("association_safety_hold")
+        elif safety == "withdrawn":
+            # Preserve historical linkage in the view, but exclude it from candidate selection.
+            sources.append(
+                {
+                    "source_case_id": str(source.id),
+                    "source_kind": "recovery",
+                    "closed": source.resolved_at is not None,
+                    "disposition": source.details.get("recovery_disposition"),
+                    "correction_case_id": source.details.get("correction_case_id"),
+                    "correction_revision": None,
+                    "review_status": None,
+                    "proposed_clock_in": None,
+                    "proposed_clock_out": None,
+                    "baseline_current": None,
+                    "requested_by_user_id": None,
+                    "association_safety_status": safety,
+                }
+            )
+            audit_refs.append(
+                {"source_audit_id": str(original.id), "withdrawn": True}
+            )
+            continue
+        active_sources += 1
         if recovery and source.details.get("association_pending_id"):
             blockers.add("pending_association")
         elif (
             recovery
+            and safety != "pending"
             and await offline_recovery.effective_visit(session, principal, source, original) != ref
         ):
             blockers.add("inconsistent_revision")
@@ -190,8 +220,12 @@ async def _snapshot(
                             blockers.add("stale_endorsement")
                         elif decided is not None:
                             eligible.append(current_id)
+        if safety is not None:
+            item["association_safety_status"] = safety
         sources.append(item)
         audit_refs.append(provenance)
+    if not active_sources:
+        blockers.add("no_linked_sources")
     # Rejected candidate links disappear from the source set, but their audit history
     # must prevent an older reconciliation snapshot from becoming current again.
     association_count = (
@@ -203,6 +237,8 @@ async def _snapshot(
                     [
                         AuditAction.evv_recovery_association_requested.value,
                         AuditAction.evv_recovery_association_decided.value,
+                        AuditAction.evv_association_hold_requested.value,
+                        AuditAction.evv_association_hold_decided.value,
                     ]
                 ),
                 AuditLog.after_state["visit_id"].as_string() == ref,

@@ -106,7 +106,7 @@ async def request(
     ).scalar_one()
     if case.resolved_at is not None or case.details.get("correction_case_id"):
         raise ConflictError("Only open recovery reports can be associated")
-    if await offline_recovery.effective_visit(session, principal, case, original):
+    if await offline_recovery.historical_visit(session, principal, case, original):
         raise ConflictError("An existing visit association cannot be replaced")
     if case.details.get("association_pending_id"):
         raise ConflictError("A candidate association already awaits review")

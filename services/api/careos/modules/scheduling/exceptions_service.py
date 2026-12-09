@@ -112,6 +112,11 @@ async def resolve_exception(
     if exception.rule_key == "evv.offline_recovery_required":
         if exception.details.get("association_pending_id"):
             raise ConflictError("Complete the pending association review before closure")
+        safety = await offline_recovery.association_safety_status(session, principal, exception)
+        if safety == "pending":
+            raise ConflictError("Resolve the association safety hold before closure")
+        if safety == "withdrawn" and recovery_disposition == "referred_for_correction":
+            raise ConflictError("Withdrawn association cannot be referred for correction")
         if recovery_disposition not in {
             "external_followup",
             "evidence_unavailable",
@@ -147,7 +152,7 @@ async def resolve_exception(
             raise ConflictError("Original evidence report is unavailable")
         state = original.after_state or {}
         visit_ref = (
-            await offline_recovery.effective_visit(session, principal, exception, original)
+            await offline_recovery.historical_visit(session, principal, exception, original)
             if recovery
             else state.get("visit_id")
         )

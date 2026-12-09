@@ -128,9 +128,12 @@ async def _baseline(
 async def _check_recovery_integrity(
     session: AsyncSession, principal: Principal, source: ComplianceException
 ) -> None:
-    if source.rule_key == offline_recovery.RULE and await recovery_integrity.referral_blocked(
-        session, principal, source
-    ):
+    if source.rule_key != offline_recovery.RULE:
+        return
+    safety = await offline_recovery.association_safety_status(session, principal, source)
+    if safety in {"pending", "withdrawn"}:
+        raise ConflictError("Association safety concerns block correction review")
+    if await recovery_integrity.referral_blocked(session, principal, source):
         raise ConflictError("Recovery artifact integrity concerns block correction review")
 
 
@@ -265,7 +268,16 @@ async def read(
         entity_type=ENTITY,
         entity_id=_audit_id(case),
     )
+    source = await session.get(ComplianceException, case.entity_id)
+    if source is None or source.agency_id != principal.agency_id:
+        raise ConflictError("Original source is unavailable")
+    safety = (
+        await offline_recovery.association_safety_status(session, principal, source)
+        if source.rule_key == offline_recovery.RULE
+        else None
+    )
     return {
+        "association_safety_status": safety,
         "case_id": case.id,
         "source_case_id": case.entity_id,
         "source_kind": state["source_kind"],

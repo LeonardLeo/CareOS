@@ -21,7 +21,7 @@ ENTITY = "offline_recovery_report"
 WRITERS = frozenset({Role.owner_admin, Role.scheduler, Role.clinical_supervisor})
 
 
-async def effective_visit(
+async def historical_visit(
     session: AsyncSession, principal: Principal, case: ComplianceException, original: AuditLog
 ) -> str | None:
     initial = (original.after_state or {})["report"]["visit_id"]
@@ -67,6 +67,46 @@ async def effective_visit(
     ):
         raise ConflictError("Recovery association provenance check failed")
     return str(linked)
+
+
+async def association_safety_status(
+    session: AsyncSession, principal: Principal, case: ComplianceException
+) -> str | None:
+    """Validate the current safety pointer against its immutable audit event."""
+    status = case.details.get("association_safety_status")
+    event_id = case.details.get("association_safety_event_id")
+    if status is None and event_id is None:
+        return None
+    if status not in {"pending", "upheld", "withdrawn"} or not event_id:
+        raise ConflictError("Association safety state is inconsistent")
+    action = (
+        AuditAction.evv_association_hold_requested
+        if status == "pending"
+        else AuditAction.evv_association_hold_decided
+    )
+    event = (
+        await session.execute(
+            select(AuditLog).where(
+                AuditLog.agency_id == principal.agency_id,
+                AuditLog.entity_type == ENTITY,
+                AuditLog.entity_id == case.entity_id,
+                AuditLog.id == uuid.UUID(event_id),
+                AuditLog.action == action.value,
+            )
+        )
+    ).scalar_one_or_none()
+    if event is None or (event.after_state or {}).get("status") != status:
+        raise ConflictError("Association safety audit is inconsistent")
+    return str(status)
+
+
+async def effective_visit(
+    session: AsyncSession, principal: Principal, case: ComplianceException, original: AuditLog
+) -> str | None:
+    status = await association_safety_status(session, principal, case)
+    if status in {"pending", "withdrawn"}:
+        return None
+    return await historical_visit(session, principal, case, original)
 
 
 async def report(
