@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+
+const base = "http://127.0.0.1:3100";
+const output = "workforce-browser-artifacts";
+const browser = await chromium.launch({ headless: true });
+const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, locale: "en-US" });
+await context.addCookies([
+  { name: "careos_access", value: process.env.WORKFORCE_BROWSER_SESSION, url: base, httpOnly: true },
+  { name: "careos_locale", value: "en", url: base },
+]);
+const page = await context.newPage();
+const errors = [];
+page.on("pageerror", error => errors.push(error.message));
+const screenshot = (suffix) => page.screenshot({ path: `${output}/assisted-recovery-${suffix}.png`, fullPage: true });
+try {
+  await page.goto(base + "/exceptions");
+  await page.getByRole("link", { name: "Record recovery report" }).click();
+  await page.getByRole("heading", { name: "Record recovery report" }).waitFor();
+  await page.getByLabel("Office case reference", { exact: true }).fill("SYNTHETIC-RECOVERY-01");
+  await page.getByLabel("Reason assistance is needed").selectOption("unlinked_evidence");
+  await page.getByLabel("Recovery context and next steps").fill("Preserve device; arrange authorized inspection.");
+  await screenshot("desktop-intake");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const submit = page.getByRole("button", { name: "Record recovery report" });
+  const bounds = await submit.boundingBox();
+  assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 391);
+  await screenshot("mobile-intake");
+  await page.getByLabel("I understand this is an unverified staff report, not accepted evidence.").check();
+  await submit.click();
+  await page.waitForURL(/\/exceptions\/recovery\/[a-f0-9-]{36}$/);
+  const caseUrl = page.url();
+  await page.getByRole("heading", { name: "Assisted offline evidence recovery" }).waitFor();
+  await page.getByText("synthetic-recovery-01", { exact: true }).waitFor();
+  assert.equal(await page.getByText("Not established", { exact: true }).count(), 2);
+  await screenshot("mobile-report");
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await screenshot("desktop-report");
+  await page.getByLabel("What was done?", { exact: true }).fill("Authorized office follow-up arranged.");
+  await page.getByRole("button", { name: "Document outcome and close report" }).click();
+  await page.waitForURL("**/exceptions?resolved=*");
+  await page.goto(caseUrl);
+  await page.getByText("Report closed administratively. This does not establish recovery or change accepted EVV.", { exact: true }).waitFor();
+  await screenshot("closed");
+  assert.deepEqual(errors, []);
+  console.log("Assisted recovery browser journey passed: unlinked report, review, and closure.");
+} catch (error) {
+  await screenshot("failure");
+  throw error;
+} finally {
+  await browser.close();
+}

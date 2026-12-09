@@ -27,7 +27,7 @@ export default async function NewRecoveryPage({ searchParams }: {
         <form method="post" action="/api/exceptions/recovery" className="stack">
           <div className="field">
             <label className="field__label" htmlFor="office-reference">{t("recoveryReference")}</label>
-            <input className="field__input" id="office-reference" name="office_reference" required minLength={8} maxLength={80} pattern="[A-Za-z0-9._\\-]+" autoComplete="off" aria-describedby="office-reference-help" />
+            <input className="field__input" id="office-reference" name="office_reference" required minLength={8} maxLength={80} autoComplete="off" aria-describedby="office-reference-help" />
             <p id="office-reference-help" className="muted small">{t("recoveryReferenceHelp")}</p>
           </div>
           <div className="field">

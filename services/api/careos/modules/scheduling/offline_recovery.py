@@ -91,9 +91,7 @@ async def report(
         )
 
     assert outcome.record is not None
-    await idempotency.complete(
-        session, outcome.record, status=201, body={"case_id": str(case_id)}
-    )
+    await idempotency.complete(session, outcome.record, status=201, body={"case_id": str(case_id)})
     return case_id
 
 

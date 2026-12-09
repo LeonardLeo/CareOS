@@ -1,5 +1,6 @@
 """Staff recovery intake never authenticates old evidence or changes care records."""
 
+import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
@@ -8,11 +9,16 @@ from careos.core.audit import AuditAction
 from careos.db.session import tenant_session
 from careos.modules.agency.models import Role
 from careos.modules.audit.models import AuditLog
-from careos.modules.scheduling.models import ComplianceException, EVVRecord, ScheduledVisit, VisitStatus
+from careos.modules.scheduling.models import (
+    ComplianceException,
+    EVVRecord,
+    ScheduledVisit,
+    VisitStatus,
+)
 from tests.conftest import TenantFixture, make_client_with_plan
 
 
-async def make_visit(tenant: TenantFixture):
+async def make_visit(tenant: TenantFixture) -> uuid.UUID:
     _, plan = await make_client_with_plan(tenant, service_code=None)
     start = datetime.now(UTC) + timedelta(days=1)
     async with tenant_session(tenant.agency_id) as session:
@@ -103,27 +109,30 @@ async def test_recovery_without_identity_is_audited_and_idempotent(
     assert detail.json()["resolved_at"] is not None
 
     async with tenant_session(tenant_a.agency_id) as session:
-        cases = (
+        cases_result = (
             await session.execute(
                 select(ComplianceException).where(
                     ComplianceException.rule_key == "evv.offline_recovery_required"
                 )
             )
-        ).scalars().all()
+        )
+        cases = cases_result.scalars().all()
         assert len(cases) == 1
         assert cases[0].details["report_status"] == "unverified"
         assert "note" not in cases[0].details
-        reports = (
+        reports_result = (
             await session.execute(
                 select(AuditLog).where(AuditLog.action == AuditAction.evv_recovery_reported.value)
             )
-        ).scalars().all()
+        )
+        reports = reports_result.scalars().all()
         assert len(reports) == 1
-        reads = (
+        reads_result = (
             await session.execute(
                 select(AuditLog).where(AuditLog.action == AuditAction.evv_recovery_viewed.value)
             )
-        ).scalars().all()
+        )
+        reads = reads_result.scalars().all()
         assert len(reads) == 2 and all(row.is_phi_access for row in reads)
         assert (await session.execute(select(EVVRecord))).scalar_one_or_none() is None
 

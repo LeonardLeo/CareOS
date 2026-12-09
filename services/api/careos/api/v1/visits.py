@@ -751,9 +751,7 @@ async def read_offline_recovery_case(
     ),
     session: AsyncSession = Depends(db_session),
 ) -> schemas.OfflineRecoveryCase:
-    case, entry = await offline_recovery.read_case(
-        session, principal=principal, case_id=case_id
-    )
+    case, entry = await offline_recovery.read_case(session, principal=principal, case_id=case_id)
     state = entry.after_state or {}
     assert entry.actor_user_id is not None
     return schemas.OfflineRecoveryCase(

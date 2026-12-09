@@ -10,9 +10,11 @@ import httpx
 from sqlalchemy import select
 
 from careos.config import get_settings
+from careos.core.audit import AuditAction
 from careos.core.security import create_token
 from careos.db.session import tenant_session
 from careos.modules.agency.models import Role
+from careos.modules.audit.models import AuditLog
 from careos.modules.credentialing.models import Caregiver, EmploymentStatus, ExclusionCheckStatus
 from careos.modules.scheduling.models import (
     ComplianceException,
@@ -284,6 +286,34 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                         "clock_in",
                         "clock_out",
                     }
+            recovery_browser = await asyncio.create_subprocess_exec(
+                "node", "scripts/check-offline-recovery-browser.mjs", cwd=WEB, env=env
+            )
+            processes.append(recovery_browser)
+            assert await asyncio.wait_for(recovery_browser.wait(), timeout=120) == 0
+            async with tenant_session(tenant_a.agency_id) as session:
+                case = (
+                    await session.execute(
+                        select(ComplianceException).where(
+                            ComplianceException.rule_key == "evv.offline_recovery_required"
+                        )
+                    )
+                ).scalar_one()
+                assert case.resolved_at is not None
+                assert case.details["report_status"] == "unverified"
+                entry = (
+                    await session.execute(
+                        select(AuditLog).where(
+                            AuditLog.action == AuditAction.evv_recovery_reported.value
+                        )
+                    )
+                ).scalar_one()
+                assert entry.after_state is not None
+                assert entry.after_state["report"]["visit_id"] is None
+                assert entry.after_state["report"]["device_action_reference"] is None
+                assert (
+                    await session.execute(select(EVVRecord))
+                ).scalar_one_or_none() is None
         except Exception:
             # Disposable synthetic data only. Include server diagnostics on failed CI runs.
             print((tmp_path / "api.log").read_text()[-8000:])
