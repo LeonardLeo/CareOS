@@ -135,6 +135,8 @@ export interface QueueRequest {
   captureMethod: CaptureMethod;
   geo: GeoPoint | null;
   exceptionReason?: string | null;
+  /** Capture-time account, before asynchronous GPS lookup. */
+  captureOwner?: string;
 }
 
 export interface SyncSummary {
@@ -157,7 +159,7 @@ export class Outbox {
    * which is when it is stored, not when it is sent.
    */
   async queue(request: QueueRequest): Promise<OutboxAction> {
-    const owner = this.ownerScope?.();
+    const owner = request.captureOwner ?? this.ownerScope?.();
     if (this.ownerScope && !owner) throw new Error("Sign in to record care evidence");
     const action: OutboxAction = {
       clientLocalUuid: this.newUuid(),
