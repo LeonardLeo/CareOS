@@ -59,7 +59,7 @@ try {
   await page.locator("#available").selectOption("false");
   await page.getByRole("button", { name: "Add interval", exact: true }).click();
   await page.getByText("Availability updated. Existing assignments were not changed.").waitFor();
-  await page.getByRole("cell", { name: "Unavailable", exact: true }).waitFor();
+  await page.locator('[data-availability="unavailable"]').waitFor();
   await fit();
   await page.screenshot({ path: output + "/availability-desktop.png", fullPage: true });
   await checkException("Assignment eligibility changed", true);
@@ -128,6 +128,9 @@ try {
   assert.equal(marks[1].left, 0);
   assert.ok(Math.abs(marks[1].width - 3 / 24 * 100) < .01);
   assert.notEqual(marks[0].top, await simultaneous.first().evaluate(el => parseFloat(el.style.top)));
+  const fillAction = page.locator(".gap-list__item .button").first();
+  const fillBounds = await fillAction.boundingBox();
+  assert.ok(fillBounds && fillBounds.x >= 0 && fillBounds.x + fillBounds.width <= 391, "Fill shift action must fit on mobile");
   await page.screenshot({ path: output + "/timeline-mobile.png", fullPage: true });
   await page.setViewportSize({ width: 1440, height: 960 });
   await fit();
@@ -185,6 +188,7 @@ try {
 
   await page.goto(base + "/availability?caregiver=" + caregiver);
   await heading("Availability");
+  await page.locator("#weekly-pattern-panel > summary").click();
   const series = page.locator('form').filter({ has: page.locator("#series-first") });
   const save = series.getByRole("button", { name: "Save weekly intervals" });
   assert.ok(await save.isDisabled());
@@ -202,9 +206,10 @@ try {
   await page.screenshot({ path: output + "/weekly-pattern-desktop.png", fullPage: true });
   await save.click();
   await page.getByText("Availability updated. Existing assignments were not changed.").waitFor();
-  assert.equal(await page.getByRole("cell", { name: "Available", exact: true }).count(), 2);
-  assert.equal(await page.getByRole("cell", { name: "Unavailable", exact: true }).count(), 1);
+  assert.equal(await page.locator('[data-availability="available"]').count(), 2);
+  assert.equal(await page.locator('[data-availability="unavailable"]').count(), 1);
   // Repeating the same pattern must not overwrite or duplicate existing windows.
+  await page.locator("#weekly-pattern-panel > summary").click();
   await series.locator("#series-first").fill(process.env.WORKFORCE_SERIES_FIRST);
   await series.locator("#series-last").fill(process.env.WORKFORCE_SERIES_LAST);
   await series.locator(`input[name="weekday"][value="${process.env.WORKFORCE_SERIES_WEEKDAY}"]`).check();
@@ -213,6 +218,8 @@ try {
   await series.getByText(/This pattern overlaps recorded availability/).waitFor();
   assert.ok(await save.isDisabled());
   await page.screenshot({ path: output + "/weekly-pattern-conflict.png", fullPage: true });
+  await page.locator("#weekly-pattern-panel > summary").click();
+  await page.locator("#leave-panel > summary").click();
   const leave = page.locator("form").filter({ has: page.locator("#leave-start") });
   const saveLeave = leave.getByRole("button", { name: "Record absence" });
   const absenceStart = process.env.WORKFORCE_SERIES_FIRST + "T23:00";
@@ -227,8 +234,8 @@ try {
   await leave.getByRole("checkbox").check();
   await saveLeave.click();
   await page.getByText("Availability updated. Existing assignments were not changed.").waitFor();
-  assert.equal(await page.getByRole("cell", { name: "Available", exact: true }).count(), 3);
-  assert.equal(await page.getByRole("cell", { name: "Unavailable", exact: true }).count(), 2);
+  assert.equal(await page.locator('[data-availability="available"]').count(), 3);
+  assert.equal(await page.locator('[data-availability="unavailable"]').count(), 2);
   const stale = await context.request.post(base + "/api/availability", {
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     data: new URLSearchParams({ caregiver, expected: staleSnapshot, operation: "leave", start: absenceStart, end: absenceEnd, confirmed: "yes" }).toString(),
@@ -237,8 +244,8 @@ try {
   assert.equal(stale.status(), 303);
   assert.match(stale.headers().location, /error=1/);
   await page.reload();
-  assert.equal(await page.getByRole("cell", { name: "Available", exact: true }).count(), 3);
-  assert.equal(await page.getByRole("cell", { name: "Unavailable", exact: true }).count(), 2);
+  assert.equal(await page.locator('[data-availability="available"]').count(), 3);
+  assert.equal(await page.locator('[data-availability="unavailable"]').count(), 2);
   await fit();
   await page.screenshot({ path: output + "/absence-override-desktop.png", fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -248,6 +255,9 @@ try {
   await heading("Disponibilidad");
   assert.equal(await page.locator("html").getAttribute("lang"), "es");
   await fit();
+  const removeAction = page.locator(".availability-record form .button").first();
+  const removeBounds = await removeAction.boundingBox();
+  assert.ok(removeBounds && removeBounds.x >= 0 && removeBounds.x + removeBounds.width <= 391, "Remove interval action must fit on mobile");
   await page.screenshot({ path: output + "/availability-spanish-mobile.png", fullPage: true });
   assert.deepEqual(errors, []);
   console.log("Workforce browser checks passed; twenty screenshots captured.");
