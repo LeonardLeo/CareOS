@@ -301,3 +301,180 @@ async def test_concurrent_proposals_and_decisions_are_serialized(
         )
         assert len(entries.scalars().all()) == 1
     assert await evv_snapshot(tenant_a, evv_id) == before
+
+
+async def test_superseded_decision_remains_historical_and_requires_new_review(
+    client, tenant_a: TenantFixture, tenant_b: TenantFixture
+) -> None:
+    headers = tenant_a.headers(Role.scheduler)
+    owner = tenant_a.headers()
+    auditor = tenant_a.headers(Role.auditor)
+    reviewer_id = await make_reviewer(tenant_a)
+    reviewer = {"Authorization": f"Bearer {tenant_a.token(Role.clinical_supervisor, reviewer_id)}"}
+    visit_id, evv_id, start = await make_completed_visit(tenant_a)
+    before = await evv_snapshot(tenant_a, evv_id)
+    source_id = await make_source(client, headers, visit_id)
+    await close_source(client, headers, source_id)
+    original = proposal(start)
+    create = f"/v1/compliance-exceptions/{source_id}/correction"
+    response = await client.post(create, headers=headers, json=original)
+    assert response.status_code == 201, response.text
+    first = response.json()["case_id"]
+    url = f"/v1/correction-cases/{first}"
+    decision = {
+        "outcome": "endorsed_for_external_review",
+        "note": "Original independent assessment.",
+        "review_only_acknowledged": True,
+    }
+    approved = await client.post(url + "/decision", headers=reviewer, json=decision)
+    assert approved.status_code == 200, approved.text
+    replacement = {
+        "proposal": {**proposal(start), "reason": "New supporting reference CASE-002."},
+        "supersession_reason": "Additional information received after original review.",
+    }
+    for role in (Role.scheduler, Role.auditor, Role.caregiver, Role.billing_rcm):
+        denied = await client.post(
+            url + "/supersede", headers=tenant_a.headers(role), json=replacement
+        )
+        assert denied.status_code == 403
+    denied = await client.post(url + "/supersede", headers=tenant_b.headers(), json=replacement)
+    assert denied.status_code == 404
+    no_change = await client.post(
+        url + "/supersede",
+        headers=owner,
+        json={
+            **replacement,
+            "proposal": {**original, "request_reference": str(uuid.uuid4())},
+        },
+    )
+    assert no_change.status_code == 409
+    blank = await client.post(
+        url + "/supersede", headers=owner, json={**replacement, "supersession_reason": " "}
+    )
+    assert blank.status_code == 422
+
+    revised = await client.post(url + "/supersede", headers=owner, json=replacement)
+    assert revised.status_code == 201, revised.text
+    second = revised.json()["case_id"]
+    assert first != second
+    replay = await client.post(url + "/supersede", headers=owner, json=replacement)
+    assert replay.status_code == 201 and replay.json() == revised.json()
+    different = await client.post(
+        url + "/supersede", headers=owner, json={**replacement, "supersession_reason": "Changed"}
+    )
+    assert different.status_code == 409
+
+    historical = (await client.get(url, headers=auditor)).json()
+    assert historical["review_status"] == "superseded"
+    assert historical["revision"] == 1
+    assert historical["decision"] == decision
+    assert historical["decided_by_user_id"] == str(reviewer_id)
+    assert historical["superseded_by_case_id"] == second
+    assert historical["applied"] is False
+    current_url = f"/v1/correction-cases/{second}"
+    current = (await client.get(current_url, headers=auditor)).json()
+    assert current["revision"] == 2
+    assert current["review_status"] == "pending"
+    assert current["previous_case_id"] == first
+    assert current["decision"] is None
+    assert current["supersession_reason"] == replacement["supersession_reason"]
+    assert current["baseline"] == historical["baseline"]
+    assert current["proposal"] == replacement["proposal"]
+    assert current["applied"] is False
+    denied = await client.post(current_url + "/decision", headers=owner, json=decision)
+    assert denied.status_code == 403
+    source = (await client.get(f"/v1/offline-recovery-cases/{source_id}", headers=auditor)).json()
+    assert source["correction_case_id"] == second
+
+    register = "/v1/correction-cases"
+    rows = await client.get(
+        register, headers=auditor, params={"status": "all", "reference": source_id}
+    )
+    assert rows.status_code == 200, rows.text
+    items = rows.json()["items"]
+    assert {item["case_id"] for item in items} == {first, second}
+    assert all("proposal" not in item and "baseline" not in item for item in items)
+    rows = await client.get(register, headers=auditor, params={"reference": source_id})
+    assert [item["case_id"] for item in rows.json()["items"]] == [second]
+    rows = await client.get(
+        register, headers=auditor, params={"status": "superseded", "reference": source_id}
+    )
+    assert [item["case_id"] for item in rows.json()["items"]] == [first]
+    rows = await client.get(register, headers=tenant_b.headers(), params={"status": "all"})
+    assert rows.json()["items"] == []
+    rows = await client.get(register, headers=tenant_a.headers(Role.caregiver))
+    assert rows.status_code == 403
+
+    # A replacement cannot reuse an older request reference in the same chain.
+    reused = await client.post(
+        current_url + "/supersede",
+        headers=owner,
+        json={**replacement, "proposal": {**original, "reason": "Changed again"}},
+    )
+    assert reused.status_code == 409
+    reviewed = await client.post(current_url + "/decision", headers=reviewer, json=decision)
+    assert reviewed.status_code == 200, reviewed.text
+    assert await evv_snapshot(tenant_a, evv_id) == before
+    async with tenant_session(tenant_a.agency_id) as session:
+        entries = await session.execute(
+            select(AuditLog).where(AuditLog.action == AuditAction.evv_correction_superseded.value)
+        )
+        assert len(entries.scalars().all()) == 1
+
+
+async def test_competing_replacements_and_stale_pending_revision(
+    client, tenant_a: TenantFixture
+) -> None:
+    owner = tenant_a.headers()
+    reviewer_id = await make_reviewer(tenant_a)
+    reviewer = {"Authorization": f"Bearer {tenant_a.token(Role.clinical_supervisor, reviewer_id)}"}
+    visit_id, evv_id, start = await make_completed_visit(tenant_a)
+    source_id = await make_source(client, owner, visit_id)
+    await close_source(client, owner, source_id)
+    original = proposal(start)
+    response = await client.post(
+        f"/v1/compliance-exceptions/{source_id}/correction", headers=owner, json=original
+    )
+    assert response.status_code == 201
+    first = response.json()["case_id"]
+    url = f"/v1/correction-cases/{first}"
+    async with tenant_session(tenant_a.agency_id) as session:
+        evv = await session.get(EVVRecord, evv_id)
+        assert evv is not None
+        evv.transmission_attempts += 1
+    before = await evv_snapshot(tenant_a, evv_id)
+    replacement = {
+        "proposal": {**original, "request_reference": str(uuid.uuid4())},
+        "supersession_reason": "Refresh changed baseline.",
+    }
+    other = {**replacement, "proposal": proposal(start)}
+    first_result, second_result = await asyncio.gather(
+        client.post(url + "/supersede", headers=owner, json=replacement),
+        client.post(url + "/supersede", headers=owner, json=other),
+    )
+    assert sorted([first_result.status_code, second_result.status_code]) == [201, 409]
+    winner = first_result if first_result.status_code == 201 else second_result
+    second = winner.json()["case_id"]
+    decision = {
+        "outcome": "endorsed_for_external_review",
+        "note": "Review refreshed baseline.",
+        "review_only_acknowledged": True,
+    }
+    obsolete = await client.post(url + "/decision", headers=reviewer, json=decision)
+    assert obsolete.status_code == 409
+    reviewed = await client.post(
+        f"/v1/correction-cases/{second}/decision", headers=reviewer, json=decision
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    assert await evv_snapshot(tenant_a, evv_id) == before
+    old = (await client.get(url, headers=owner)).json()
+    assert old["review_status"] == "superseded" and old["decision"] is None
+    rows = await client.get(
+        "/v1/correction-cases", headers=owner, params={"status": "all", "limit": 1}
+    )
+    assert rows.json()["has_more"] and len(rows.json()["items"]) == 1
+    next_page = await client.get(
+        "/v1/correction-cases", headers=owner, params={"status": "all", "limit": 1, "offset": 1}
+    )
+    assert next_page.json()["items"][0]["case_id"] != rows.json()["items"][0]["case_id"]
+    assert not next_page.json()["has_more"]

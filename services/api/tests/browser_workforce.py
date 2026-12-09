@@ -309,16 +309,21 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
             processes.append(correction_browser)
             assert await asyncio.wait_for(correction_browser.wait(), timeout=120) == 0
             async with tenant_session(tenant_a.agency_id) as session:
-                correction = (
+                corrections = (
                     await session.execute(
                         select(ComplianceException).where(
                             ComplianceException.rule_key == "evv.correction_review_required"
                         )
                     )
-                ).scalar_one()
-                assert correction.resolved_by_user_id == reviewer_id
-                assert correction.details["review_status"] == "endorsed_for_external_review"
-                assert correction.entity_id == source_id
+                ).scalars().all()
+                assert len(corrections) == 2
+                old, current = sorted(corrections, key=lambda row: row.details["revision"])
+                assert old.details["review_status"] == "superseded"
+                assert old.details["superseded_by_case_id"] == str(current.id)
+                assert current.details["previous_case_id"] == str(old.id)
+                assert current.resolved_by_user_id == reviewer_id
+                assert current.details["review_status"] == "endorsed_for_external_review"
+                assert old.entity_id == current.entity_id == source_id
                 visit = await session.get(ScheduledVisit, dispute_id)
                 assert visit is not None and visit.status == VisitStatus.assigned
                 assert visit.caregiver_id == original_id
