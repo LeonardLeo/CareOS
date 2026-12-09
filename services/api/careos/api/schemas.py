@@ -317,6 +317,7 @@ class OfflineEvidenceReview(BaseModel):
     caregiver_id: uuid.UUID
     submitted_at: datetime
     evidence: OfflineEvidenceRequest
+    received_assignment_epoch: int | None = None
     resolved_at: datetime | None
     resolution_note: str | None
 

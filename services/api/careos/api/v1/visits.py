@@ -249,7 +249,10 @@ async def my_visits(
         (
             await session.execute(
                 select(
-                    ScheduledVisit, CarePlan, Client, EVVRecord,
+                    ScheduledVisit,
+                    CarePlan,
+                    Client,
+                    EVVRecord,
                     assignment_epoch.assignment_epoch_expression(),
                 )
                 .join(CarePlan, CarePlan.id == ScheduledVisit.care_plan_id)
@@ -744,6 +747,7 @@ async def read_offline_evidence(
         caregiver_id=uuid.UUID(state["caregiver_id"]),
         submitted_at=entry.occurred_at,
         evidence=schemas.OfflineEvidenceRequest.model_validate(state["evidence"]),
+        received_assignment_epoch=state.get("current_assignment_epoch"),
         resolved_at=case.resolved_at,
         resolution_note=case.details.get("resolution_note"),
     )

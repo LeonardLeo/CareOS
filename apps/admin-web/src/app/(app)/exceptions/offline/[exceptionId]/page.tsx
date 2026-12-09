@@ -28,6 +28,10 @@ export default async function OfflineEvidencePage({ params }: {
       [t("offlineReviewReference"), review.receipt_id],
       [t("offlineReviewVisit"), review.visit_id],
       [t("offlineReviewCaregiver"), review.caregiver_id],
+      [t("offlineReviewEpoch"), evidence.assignment_epoch == null
+        ? t("offlineReviewEpochUnknown") : String(evidence.assignment_epoch)],
+      [t("offlineReviewReceivedEpoch"), review.received_assignment_epoch == null
+        ? t("offlineReviewEpochUnknown") : String(review.received_assignment_epoch)],
     ];
     return (
       <>
@@ -44,6 +48,7 @@ export default async function OfflineEvidencePage({ params }: {
               </div>
             ))}
           </dl>
+          <p className="muted small">{t("offlineReviewEpochExplanation")}</p>
         </Card>
         <Card title={t("resolutionNote")}>
           {review.resolved_at ? <>

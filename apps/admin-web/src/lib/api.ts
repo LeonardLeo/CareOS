@@ -404,6 +404,7 @@ export interface OfflineEvidenceReview {
   visit_id: string;
   caregiver_id: string;
   submitted_at: string;
+  received_assignment_epoch?: number | null;
   evidence: {
     kind: "clock_in" | "clock_out";
     timestamp: string;
@@ -411,6 +412,7 @@ export interface OfflineEvidenceReview {
     geo: { lat: number; lng: number } | null;
     exception_reason: string | null;
     client_local_uuid: string;
+    assignment_epoch?: number | null;
   };
   resolved_at: string | null;
   resolution_note: string | null;
