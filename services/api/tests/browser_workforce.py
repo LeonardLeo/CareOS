@@ -303,6 +303,7 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                 ).scalar_one()
                 assert case.resolved_at is not None
                 assert case.details["report_status"] == "unverified"
+                assert case.details["recovery_disposition"] == "external_followup"
                 entry = (
                     await session.execute(
                         select(AuditLog).where(

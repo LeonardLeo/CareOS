@@ -100,12 +100,19 @@ async def test_recovery_without_identity_is_audited_and_idempotent(
         resolve, headers=tenant_a.headers(Role.auditor), json={"note": "Not permitted"}
     )
     assert forbidden.status_code == 403
-    closed = await client.post(resolve, headers=headers, json={"note": "Escalated externally"})
+    missing = await client.post(resolve, headers=headers, json={"note": "Escalated externally"})
+    assert missing.status_code == 409
+    closed = await client.post(
+        resolve,
+        headers=headers,
+        json={"note": "Escalated externally", "recovery_disposition": "external_followup"},
+    )
     assert closed.status_code == 200, closed.text
     replay = await client.post(path, headers=headers, json=payload)
     assert replay.status_code == 201 and replay.json() == receipt
     detail = await client.get(case_url, headers=headers)
     assert detail.json()["resolution_note"] == "Escalated externally"
+    assert detail.json()["disposition"] == "external_followup"
     assert detail.json()["resolved_at"] is not None
 
     async with tenant_session(tenant_a.agency_id) as session:
@@ -163,4 +170,108 @@ async def test_recovery_visit_link_is_tenant_scoped_and_does_not_change_visit(
         assert visit is not None
         assert visit.caregiver_id == tenant_a.caregiver_id
         assert visit.status == VisitStatus.assigned
+        assert (await session.execute(select(EVVRecord))).scalar_one_or_none() is None
+
+
+
+async def test_recovery_history_filters_and_custody_metadata(
+    client, tenant_a: TenantFixture, tenant_b: TenantFixture
+) -> None:
+    path = "/v1/offline-recovery-cases"
+    headers = tenant_a.headers(Role.scheduler)
+    auditor = tenant_a.headers(Role.auditor)
+    first = await client.post(path, headers=headers, json=report("CASE-1001"))
+    second = await client.post(path, headers=headers, json=report("CASE-1002"))
+    foreign = await client.post(
+        path, headers=tenant_b.headers(Role.scheduler), json=report("CASE-1001")
+    )
+    assert first.status_code == second.status_code == foreign.status_code == 201
+    case_id = first.json()["case_id"]
+    case_url = f"{path}/{case_id}"
+    event_url = case_url + "/events"
+    result = await client.get(path, headers=auditor, params={"status": "all", "limit": 1})
+    assert result.status_code == 200
+    assert result.json()["has_more"]
+    assert len(result.json()["items"]) == 1
+    result = await client.get(
+        path, headers=auditor, params={"status": "all", "reference": "CASE-1001"}
+    )
+    items = result.json()["items"]
+    assert len(items) == 1 and items[0]["case_id"] == case_id
+    assert "note" not in items[0] and "device_action_reference" not in items[0]
+    assert (await client.get(path, headers=tenant_a.headers(Role.caregiver))).status_code == 403
+
+    event = {
+        "event_reference": str(uuid.uuid4()),
+        "kind": "external_artifact_registered",
+        "note": "External approved storage; provenance not verified.",
+        "artifact_reference": "artifact-01",
+        "sha256": "a" * 64,
+        "custodian_reference": "office-01",
+    }
+    transfer = {
+        **event,
+        "event_reference": str(uuid.uuid4()),
+        "kind": "external_transfer_recorded",
+        "custodian_reference": "office-02",
+    }
+    for role in (Role.auditor, Role.caregiver, Role.billing_rcm):
+        denied = await client.post(event_url, headers=tenant_a.headers(role), json=event)
+        assert denied.status_code == 403
+    denied = await client.post(
+        event_url, headers=tenant_b.headers(Role.scheduler), json=event
+    )
+    assert denied.status_code == 404
+    invalid = await client.post(event_url, headers=headers, json={**event, "sha256": "abc"})
+    assert invalid.status_code == 422
+    invalid = await client.post(event_url, headers=headers, json={**event, "raw_data": "test"})
+    assert invalid.status_code == 422
+    invalid = await client.post(event_url, headers=headers, json=transfer)
+    assert invalid.status_code == 409
+    registered = await client.post(event_url, headers=headers, json=event)
+    assert registered.status_code == 201, registered.text
+    replay = await client.post(event_url, headers=headers, json=event)
+    assert replay.status_code == 201 and replay.json() == registered.json()
+    changed = await client.post(event_url, headers=headers, json={**event, "note": "Changed"})
+    assert changed.status_code == 409
+    duplicate = await client.post(
+        event_url, headers=headers, json={**event, "event_reference": str(uuid.uuid4())}
+    )
+    assert duplicate.status_code == 409
+    bad_transfer = await client.post(
+        event_url, headers=headers, json={**transfer, "sha256": "b" * 64}
+    )
+    assert bad_transfer.status_code == 409
+    moved = await client.post(event_url, headers=headers, json=transfer)
+    assert moved.status_code == 201, moved.text
+    detail = await client.get(case_url, headers=auditor)
+    assert detail.status_code == 200
+    assert len(detail.json()["events"]) == 2
+    assert detail.json()["events"][0]["event"]["kind"] == "external_transfer_recorded"
+
+    resolve = f"/v1/compliance-exceptions/{case_id}/resolve"
+    done = await client.post(
+        resolve,
+        headers=headers,
+        json={"note": "External custody logged", "recovery_disposition": "external_followup"},
+    )
+    assert done.status_code == 200, done.text
+    late = await client.post(
+        event_url, headers=headers, json={**transfer, "event_reference": str(uuid.uuid4())}
+    )
+    assert late.status_code == 409
+    replay = await client.post(event_url, headers=headers, json=transfer)
+    assert replay.status_code == 201 and replay.json() == moved.json()
+    closed = await client.get(path, headers=auditor, params={"status": "closed"})
+    assert [item["case_id"] for item in closed.json()["items"]] == [case_id]
+    assert closed.json()["items"][0]["disposition"] == "external_followup"
+    opened = await client.get(path, headers=auditor, params={"status": "open"})
+    assert [item["case_id"] for item in opened.json()["items"]] == [second.json()["case_id"]]
+    async with tenant_session(tenant_a.agency_id) as session:
+        entries = await session.execute(
+            select(AuditLog).where(
+                AuditLog.action == AuditAction.evv_recovery_event_recorded.value
+            )
+        )
+        assert len(entries.scalars().all()) == 2
         assert (await session.execute(select(EVVRecord))).scalar_one_or_none() is None
