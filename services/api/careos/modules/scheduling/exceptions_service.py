@@ -94,6 +94,9 @@ async def resolve_exception(
     if exception.resolved_at is not None:
         raise ConflictError("This exception is already resolved")
 
+    if exception.rule_key == "evv.offline_assignment_dispute" and not (note or "").strip():
+        raise ConflictError("Document the review outcome before closing disputed evidence")
+
     exception.resolved_at = datetime.now(UTC)
     exception.resolved_by_user_id = principal.user_id
     if note:
