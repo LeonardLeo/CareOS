@@ -21,7 +21,7 @@ ENTITY = "evv_visit_reconciliation"
 MAX_SOURCES = 100
 
 
-def _records(principal: Principal, visit_id: uuid.UUID) -> Select[tuple[AuditLog]]:
+def _records(principal: Principal, visit_id: uuid.UUID) -> Select[AuditLog]:
     return select(AuditLog).where(
         AuditLog.agency_id == principal.agency_id,
         AuditLog.entity_type == ENTITY,

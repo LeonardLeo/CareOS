@@ -126,7 +126,7 @@ try {
   await independent.getByText("Decision matches current snapshot", { exact: true }).waitFor();
   await screenshot(independent, "reconciliation-decision");
   await independent.getByRole("link", { name: "Reconciliation decision history" }).click();
-  await independent.getByRole("heading", { name: "Reconciliation decision history", exact: true }).waitFor();
+  await independent.getByRole("heading", { name: "Reconciliation decision history", exact: true, level: 1 }).waitFor();
   await screenshot(independent, "reconciliation-history");
   await independent.getByRole("link", { name: "Inspect recorded decision" }).click();
   await independent.getByRole("heading", { name: "Evidence snapshot at decision time", exact: true }).waitFor();
