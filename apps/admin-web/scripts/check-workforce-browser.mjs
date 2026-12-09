@@ -134,7 +134,7 @@ try {
   await night.first().focus();
   await page.getByRole("tooltip").waitFor();
   await page.keyboard.press("Escape");
-  assert.equal(await page.getByRole("tooltip").count(), 0);
+  await page.getByRole("tooltip").waitFor({ state: "hidden" });
   await page.screenshot({ path: output + "/timeline-desktop.png", fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   const pending = page.getByRole("listitem").filter({ hasText: "Avery Chen" });
