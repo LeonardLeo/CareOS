@@ -94,7 +94,10 @@ async def test_worker_raises_refreshes_and_clears_current_conditions(
                 await session.execute(
                     select(AuditLog).where(
                         AuditLog.action.in_(
-                            (AuditAction.workforce_alert_raised, AuditAction.workforce_alert_resolved)
+                            (
+                                AuditAction.workforce_alert_raised,
+                                AuditAction.workforce_alert_resolved,
+                            )
                         )
                     )
                 )
