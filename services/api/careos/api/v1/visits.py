@@ -128,6 +128,7 @@ async def list_visits(
     caregiver_id: uuid.UUID | None = Query(default=None),
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
+    overlap_window: bool = Query(default=False),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=200),
 ) -> schemas.VisitPage:
@@ -137,7 +138,11 @@ async def list_visits(
     if caregiver_id is not None:
         filters.append(ScheduledVisit.caregiver_id == caregiver_id)
     if date_from is not None:
-        filters.append(func.date(func.timezone("UTC", ScheduledVisit.scheduled_start)) >= date_from)
+        if overlap_window:
+            lower = datetime.combine(date_from, datetime.min.time(), tzinfo=UTC)
+            filters.append(ScheduledVisit.scheduled_end > lower)
+        else:
+            filters.append(func.date(func.timezone("UTC", ScheduledVisit.scheduled_start)) >= date_from)
     if date_to is not None:
         filters.append(func.date(func.timezone("UTC", ScheduledVisit.scheduled_start)) <= date_to)
 
