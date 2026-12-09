@@ -33,9 +33,7 @@ async def _visit(tenant, start, *, status=VisitStatus.assigned):
 
 async def _alerts(tenant, *, include_resolved=False):
     async with tenant_session(tenant.agency_id) as session:
-        query = select(ComplianceException).where(
-            ComplianceException.rule_key.in_(workforce.RULES)
-        )
+        query = select(ComplianceException).where(ComplianceException.rule_key.in_(workforce.RULES))
         if not include_resolved:
             query = query.where(ComplianceException.resolved_at.is_(None))
         return list((await session.execute(query)).scalars().all())
@@ -100,7 +98,9 @@ async def test_worker_raises_refreshes_and_clears_current_conditions(
                         )
                     )
                 )
-            ).scalars().all()
+            )
+            .scalars()
+            .all()
         )
         assert len(entries) == 4
         assert all(e.actor_user_id is None for e in entries)
@@ -176,9 +176,7 @@ async def test_exception_limit_applies_after_urgency_sort(tenant_a: TenantFixtur
         assert [r.id for r in result] == [rows[2].id, rows[3].id]
 
 
-async def test_monitor_catches_recent_unconfirmed_start_on_first_pass(
-    tenant_a: TenantFixture,
-) -> None:
+async def test_monitor_catches_recent_unconfirmed_start_on_first_pass(tenant_a: TenantFixture) -> None:
     now = datetime.now(UTC)
     recent = await _visit(tenant_a, now - timedelta(hours=2))
     await _visit(tenant_a, now - timedelta(days=2))
