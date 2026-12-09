@@ -52,6 +52,23 @@ The exceptions query now sorts by severity and age before applying its limit. Th
 
 Verified predecessor: run 48190076129 passed 574 backend tests and ten of eleven CI jobs; the only failure was independent migration approval. New monitor tests cover worker registration, isolation, deduplication, clearing conditions, persistent warnings, overdue discovery, scan bounds and queue ordering. The first monitor revision (run 48197514181) passed 579 backend tests and the real browser journey, including the mobile confirmation action visibility check. Subsequent changes add recent-overdue and bounded-scan tests, immutable system audit records, and a live-monitor browser journey that checks alert creation and clearance. These later changes require a separate completed regression. Intermediate syntax, formatting and line-length findings were corrected.
 
+## Scheduling geometry and availability tools
+
+The scheduling board uses a full 24-hour UTC axis. Half-open visits are clipped to each day and placed in deterministic non-overlapping tracks, including visits carried into the window from earlier days. GET /v1/visits retains its original start-date semantics by default; the scheduling board opts in to overlapping visits. The schedule includes an expandable readable list, and tooltip labels carry the actual date, segment time and caregiver or unfilled state. The pending-confirmation and gap-fill actions remain separate from the chart.
+
+Weekly patterns expand to explicit dated availability intervals over a maximum 90-day date range, respecting the existing total of 100 intervals. Equal start/end times and overlaps are rejected; an earlier end time means the following day. The preview and server action use the same pure expansion function, while the API still validates the resulting windows, compares the original snapshot under a caregiver lock, and records the audit entry. This is not an indefinite recurring schedule, and fixed UTC patterns do not automatically follow local daylight-saving changes.
+
+An explicit absence override replaces only the selected half-open period, preserving unaffected portions of existing windows and adding an unavailable interval. It requires confirmation, previews the affected/resulting record counts, and respects the same atomic availability write and stale-snapshot guard. Removing an absence does not automatically reconstruct the earlier availability; consult the audit trail and record a corrected interval deliberately. No assignment or EVV record is mutated by these tools.
+
+Validation checkpoints:
+- Run 48200432372: 582 backend tests passed, including overlap-window semantics and isolation; intermediate TypeScript and formatting defects were subsequently corrected.
+- Run 48202501552: admin build and both executable interval checks passed. An earlier browser locator was ambiguous because two forms shared a field label.
+- Run 48202677996: 582 backend tests and the expanded real browser journey passed, with 19 screenshots (artifact 16236902292). The browser validated monitoring alerts, overnight/carry-in/concurrent geometry, keyboard tooltip dismissal, weekly creation, duplicate rejection and persisted intervals.
+- Run 48203378750: admin build and date-specific absence algebra checks passed. The later live-browser absence and responsive-action checks require their own completed regression.
+- A strict Python typing finding in workforce alert resolution was corrected by separating the optional loaded visit from the earlier required visit variable. Final combined CI remains to be verified.
+
+The mobile captures showed hidden action columns and unnecessary form height. Subsequent changes replace the gap and availability tables with responsive records, keep current availability above expandable management tools, and add mobile action-bounds checks. These changes are not covered by the 19-image checkpoint.
+
 ## Next verification
 
-Inspect the updated full-stack screenshots and latest test results. Validate the later periodic monitoring revision with the complete suite and browser journey, correct the timeline's current daytime clipping for overnight visits, design outbound notifications and escalation policies for unacknowledged assignments, reconcile unsynchronized EVV after reassignment, consider caregiver self-service and recurrence, and review retention, workload and timezone policy with an authorized operator. No production deployment is authorized by this document.
+Inspect the updated full-stack screenshots and latest test results. Validate the final combined scheduling, absence and responsive-interface revision, design outbound notifications and escalation policies for unacknowledged assignments, reconcile unsynchronized EVV after reassignment, consider caregiver self-service and recurrence, and review retention, workload and timezone policy with an authorized operator. No production deployment is authorized by this document.
