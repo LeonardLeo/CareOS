@@ -200,7 +200,7 @@ async def _snapshot(
             )
         )
     ).scalar_one()
-    token_data = {
+    token_data: dict[str, Any] = {
         "visit_id": ref,
         "baseline_fingerprint": fingerprint,
         "visit_updated_at": visit.updated_at.isoformat(),

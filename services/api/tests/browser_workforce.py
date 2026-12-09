@@ -374,6 +374,7 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                     select(EVVRecord).where(EVVRecord.scheduled_visit_id == dispute_id)
                 )
                 assert evv.scalar_one_or_none() is None
+            env["RECOVERY_ASSOCIATION_VISIT"] = str(dispute_id)
             recovery_browser = await asyncio.create_subprocess_exec(
                 "node", "scripts/check-offline-recovery-browser.mjs", cwd=WEB, env=env
             )
@@ -400,6 +401,17 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                 assert entry.after_state is not None
                 assert entry.after_state["report"]["visit_id"] is None
                 assert entry.after_state["report"]["device_action_reference"] is None
+                assert case.details["associated_visit_id"] == str(dispute_id)
+                association = (
+                    await session.execute(
+                        select(AuditLog).where(
+                            AuditLog.action == AuditAction.evv_recovery_association_decided.value
+                        )
+                    )
+                ).scalar_one()
+                assert association.actor_user_id == reviewer_id
+                assert association.after_state is not None
+                assert association.after_state["identity_verified"] is False
                 evv_after = (await session.execute(select(EVVRecord.id))).scalars().all()
                 assert set(evv_before) == set(evv_after)
         except Exception:

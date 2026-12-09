@@ -33,6 +33,32 @@ try {
   await page.getByRole("heading", { name: "Assisted offline evidence recovery" }).waitFor();
   await page.getByText("synthetic-recovery-01", { exact: true }).waitFor();
   assert.equal(await page.getByText("Not established", { exact: true }).count(), 2);
+  await page.getByLabel("Candidate visit UUID").fill(process.env.RECOVERY_ASSOCIATION_VISIT);
+  await page.getByLabel("Association rationale (required)").fill("Synthetic investigation identified the candidate visit.");
+  await page.getByLabel("I understand this association is for review only, not verification of identity or care delivery.").check();
+  await page.getByRole("button", { name: "Request independent association review" }).click();
+  await page.getByText("Candidate association awaits independent review", { exact: true }).waitFor();
+  await page.getByText("A different authorized senior staff member must review the candidate.").waitFor();
+  await screenshot("association-pending");
+  assert.equal(await page.getByRole("button", { name: "Document outcome and close report" }).count(), 0);
+  const reviewerContext = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-US" });
+  await reviewerContext.addCookies([
+    { name: "careos_access", value: process.env.CORRECTION_REVIEWER_SESSION, url: base, httpOnly: true },
+    { name: "careos_locale", value: "en", url: base },
+  ]);
+  const reviewer = await reviewerContext.newPage();
+  reviewer.on("pageerror", error => errors.push(error.message));
+  await reviewer.goto(caseUrl);
+  await reviewer.getByLabel("Association decision").selectOption("confirmed");
+  await reviewer.getByLabel("Association rationale (required)").fill("Independent synthetic association review; identity remains unverified.");
+  await reviewer.getByLabel("I understand this association is for review only, not verification of identity or care delivery.").check();
+  await reviewer.screenshot({ path: output + "/assisted-recovery-association-review.png", fullPage: true });
+  await reviewer.getByRole("button", { name: "Record association decision" }).click();
+  await reviewer.getByText("Administrative association confirmed", { exact: true }).waitFor();
+  await reviewer.screenshot({ path: output + "/assisted-recovery-association-confirmed.png", fullPage: true });
+  await reviewerContext.close();
+  await page.goto(caseUrl);
+  await page.getByText("Administrative association confirmed", { exact: true }).waitFor();
   await screenshot("mobile-report");
   await page.setViewportSize({ width: 1440, height: 960 });
   await screenshot("desktop-report");
