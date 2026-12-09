@@ -50,7 +50,8 @@ export default async function SchedulingPage({
   const session = await getSession();
   if (!session) return null;
   const { visit: selectedVisitId, error, assigned } = await searchParams;
-  const t = translatorFor(await getLocale());
+  const locale = await getLocale();
+  const t = translatorFor(locale);
 
   try {
     // Two weeks of gaps for the queue; all visits in the window for the timeline, so the
@@ -80,9 +81,9 @@ export default async function SchedulingPage({
       assigned: v.caregiver_id !== null,
       label: `${timeOnly(v.scheduled_start)}–${timeOnly(v.scheduled_end)}`,
       detail: [
-        v.caregiver_id ? "Caregiver assigned" : "Unfilled",
-        v.service_type_code ?? "No service code",
-        v.payer_type?.replace(/_/g, " ") ?? "No payer",
+        v.caregiver_id ? (caregiverNames.get(v.caregiver_id) ?? t("scheduleUnknownCaregiver")) : t("unfilled"),
+        v.service_type_code ?? t("noServiceCode"),
+        v.payer_type?.replace(/_/g, " ") ?? t("scheduleNoPayer"),
       ].join(" · "),
     }));
 
@@ -97,7 +98,7 @@ export default async function SchedulingPage({
           </div>
           <div className="row">
             <SeverityBadge severity={gaps.length ? "critical" : "good"}>
-              {gaps.length} unfilled
+              {gaps.length} {t("unfilled")}
             </SeverityBadge>
           </div>
         </header>
@@ -122,7 +123,19 @@ export default async function SchedulingPage({
           title={`${t("next7Days")} (UTC)`}
           subtitle={t("next7DaysSubtitle")}
         >
-          <ScheduleTimeline visits={timeline} days={7} startDate={startDate} selectedId={selected?.id} t={t} />
+          <ScheduleTimeline visits={timeline} days={7} startDate={startDate} selectedId={selected?.id} locale={locale} t={t} />
+          <details className="schedule-details">
+            <summary>{t("scheduleVisitDetails")} <span className="muted small">{t("scheduleVisibleVisits", { count: timeline.length })}</span></summary>
+            <ul className="schedule-details__list">
+              {timeline.map((v) => (
+                <li key={v.id} className="schedule-details__item">
+                  <div><strong>{v.start.slice(0, 10)} · {new Date(v.start).toISOString().slice(11, 16)}–{new Date(v.end).toISOString().slice(0, 16).replace("T", " ")} UTC</strong>
+                  <p className="muted small">{v.detail}</p></div>
+                  <SeverityBadge severity={v.assigned ? "neutral" : "critical"}>{t(v.assigned ? "assigned" : "unfilled")}</SeverityBadge>
+                </li>
+              ))}
+            </ul>
+          </details>
         </Card>
 
         <Card title={t("pendingConfirmationTitle")} subtitle={t("pendingConfirmationSubtitle")}>
