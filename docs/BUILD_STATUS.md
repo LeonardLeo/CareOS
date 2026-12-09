@@ -9,7 +9,17 @@ documented milestone was completed. This file is the inventory to check instead.
 **Maintenance:** drift between this file and the code is a bug
 (`12_Engineering_Handoff_Guide.md` Section 5).
 
-**Last updated:** 2026-08-05
+**Original milestone assessment:** 2026-08-05
+
+**Development branch verification addendum (2026-12-09):** Run 48335402215 at commit
+09e755d passed 584 backend tests, 31 caregiver unit tests, ten caregiver browser tests
+and the real workforce browser journey; all ten technical CI jobs passed. Independent
+migration approval was the sole failed gate. Workforce availability, replacement,
+assignment generations, disputed offline evidence and scoped outbox storage are covered
+in that checkpoint. Subsequent staff-assisted recovery intake is implemented on the
+draft branch but awaits final regression verification. The milestone inventory below
+remains the original assessment, not a commercial-readiness certification. See
+`WORKFORCE_RELIABILITY.md` for the current development increment and limitations.
 **Assessed by:** build increment 21 (self-serve sign-up; CareOS platform operator console)
 
 ---

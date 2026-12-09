@@ -95,6 +95,32 @@ Example clock-in payload, offline-capable:
 }
 ```
 
+### Offline dispute and assisted recovery (Phase 1 development branch)
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/visits/{id}/offline-evidence` | Authenticated caregiver submits disputed assignment evidence for review only |
+| GET | `/compliance-exceptions/{id}/offline-evidence` | Read immutable disputed evidence; audited PHI access |
+| POST | `/offline-recovery-cases` | Authorized agency staff record an unverified recovery report |
+| GET | `/offline-recovery-cases/{case_id}` | Read the original staff report, recorder, and closure state; audited PHI access |
+| POST | `/compliance-exceptions/{id}/resolve` | Document administrative closure; recovery/dispute cases require nonblank note |
+
+The recovery report requires `office_reference` (8–80 letters, digits, dots, underscores or
+hyphens), `reason` (account_unavailable, unlinked_evidence, delivery_refused, other),
+`note` (1–1000 characters) and `unverified_acknowledged: true`. Optional `visit_id`
+must identify an existing visit in the authenticated tenant; optional
+`device_action_reference` is a reported identifier, not a credential. Unknown fields
+including caregiver identity, raw capture coordinates and tenant identifiers are rejected.
+Returns HTTP 201 with `case_id` and `status: recorded_for_assistance`. The case-insensitive
+office reference is the idempotency key within a tenant; changed payloads with the same
+reference return 409. No external Idempotency-Key header is needed for this route.
+
+Creation and closure require owner/admin, scheduler or clinical-supervisor access.
+Auditors can read but not mutate. Reports do not recover raw device records, establish
+identity, accept EVV, change visits or initiate financial or vendor side effects.
+Standard rate limits and existing authentication/MFA requirements apply. See
+`WORKFORCE_RELIABILITY.md` for implementation status and outstanding release gates.
+
 ## 5. Documentation & Compliance (Phase 2)
 
 | Method | Path | Description |
