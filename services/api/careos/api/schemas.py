@@ -308,6 +308,16 @@ class OfflineEvidenceRequest(BaseModel):
     client_local_uuid: str = Field(min_length=1, max_length=128)
 
 
+class OfflineEvidenceReview(BaseModel):
+    receipt_id: uuid.UUID
+    visit_id: uuid.UUID
+    caregiver_id: uuid.UUID
+    submitted_at: datetime
+    evidence: OfflineEvidenceRequest
+    resolved_at: datetime | None
+    resolution_note: str | None
+
+
 class OfflineEvidenceReceipt(BaseModel):
     receipt_id: uuid.UUID
     status: Literal["received_for_review"] = "received_for_review"
