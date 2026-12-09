@@ -90,8 +90,8 @@ try {
   await screenshot(admin, "review");
   await admin.locator("#offline-note").fill("Synthetic review completed. No change to accepted EVV.");
   await admin.getByRole("button", { name: "Record review and close case" }).click();
-  await admin.getByRole("link", { name: "Review submitted evidence" }).waitFor();
   await admin.waitForURL("**/exceptions?resolved=*");
+  await admin.getByRole("link", { name: "Review submitted evidence" }).first().waitFor();
   assert.equal(await admin.getByRole("link", { name: "Review submitted evidence" }).count(), priorLinks.length + 1);
   assert.deepEqual(errors, []);
   console.log(`${name} journey passed: offline capture, assignment change, receipt, review and closure.`);
