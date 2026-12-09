@@ -26,11 +26,13 @@ export function TimelineMark({
   style,
   label,
   detail,
+  visitId,
 }: {
   className: string;
   style: React.CSSProperties;
   label: string;
   detail: string;
+  visitId?: string;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -38,11 +40,14 @@ export function TimelineMark({
     <button
       type="button"
       className={className}
+      data-visit-id={visitId}
       style={style}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
       onFocus={() => setOpen(true)}
       onBlur={() => setOpen(false)}
+      onClick={() => setOpen((value) => !value)}
+      onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }}
       aria-label={`${label}. ${detail}`}
     >
       {/* Invisible padded hit area — the mark stays thin, the target does not. */}
