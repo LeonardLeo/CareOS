@@ -170,9 +170,8 @@ async def decide(
         ):
             return request_id
         raise ConflictError("Association request already decided")
-    if (
-        case.resolved_at is not None
-        or case.details.get("association_pending_id") != str(request_id)
+    if case.resolved_at is not None or case.details.get("association_pending_id") != str(
+        request_id
     ):
         raise ConflictError("Association request is not current")
     state = requested.after_state or {}

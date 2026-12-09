@@ -242,6 +242,36 @@ No Phase 3 business logic, payer units, money, payroll or external verification.
 Missing linkage or local transmission evidence is not evidence of no external exposure.
 Current aggregator mapping is not historical routing or correction-protocol validation.
 
+### Recovery association and external digest observation (Phase 1)
+
+- `POST /offline-recovery-cases/{case_id}/association` — open originally unlinked
+  reports only; owner/admin, scheduler or clinical supervisor. UUID request_reference,
+  tenant-scoped visit_id, nonblank rationale (1–1000), unverified_acknowledged: true.
+  Returns 201 request_id. Same-actor exact replay returns original request.
+- `POST /offline-recovery-cases/{case_id}/association/decision` — different owner/admin
+  or clinical supervisor; request_id, outcome confirmed/rejected, rationale,
+  unverified_acknowledged: true. Changed/missing candidates cannot be confirmed;
+  pending association blocks closure and candidate-visit reconciliation.
+- Recovery detail adds effective_visit_id and latest association; original report
+  is unchanged. Confirmed links cannot be replaced or revoked in this increment.
+- `GET /offline-recovery-cases/{case_id}/integrity` — current external-artifact
+  custody metadata, latest independent observation, current/stale/mismatch status,
+  bounded review/truncation and referral blocker.
+- `POST /offline-recovery-cases/{case_id}/integrity` — different owner/admin or clinical
+  supervisor from registration/latest custody actor. UUID observation_reference,
+  artifact_reference, current custody_sequence, observed_sha256 (64 hex),
+  rationale (1–1000), unverified_acknowledged: true. Returns 201 observation record.
+  No raw-file input accepted. Server comparison only, file_verified_by_server=false.
+  Exact same-actor replay allowed; stale custody sequence rejected.
+- `GET /offline-recovery-cases/{case_id}/association/history` and
+  `GET /offline-recovery-cases/{case_id}/integrity/history` — audited tenant/case-scoped
+  history, before_sequence exclusive cursor and limit 1–100.
+
+Pending links invalidate reconciliation; rejected link events prevent snapshot reactivation.
+Registered artifacts need current matching independent observations for correction referral;
+any historical mismatch or review overflow blocks referral and legacy correction endorsement.
+These are administrative controls, not evidence-file custody or identity verification.
+
 ## 5. Documentation & Compliance (Phase 2)
 
 | Method | Path | Description |

@@ -624,6 +624,16 @@ Phase 1 candidate adds a review-only local correction impact assessment and immu
 internal handoff; final combined tests and visual verification pending. Phase 3
 billing/payroll business logic and execution remain deliberately deferred.
 
+### Recovery evidence checkpoint (9 December 2026)
+
+Impact checkpoint fb3d399 (48365005017) verified 598 backend tests and all ten
+technical CI jobs, including synthetic financial noninterference. Association
+checkpoint 754bb71 passed 600 tests and the expanded browser journey; later candidate
+adds independent external digest observations and audit history, final combined
+verification pending. Evidence bytes are not stored or verified by CareOS. No
+correction execution, new migration or Phase 3 financial logic. See
+WORKFORCE_RELIABILITY.md for scope, limitations and verification.
+
 ### Highest-value engineering
 
 | # | Item | Note |

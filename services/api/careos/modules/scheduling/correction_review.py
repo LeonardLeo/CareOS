@@ -15,7 +15,7 @@ from careos.core.idempotency import hash_request
 from careos.core.security import Principal
 from careos.modules.agency.models import Role
 from careos.modules.audit.models import AuditLog
-from careos.modules.scheduling import offline_recovery, offline_review
+from careos.modules.scheduling import offline_recovery, offline_review, recovery_integrity
 from careos.modules.scheduling.assignment_epoch import current_epoch
 from careos.modules.scheduling.models import ComplianceException, EVVRecord, ScheduledVisit
 
@@ -125,6 +125,15 @@ async def _baseline(
     return snapshot, fingerprint
 
 
+async def _check_recovery_integrity(
+    session: AsyncSession, principal: Principal, source: ComplianceException
+) -> None:
+    if source.rule_key == offline_recovery.RULE and await recovery_integrity.referral_blocked(
+        session, principal, source
+    ):
+        raise ConflictError("Recovery artifact integrity concerns block correction review")
+
+
 async def request(
     session: AsyncSession,
     *,
@@ -176,6 +185,7 @@ async def request(
         if existing.actor_user_id != principal.user_id or state.get("proposal") != payload:
             raise ConflictError("A correction review already exists for this source")
         return uuid.UUID(state["case_id"])
+    await _check_recovery_integrity(session, principal, source)
     if datetime.fromisoformat(payload["proposed_clock_out"]) > datetime.now(UTC) + timedelta(
         minutes=5
     ):
@@ -309,8 +319,14 @@ async def decide(
     state = requested.after_state or {}
     # Even rejection changes the visit's reconciliation snapshot.
     _, current = await _baseline(session, principal, uuid.UUID(state["baseline"]["visit_id"]))
-    if payload["outcome"] == "endorsed_for_external_review" and current != state["fingerprint"]:
-        raise ConflictError("Visit or EVV changed since proposal; do not endorse stale review")
+    if payload["outcome"] == "endorsed_for_external_review":
+        if current != state["fingerprint"]:
+            raise ConflictError("Visit or EVV changed since proposal; do not endorse stale review")
+        # Source is closed; do not take its lock after the revision/visit locks.
+        source = await session.get(ComplianceException, case.entity_id)
+        if source is None or source.agency_id != principal.agency_id:
+            raise ConflictError("Original source is unavailable")
+        await _check_recovery_integrity(session, principal, source)
     case.resolved_at = datetime.now(UTC)
     case.resolved_by_user_id = principal.user_id
     case.details = {**case.details, "review_status": payload["outcome"]}
@@ -354,6 +370,7 @@ async def supersede(
         raise ConflictError("Only the latest correction revision can be superseded")
     if case.details.get("superseded_by_case_id"):
         raise ConflictError("Correction revision already superseded")
+    await _check_recovery_integrity(session, principal, source)
     requested = await _entry(
         session, principal, _audit_id(case), AuditAction.evv_correction_requested
     )

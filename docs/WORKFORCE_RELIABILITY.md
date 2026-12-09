@@ -416,3 +416,57 @@ An additional synthetic financial-lineage noninterference regression seeds a pai
 claim line, remittance and authorization through test fixtures only. It compares all
 columns of those records, the visit and accepted EVV before and after the workflow and
 checks that private financial/EDI fields are not returned. This is not Phase 3 functionality.
+
+
+## Recovery association and independent external digest observations
+
+Impact checkpoint fb3d399 (48365005017) verified all ten technical jobs, 598 backend
+tests including paid-claim and authorization noninterference, and the full workforce
+browser journey. Retrieved artifact 16314362682 (54 screenshots), inspected four impact
+screens and compact mobile reconciliation. Independent migration approval was the sole
+failed gate. The impact screen remains lengthy on mobile.
+
+The original recovery intake is immutable. An open, originally unlinked report can
+receive a candidate visit UUID and documented rationale. The server resolves it within
+the tenant and snapshots scheduled timestamps and a visit fingerprint. A different
+owner/admin or clinical supervisor must confirm or reject the request. A changed or
+missing visit cannot be confirmed; rejection permits a fresh request. Pending association
+blocks source closure and candidate-visit reconciliation. The request and decision
+serialize on source then visit locks; reconciliation locks visit only. Rejected requests
+leave no effective link but increment the visit's append-only association event count,
+preventing old reconciliation tokens from becoming valid again. Confirmed association
+is a separate administrative link, verified against request and decision audit records,
+not a rewrite of the original report or proof of identity/care. Existing original or
+confirmed links cannot be changed. Closed unlinked reports are not reopened. Incorrect
+confirmed links need a separate governed contest/revocation workflow before operational
+release. No automatic discovery or identity attribution.
+
+External artifacts remain metadata only. A different authorized senior staff member
+from both registration and latest transfer actor can record an observed SHA-256 digest
+for the current custody-event sequence. Server compares strings, records both digests,
+match/mismatch, actor, rationale and immutable observation ID. The optional browser
+helper computes SHA-256 on a selected file up to 25 MiB in browser memory; the unnamed
+file input is cleared, and the form only sends the digest and review metadata. No file
+bytes, filename, upload, storage, external network fetch or server-side digest verification.
+A matching digest does not establish file authenticity, custody, provenance or identity.
+A transfer makes previous observation stale. Any recorded mismatch remains a permanent
+referral blocker for that report; a later match cannot erase it. Registered artifacts
+must all have current matching observations before correction referral. Review bounds
+are 500 custody events and 500 observations; overflow blocks referral. Administrative
+external follow-up/evidence unavailable/duplicate closure remains possible but does not
+verify the evidence. The same integrity guard applies to legacy referred reports at
+correction creation, replacement, endorsement and visit-level reconciliation. Existing
+closed reports with missing checks fail closed; no reopening or silent remediation.
+Original custody-event retry now requires the same actor. History for association and
+digest observations uses bounded exclusive sequence cursors and audited reads.
+
+Association checkpoint 754bb71 (48366912459) passed 600 backend tests and its real
+browser journey; import sorting failed and was corrected in a later commit. Retrieved
+artifact 16312994569 (57 screenshots), inspected pending, independent-review and
+confirmed mobile screens. Raw timestamps/repeated IDs were simplified afterward.
+New regression coverage includes race/replay, cross-tenant denial, stale candidate,
+rejection invalidation, preserved intake, digest matching/mismatch, stale transfer,
+legacy referral bypass, no raw-file browser submission, and history. Combined final
+verification and visual inspection of digest/history screens remain required.
+No new migrations, actual evidence storage, accepted EVV mutation, financial action
+or vendor transmission. See API specification and release gates.

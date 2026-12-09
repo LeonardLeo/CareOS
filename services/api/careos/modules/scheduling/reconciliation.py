@@ -14,7 +14,12 @@ from careos.core.errors import ConflictError, NotFoundError, PermissionDeniedErr
 from careos.core.idempotency import hash_request
 from careos.core.security import Principal
 from careos.modules.audit.models import AuditLog
-from careos.modules.scheduling import correction_review, offline_recovery, offline_review
+from careos.modules.scheduling import (
+    correction_review,
+    offline_recovery,
+    offline_review,
+    recovery_integrity,
+)
 from careos.modules.scheduling.models import ComplianceException, ScheduledVisit
 
 ENTITY = "evv_visit_reconciliation"
@@ -87,9 +92,10 @@ async def _snapshot(
         recovery = source.rule_key == offline_recovery.RULE
         if recovery and source.details.get("association_pending_id"):
             blockers.add("pending_association")
-        elif recovery and await offline_recovery.effective_visit(
-            session, principal, source, original
-        ) != ref:
+        elif (
+            recovery
+            and await offline_recovery.effective_visit(session, principal, source, original) != ref
+        ):
             blockers.add("inconsistent_revision")
         current_id = source.details.get("correction_case_id")
         disposition = source.details.get("recovery_disposition")
@@ -115,8 +121,11 @@ async def _snapshot(
             blockers.add("open_source")
         if recovery and closed and disposition is None:
             blockers.add("missing_recovery_disposition")
-        if recovery and disposition == "referred_for_correction" and not current_id:
-            blockers.add("missing_referred_proposal")
+        if recovery and disposition == "referred_for_correction":
+            if not current_id:
+                blockers.add("missing_referred_proposal")
+            if await recovery_integrity.referral_blocked(session, principal, source):
+                blockers.add("recovery_integrity_blocked")
         if current_id:
             case = await session.get(ComplianceException, uuid.UUID(current_id))
             if (

@@ -74,9 +74,9 @@ async def _snapshot(
             await session.execute(
                 _entries(principal, case, AuditAction.evv_recovery_event_recorded)
                 .where(
-                    AuditLog.after_state["event"]["kind"].as_string().in_(
-                        ["external_artifact_registered", "external_transfer_recorded"]
-                    )
+                    AuditLog.after_state["event"]["kind"]
+                    .as_string()
+                    .in_(["external_artifact_registered", "external_transfer_recorded"])
                 )
                 .order_by(AuditLog.after_state["sequence"].as_integer())
                 .limit(MAX_EVENTS + 1)

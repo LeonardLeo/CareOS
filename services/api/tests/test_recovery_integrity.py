@@ -2,6 +2,7 @@
 
 import asyncio
 import uuid
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 
@@ -9,6 +10,7 @@ from careos.core.audit import AuditAction
 from careos.db.session import tenant_session
 from careos.modules.agency.models import Role
 from careos.modules.audit.models import AuditLog
+from careos.modules.scheduling.models import ComplianceException
 from tests.conftest import TenantFixture
 from tests.test_correction_review import (
     evv_snapshot,
@@ -174,4 +176,32 @@ async def test_current_matching_observation_permits_review_only_referral(
     assert closed.status_code == 200, closed.text
     case = await _create(client, owner, source, proposal(start))
     await _endorse(client, reviewer, case)
+    assert await evv_snapshot(tenant_a, evv) == before
+
+
+async def test_legacy_referred_report_cannot_bypass_integrity_gate(
+    client, tenant_a: TenantFixture
+) -> None:
+    owner = tenant_a.headers()
+    visit, evv, start = await make_completed_visit(tenant_a)
+    before = await evv_snapshot(tenant_a, evv)
+    source = await make_source(client, owner, visit)
+    root = f"/v1/offline-recovery-cases/{source}"
+    registered = await client.post(root + "/events", headers=owner, json=_registration())
+    assert registered.status_code == 201
+    # Simulate a report closed under the previous schema/behaviour, before the new gate.
+    async with tenant_session(tenant_a.agency_id) as session:
+        case = await session.get(ComplianceException, uuid.UUID(source))
+        assert case is not None
+        case.resolved_at = datetime.now(UTC)
+        case.resolved_by_user_id = tenant_a.owner_id
+        case.details = {**case.details, "recovery_disposition": "referred_for_correction"}
+    denied = await client.post(
+        f"/v1/compliance-exceptions/{source}/correction", headers=owner, json=proposal(start)
+    )
+    assert denied.status_code == 409
+    recon = await client.get(f"/v1/visits/{visit}/correction-reconciliation", headers=owner)
+    assert recon.status_code == 200, recon.text
+    assert "recovery_integrity_blocked" in recon.json()["blockers"]
+    assert recon.json()["eligible_case_ids"] == []
     assert await evv_snapshot(tenant_a, evv) == before

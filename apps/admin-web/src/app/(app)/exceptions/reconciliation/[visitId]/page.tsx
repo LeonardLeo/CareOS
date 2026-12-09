@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 const blockers = {
   open_source: "reconciliationSourceOpen",
   pending_association: "associationPending",
+  recovery_integrity_blocked: "integrityReferralBlocked",
   missing_referred_proposal: "reconciliationMissingProposal",
   missing_recovery_disposition: "reconciliationMissingDisposition",
   pending_proposal: "reconciliationPending",
