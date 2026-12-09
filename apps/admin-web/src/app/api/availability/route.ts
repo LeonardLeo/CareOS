@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { api, type AvailabilityWindow } from "@/lib/api";
 import { getSession } from "@/lib/session";
+import { expandSeries } from "@/lib/availability-series";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -37,6 +38,19 @@ export async function POST(request: Request) {
         end: utcInterval(form.get("end")),
         available: form.get("available") === "true",
       }];
+    } else if (operation === "series") {
+      const rawDays = form.getAll("weekday").map(String);
+      if (rawDays.some((day) => !/^[0-6]$/.test(day)) ||
+          !["true", "false"].includes(String(form.get("available")))) throw new Error("Invalid series");
+      const generated = expandSeries({
+        first: String(form.get("first") ?? ""),
+        last: String(form.get("last") ?? ""),
+        weekdays: rawDays.map(Number),
+        start: String(form.get("start") ?? ""),
+        end: String(form.get("end") ?? ""),
+        available: form.get("available") === "true",
+      }, expected);
+      windows = [...expected, ...generated];
     } else if (operation === "remove") {
       const raw = String(form.get("index") ?? "");
       const index = Number(raw);
