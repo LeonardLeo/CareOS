@@ -32,6 +32,8 @@ async function fit() {
 async function checkException(label, visible) {
   for (let attempt = 0; attempt < 20; attempt++) {
     await page.goto(base + "/exceptions");
+    await page.locator("main .stat-grid").waitFor();
+    assert.equal(await page.locator("main .error-note").count(), 0, "Exception queue returned an application error");
     const item = page.getByText(label, { exact: true });
     if (await item.isVisible() === visible) {
       if (visible) {
@@ -39,9 +41,7 @@ async function checkException(label, visible) {
         assert.equal(await card.getByRole("link", { name: "Review visit" }).getAttribute("href"), "/assignment-risks/" + visit);
       } else {
         // Absence is meaningful only when the actual queue rendered, not on an error page.
-        const noErrors = await page.getByRole("alert").count() === 0;
-        const queue = await page.locator(".stat-grid").isVisible();
-        if (!noErrors || !queue) throw new Error("Exception queue did not load");
+        assert.equal(await item.count(), 0, "Cleared alert must be absent from the rendered queue");
       }
       return;
     }
