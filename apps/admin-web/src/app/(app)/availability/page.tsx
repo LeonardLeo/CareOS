@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AvailabilitySeriesForm } from "@/components/availability-series-form";
 import { Card, EmptyState, ErrorNote, SeverityBadge, Table } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
 import { translatorFor } from "@/lib/i18n";
@@ -14,7 +15,8 @@ export default async function AvailabilityPage({
 }) {
   const session = await getSession();
   if (!session) return null;
-  const t = translatorFor(await getLocale());
+  const locale = await getLocale();
+  const t = translatorFor(locale);
   const { caregiver: selectedId, saved, error } = await searchParams;
   const canEdit = ["owner_admin", "scheduler"].includes(session.role);
 
@@ -56,6 +58,11 @@ export default async function AvailabilityPage({
             </form>
           )}
         </Card>
+        {selected && canEdit && windows.length < 100 && (
+          <Card title={t("seriesTitle")} subtitle={t("seriesSubtitle")}>
+            <AvailabilitySeriesForm key={selected.id + expected} caregiverId={selected.id} windows={windows} locale={locale} />
+          </Card>
+        )}
         {selected && (
           <Card title={t("availabilityRecorded")} subtitle={selected.legal_name}>
             {windows.length === 0 ? (
