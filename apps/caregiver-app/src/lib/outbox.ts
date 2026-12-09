@@ -59,6 +59,8 @@ export interface OutboxAction {
    */
   retryAfterSeconds?: number | null;
   createdAt: string;
+  owner?: string;
+  reviewReceipt?: string;
 }
 
 export interface OutboxStorage {
@@ -70,7 +72,7 @@ export interface OutboxStorage {
 
 /** Result of trying to deliver one action. */
 export type SendOutcome =
-  | { status: "accepted" }
+  | { status: "accepted"; reviewReceipt?: string }
   /** The server rejected it on its merits — retrying cannot help. */
   | { status: "rejected"; message: string }
   /** Could not reach the server, or the server failed transiently. Retry later. */
@@ -145,6 +147,7 @@ export class Outbox {
     private readonly transport: OutboxTransport,
     private readonly now: () => Date = () => new Date(),
     private readonly newUuid: () => string = defaultUuid,
+    private readonly ownerScope?: () => string | null,
   ) {}
 
   /**
@@ -152,8 +155,11 @@ export class Outbox {
    * which is when it is stored, not when it is sent.
    */
   async queue(request: QueueRequest): Promise<OutboxAction> {
+    const owner = this.ownerScope?.();
+    if (this.ownerScope && !owner) throw new Error("Sign in to record care evidence");
     const action: OutboxAction = {
       clientLocalUuid: this.newUuid(),
+      ...(owner ? { owner } : {}),
       kind: request.kind,
       visitId: request.visitId,
       timestamp: request.timestamp,
@@ -172,7 +178,19 @@ export class Outbox {
 
   async pending(): Promise<OutboxAction[]> {
     const all = await this.storage.all();
-    return all.filter((a) => a.syncedAt === null).sort((a, b) => a.sequence - b.sequence);
+    return all.filter((a) => this.owns(a) && a.syncedAt === null).sort((a, b) => a.sequence - b.sequence);
+  }
+
+  private owns(action: OutboxAction): boolean {
+    return !this.ownerScope || Boolean(action.owner && action.owner === this.ownerScope());
+  }
+
+  async reviewReceipts(): Promise<OutboxAction[]> {
+    return (await this.storage.all()).filter((a) => this.owns(a) && Boolean(a.reviewReceipt));
+  }
+
+  async hasUnlinkedEvidence(): Promise<boolean> {
+    return (await this.storage.all()).some((a) => !a.owner && a.syncedAt === null);
   }
 
   /**
@@ -210,6 +228,10 @@ export class Outbox {
 
     for (let i = 0; i < queue.length; i += 1) {
       const action = queue[i]!;
+      if (!this.owns(action)) {
+        summary.deferred += queue.length - i;
+        break;
+      }
       const outcome = await this.transport.send(action);
 
       if (outcome.status === "accepted") {
@@ -218,6 +240,7 @@ export class Outbox {
           attempts: action.attempts + 1,
           lastError: null,
           syncedAt: this.now().toISOString(),
+          ...(outcome.reviewReceipt ? { reviewReceipt: outcome.reviewReceipt, geo: null, exceptionReason: null } : {}),
         });
         summary.accepted += 1;
         continue;
@@ -255,7 +278,7 @@ export class Outbox {
     const all = await this.storage.all();
     let pruned = 0;
     for (const action of all) {
-      if (action.syncedAt !== null && new Date(action.syncedAt).getTime() < cutoff) {
+      if (this.owns(action) && !action.reviewReceipt && action.syncedAt !== null && new Date(action.syncedAt).getTime() < cutoff) {
         await this.storage.delete(action.clientLocalUuid);
         pruned += 1;
       }
