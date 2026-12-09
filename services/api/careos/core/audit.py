@@ -60,6 +60,7 @@ class AuditAction(enum.StrEnum):
     care_plan_updated = "care_plan.updated"
 
     visits_generated = "visit.generated"
+    visit_generation_previewed = "visit.generation_previewed"
     visit_assigned = "visit.assigned"
     visit_confirmed = "visit.confirmed"
     visit_clock_in = "visit.clock_in"
@@ -145,6 +146,7 @@ class AuditAction(enum.StrEnum):
 _PHI_READ_ACTIONS: frozenset[AuditAction] = frozenset(
     {
         AuditAction.client_viewed,
+        AuditAction.visit_generation_previewed,
         AuditAction.caregiver_schedule_viewed,
         AuditAction.evv_offline_viewed,
         AuditAction.evv_recovery_viewed,

@@ -25,6 +25,7 @@ from careos.core.errors import (
     PermissionDeniedError,
     ValidationError,
 )
+from careos.core.idempotency import hash_request
 from careos.core.ratelimit import get_rate_limiter
 from careos.core.security import Principal
 from careos.integrations.evv import registry
@@ -243,6 +244,193 @@ def _materialize_occurrences(
     return occurrences
 
 
+async def _generation_preview(
+    session: AsyncSession,
+    care_plan: CarePlan,
+    client: Client,
+    window: GenerationWindow,
+    duration_minutes: int,
+) -> dict[str, Any]:
+    if window.end < window.start:
+        raise ValidationError("Visit generation window ends before it starts")
+    if not 1 <= duration_minutes <= 1440:
+        raise ValidationError("Visit duration must be between 1 and 1440 minutes")
+    effective = window
+    if care_plan.effective_end is not None:
+        effective = GenerationWindow(window.start, min(window.end, care_plan.effective_end))
+    starts = (
+        _materialize_occurrences(
+            care_plan.visit_frequency_rule, effective, care_plan.effective_start
+        )
+        if effective.start <= effective.end
+        else []
+    )
+    duration = timedelta(minutes=duration_minutes)
+    existing: list[ScheduledVisit] = []
+    if starts:
+        existing = list(
+            (
+                await session.execute(
+                    select(ScheduledVisit)
+                    .where(
+                        ScheduledVisit.agency_id == care_plan.agency_id,
+                        ScheduledVisit.care_plan_id == care_plan.id,
+                        ScheduledVisit.scheduled_start < starts[-1] + duration,
+                        ScheduledVisit.scheduled_end > starts[0],
+                    )
+                    .order_by(ScheduledVisit.scheduled_start, ScheduledVisit.id)
+                    .limit(2001)
+                )
+            ).scalars()
+        )
+    if len(existing) > 2000:
+        raise ConflictError("Generation review exceeds existing-visit limit; use a shorter window")
+    by_start: dict[datetime, list[ScheduledVisit]] = {}
+    for visit in existing:
+        by_start.setdefault(visit.scheduled_start, []).append(visit)
+    items: list[dict[str, Any]] = []
+    conflicts = 0
+    for index, start in enumerate(starts):
+        end = start + duration
+        exact = by_start.get(start, [])
+        overlaps = [
+            str(visit.id)
+            for visit in existing
+            if visit.status != VisitStatus.cancelled
+            and visit.scheduled_start != start
+            and visit.scheduled_start < end
+            and visit.scheduled_end > start
+        ]
+        # Detect collisions among not-yet-created recurrence occurrences too.
+        planned_overlap = (
+            (index > 0 and starts[index - 1] + duration > start)
+            or (index + 1 < len(starts) and end > starts[index + 1])
+        )
+        if len(exact) > 1:
+            state = "conflict"
+        elif exact:
+            visit = exact[0]
+            if visit.status == VisitStatus.cancelled:
+                state = "cancelled"
+            elif visit.scheduled_end != end:
+                state = "duration_changed"
+            else:
+                state = "existing"
+        elif overlaps or planned_overlap:
+            state = "conflict"
+        else:
+            state = "new"
+        if state == "conflict":
+            conflicts += 1
+        items.append(
+            {
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+                "state": state,
+                "existing_visit_id": str(exact[0].id) if len(exact) == 1 else None,
+                "existing_status": exact[0].status.value if len(exact) == 1 else None,
+                "existing_end": exact[0].scheduled_end.isoformat() if len(exact) == 1 else None,
+                "overlap_visit_ids": overlaps[:20],
+                "overlap_count": len(overlaps),
+                "planned_overlap": planned_overlap,
+            }
+        )
+    code_known = True
+    if care_plan.default_service_type_code is not None:
+        code_known = (
+            await session.execute(
+                select(PayerServiceCodeRef.code).where(
+                    PayerServiceCodeRef.code == care_plan.default_service_type_code,
+                    PayerServiceCodeRef.state_code == client.service_state,
+                    PayerServiceCodeRef.payer_type == client.primary_payer_type,
+                )
+            )
+        ).scalar_one_or_none() is not None
+    blockers = []
+    if not code_known:
+        blockers.append("unknown_service_code")
+    if conflicts:
+        blockers.append("overlapping_occurrences")
+    counts = {
+        state: sum(item["state"] == state for item in items)
+        for state in ("new", "existing", "cancelled", "duration_changed", "conflict")
+    }
+    token = hash_request(
+        {
+            "plan_id": str(care_plan.id),
+            "plan_updated_at": care_plan.updated_at.isoformat(),
+            "client_id": str(client.id),
+            "service_state": client.service_state,
+            "payer_type": client.primary_payer_type,
+            "rule": care_plan.visit_frequency_rule,
+            "effective_start": care_plan.effective_start.isoformat(),
+            "effective_end": (
+                care_plan.effective_end.isoformat() if care_plan.effective_end else None
+            ),
+            "service_type_code": care_plan.default_service_type_code,
+            "tasks": care_plan.authorized_tasks,
+            "window": [window.start.isoformat(), window.end.isoformat()],
+            "duration_minutes": duration_minutes,
+            "existing": [
+                {
+                    "id": str(visit.id),
+                    "start": visit.scheduled_start.isoformat(),
+                    "end": visit.scheduled_end.isoformat(),
+                    "status": visit.status.value,
+                    "updated_at": visit.updated_at.isoformat(),
+                }
+                for visit in existing
+            ],
+            "items": items,
+            "blockers": blockers,
+        }
+    )
+    return {
+        "care_plan_id": str(care_plan.id),
+        "window_start": window.start,
+        "window_end": window.end,
+        "duration_minutes": duration_minutes,
+        "snapshot_token": token,
+        "items": items,
+        "counts": counts,
+        "blockers": blockers,
+        "timezone": "UTC",
+    }
+
+
+async def preview_generation(
+    session: AsyncSession,
+    *,
+    principal: Principal,
+    care_plan: CarePlan,
+    window: GenerationWindow,
+    duration_minutes: int,
+) -> dict[str, Any]:
+    if principal.role not in {
+        Role.owner_admin,
+        Role.scheduler,
+        Role.clinical_supervisor,
+        Role.auditor,
+    }:
+        raise PermissionDeniedError("Visit generation preview is not permitted")
+    if care_plan.agency_id != principal.agency_id:
+        raise NotFoundError("Care plan not found")
+    client = await session.get(Client, care_plan.client_id)
+    if client is None or client.agency_id != principal.agency_id:
+        raise NotFoundError("Care plan client not found")
+    result = await _generation_preview(session, care_plan, client, window, duration_minutes)
+    await record_audit(
+        session,
+        principal=principal,
+        agency_id=principal.agency_id,
+        action=AuditAction.visit_generation_previewed,
+        entity_type="care_plan",
+        entity_id=care_plan.id,
+        after_state={"counts": result["counts"], "blockers": result["blockers"]},
+    )
+    return result
+
+
 async def generate_visits(
     session: AsyncSession,
     *,
@@ -250,6 +438,7 @@ async def generate_visits(
     care_plan: CarePlan,
     window: GenerationWindow,
     duration_minutes: int,
+    preview_token: str | None = None,
 ) -> list[ScheduledVisit]:
     """Materialize `scheduled_visit` rows from a care plan's recurrence rule.
 
@@ -266,12 +455,12 @@ async def generate_visits(
             .execution_options(populate_existing=True)
         )
     ).scalar_one_or_none()
-    if locked_plan is None:
+    if locked_plan is None or locked_plan.agency_id != principal.agency_id:
         raise NotFoundError("Care plan not found")
     care_plan = locked_plan
 
     client = await session.get(Client, care_plan.client_id)
-    if client is None:
+    if client is None or client.agency_id != principal.agency_id:
         raise NotFoundError("Care plan references a client that does not exist")
 
     # Validate the service-code triple before inserting. `scheduled_visit` has a composite
@@ -304,33 +493,17 @@ async def generate_visits(
                 },
             )
 
-    if care_plan.effective_end is not None:
-        if window.start > care_plan.effective_end:
-            return []
-        window = GenerationWindow(window.start, min(window.end, care_plan.effective_end))
-    occurrences = _materialize_occurrences(
-        care_plan.visit_frequency_rule, window, care_plan.effective_start
-    )
-
-    # A regenerate over an overlapping window must not duplicate visits already created.
-    existing_starts = set(
-        (
-            await session.execute(
-                select(ScheduledVisit.scheduled_start).where(
-                    ScheduledVisit.care_plan_id == care_plan.id
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
+    preview = await _generation_preview(session, care_plan, client, window, duration_minutes)
+    if preview_token is not None and preview_token != preview["snapshot_token"]:
+        raise ConflictError("Visit generation preview changed; review the current schedule again")
+    if preview["blockers"]:
+        raise ConflictError("Visit generation contains overlapping occurrences; review the schedule")
 
     created: list[ScheduledVisit] = []
-    for start in occurrences:
-        if care_plan.effective_end and start.date() > care_plan.effective_end:
+    for item in preview["items"]:
+        if item["state"] != "new":
             continue
-        if start in existing_starts:
-            continue
+        start = datetime.fromisoformat(item["start"])
         visit = ScheduledVisit(
             agency_id=care_plan.agency_id,
             care_plan_id=care_plan.id,
@@ -355,6 +528,8 @@ async def generate_visits(
         entity_id=care_plan.id,
         after_state={
             "generated_count": len(created),
+            "preview_confirmed": preview_token is not None,
+            "preview_counts": preview["counts"],
             "window": [window.start.isoformat(), window.end.isoformat()],
         },
     )

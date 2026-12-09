@@ -238,6 +238,7 @@ class CarePlanOut(ORMModel):
 
 
 class GenerateVisitsRequest(BaseModel):
+    preview_token: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     window_start: date
     window_end: date
     duration_minutes: int = Field(default=60, gt=0, le=24 * 60)
@@ -249,6 +250,30 @@ class GenerateVisitsRequest(BaseModel):
         if start and value < start:
             raise ValueError("window_end must not precede window_start")
         return value
+
+
+class GenerationPreviewItem(BaseModel):
+    start: datetime
+    end: datetime
+    state: Literal["new", "existing", "cancelled", "duration_changed", "conflict"]
+    existing_visit_id: uuid.UUID | None
+    existing_status: str | None
+    existing_end: datetime | None
+    overlap_visit_ids: list[uuid.UUID]
+    overlap_count: int
+    planned_overlap: bool
+
+
+class GenerationPreview(BaseModel):
+    care_plan_id: uuid.UUID
+    window_start: date
+    window_end: date
+    duration_minutes: int
+    snapshot_token: str
+    items: list[GenerationPreviewItem]
+    counts: dict[str, int]
+    blockers: list[str]
+    timezone: Literal["UTC"]
 
 
 # --- Visits & EVV ---------------------------------------------------------------------

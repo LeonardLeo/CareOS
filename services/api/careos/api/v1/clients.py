@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -127,6 +128,33 @@ async def create_care_plan(
     return schemas.CarePlanOut.model_validate(care_plan)
 
 
+@router.get(
+    "/care-plans/{care_plan_id}/generation-preview",
+    response_model=schemas.GenerationPreview,
+)
+async def preview_generation(
+    care_plan_id: uuid.UUID,
+    window_start: date,
+    window_end: date,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+    duration_minutes: int = Query(default=60, ge=1, le=1440),
+) -> schemas.GenerationPreview:
+    plan = await session.get(CarePlan, care_plan_id)
+    if plan is None:
+        raise NotFoundError("Care plan not found")
+    result = await scheduling_service.preview_generation(
+        session,
+        principal=principal,
+        care_plan=plan,
+        window=scheduling_service.GenerationWindow(window_start, window_end),
+        duration_minutes=duration_minutes,
+    )
+    return schemas.GenerationPreview.model_validate(result)
+
+
 @router.post(
     "/care-plans/{care_plan_id}/generate-visits",
     response_model=list[schemas.VisitOut],
@@ -156,6 +184,7 @@ async def generate_visits(
             start=payload.window_start, end=payload.window_end
         ),
         duration_minutes=payload.duration_minutes,
+        preview_token=payload.preview_token,
     )
     return [schemas.VisitOut.model_validate(v) for v in visits]
 
