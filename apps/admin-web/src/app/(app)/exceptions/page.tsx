@@ -13,6 +13,7 @@
  * who decided this was handled, and the audit log answers that.
  */
 
+import Link from "next/link";
 import { Card, EmptyState, ErrorNote, SeverityBadge, formatDateTime } from "@/components/ui";
 import { StatTile } from "@/components/charts";
 import { ApiError, api } from "@/lib/api";
@@ -65,6 +66,8 @@ export default async function ExceptionsPage({
               {t("exceptionsSubtitle")}
             </p>
           </div>
+          <div className="stack"><Link className="button button--secondary" href="/exceptions/correction">{t("correctionRegister")}</Link><Link className="button button--secondary" href="/exceptions/recovery">{t("recoveryHistory")}</Link>
+          {session.role !== "auditor" && <Link className="button button--secondary" href="/exceptions/recovery/new">{t("recoveryNew")}</Link>}</div>
         </header>
 
         {resolved && (
@@ -91,6 +94,7 @@ export default async function ExceptionsPage({
           <StatTile label={t("info")} value={summary.by_severity["info"] ?? 0} />
         </div>
 
+        {summary.total_open > exceptions.length && <p className="muted small">{t("queueLimited", { shown: exceptions.length, total: summary.total_open })}</p>}
         <Card
           title={t("queue")}
           subtitle={t("queueSubtitle")}
@@ -107,7 +111,7 @@ export default async function ExceptionsPage({
                   <div className="suggestion__head">
                     <div>
                       <div className="suggestion__name">
-                        {RULE_LABEL[exception.rule_key] ?? exception.rule_key}
+                        {exception.rule_key === "evv.correction_review_required" ? t("correctionTitle") : exception.rule_key === "evv.offline_recovery_required" ? t("recoveryTitle") : exception.rule_key === "evv.offline_assignment_dispute" ? t("offlineReviewTitle") : exception.rule_key === "workforce.assignment_ineligible" ? t("workforceRiskLabel") : exception.rule_key === "workforce.confirmation_due" ? t("workforceConfirmationLabel") : RULE_LABEL[exception.rule_key] ?? exception.rule_key}
                       </div>
                       <div className="suggestion__meta">
                         Raised {formatDateTime(exception.created_at)} · {exception.entity_type}
@@ -122,21 +126,32 @@ export default async function ExceptionsPage({
                     {exception.message}
                   </p>
 
-                  <div className="suggestion__actions">
-                    <form method="post" action="/api/exceptions/resolve" className="row">
+                  {exception.rule_key.startsWith("workforce.") && (
+                    <div className="stack" style={{ marginTop: "var(--space-3)" }}>
+                      <p className="muted small">{t("workforceReviewNotice")}</p>
+                      <Link className="button button--secondary button--small" href={`/assignment-risks/${exception.entity_id}`}>{t("workforceOpenVisit")}</Link>
+                    </div>
+                  )}
+                  {exception.rule_key === "evv.correction_review_required" ? (
+                    <div className="suggestion__actions"><Link className="button button--secondary" href={`/exceptions/correction/${exception.id}`}>{t("correctionOpen")}</Link></div>
+                  ) : exception.rule_key === "evv.offline_recovery_required" ? (
+                    <div className="suggestion__actions"><Link className="button button--secondary" href={`/exceptions/recovery/${exception.id}`}>{t("recoveryOpen")}</Link></div>
+                  ) : exception.rule_key === "evv.offline_assignment_dispute" ? (
+                    <div className="suggestion__actions"><Link className="button button--secondary" href={`/exceptions/offline/${exception.id}`}>{t("offlineReviewAction")}</Link></div>
+                  ) : session.role !== "auditor" && <div className="suggestion__actions">
+                    <form method="post" action="/api/exceptions/resolve" className="exception-actions">
                       <input type="hidden" name="exception_id" value={exception.id} />
                       <input
                         className="field__input"
                         name="note"
                         placeholder={t("whatWasDone")}
-                        style={{ minWidth: "18rem" }}
                         aria-label={t("resolutionNote")}
                       />
                       <button className="button button--secondary button--small" type="submit">
                         {t("markResolved")}
                       </button>
                     </form>
-                  </div>
+                  </div>}
                 </div>
               ))}
             </div>

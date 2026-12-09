@@ -14,7 +14,15 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from careos.modules.agency.models import Role
 from careos.modules.platform.models import PlatformRole
@@ -230,6 +238,7 @@ class CarePlanOut(ORMModel):
 
 
 class GenerateVisitsRequest(BaseModel):
+    preview_token: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     window_start: date
     window_end: date
     duration_minutes: int = Field(default=60, gt=0, le=24 * 60)
@@ -241,6 +250,138 @@ class GenerateVisitsRequest(BaseModel):
         if start and value < start:
             raise ValueError("window_end must not precede window_start")
         return value
+
+
+class RotaTemplateRule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    weekday: int = Field(ge=0, le=6, strict=True)
+    caregiver_id: uuid.UUID
+
+
+class RotaTemplateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    request_reference: uuid.UUID
+    expected_version: int = Field(ge=0)
+    effective_start: date
+    effective_end: date
+    rules: list[RotaTemplateRule] = Field(max_length=7)
+    rationale: str = Field(min_length=1, max_length=1000)
+
+    @model_validator(mode="after")
+    def validate_template(self) -> RotaTemplateRequest:
+        if self.effective_end < self.effective_start:
+            raise ValueError("Template end must not precede start")
+        if (self.effective_end - self.effective_start).days > 366:
+            raise ValueError("Template validity cannot exceed 367 days")
+        if len({rule.weekday for rule in self.rules}) != len(self.rules):
+            raise ValueError("Each weekday may have only one preferred caregiver")
+        self.rules.sort(key=lambda rule: rule.weekday)
+        return self
+
+
+class RotaTemplateOut(BaseModel):
+    version: int
+    template_id: uuid.UUID
+    template: RotaTemplateRequest
+    recorded_at: datetime
+    recorded_by_user_id: uuid.UUID
+
+
+class RotaTemplateHistory(BaseModel):
+    items: list[RotaTemplateOut]
+    next_before_version: int | None
+
+
+class RotaAssignmentItem(BaseModel):
+    visit_id: uuid.UUID
+    start: datetime
+    end: datetime
+    caregiver_id: uuid.UUID | None
+    actual_caregiver_id: uuid.UUID | None
+    state: Literal[
+        "eligible",
+        "preserved",
+        "outside_template",
+        "no_rule",
+        "past",
+        "unknown_availability",
+        "unavailable",
+        "compliance_blocked",
+        "overlapping_visit",
+        "batch_overlap",
+        "client_overlap",
+        "missing_caregiver",
+        "recorded_evv",
+    ]
+    reason: str | None = None
+    conflicting_visit_id: uuid.UUID | None = None
+
+
+class RotaAssignmentPreview(BaseModel):
+    care_plan_id: uuid.UUID
+    template_version: int
+    window_start: date
+    window_end: date
+    snapshot_token: str
+    items: list[RotaAssignmentItem]
+    counts: dict[str, int]
+    timezone: Literal["UTC"]
+
+
+class RotaAssignmentApply(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_reference: uuid.UUID
+    snapshot_token: str = Field(pattern=r"^[a-f0-9]{64}$")
+    window_start: date
+    window_end: date
+    acknowledge_unfilled_exceptions: Literal[True]
+
+
+class RotaAssignmentReceipt(BaseModel):
+    batch_id: uuid.UUID
+    template_version: int
+    assigned_visit_ids: list[uuid.UUID]
+    skipped_count: int
+
+
+class RotaBatchSummary(RotaAssignmentReceipt):
+    sequence: int
+    recorded_at: datetime
+    recorded_by_user_id: uuid.UUID
+
+
+class RotaBatchHistory(BaseModel):
+    items: list[RotaBatchSummary]
+    next_before_sequence: int | None
+
+
+class RotaBatchDetail(RotaBatchSummary):
+    snapshot: RotaAssignmentPreview
+    request: RotaAssignmentApply
+
+
+class GenerationPreviewItem(BaseModel):
+    start: datetime
+    end: datetime
+    state: Literal["new", "existing", "cancelled", "duration_changed", "conflict"]
+    existing_visit_id: uuid.UUID | None
+    existing_status: str | None
+    existing_end: datetime | None
+    overlap_visit_ids: list[uuid.UUID]
+    overlap_count: int
+    planned_overlap: bool
+
+
+class GenerationPreview(BaseModel):
+    care_plan_id: uuid.UUID
+    window_start: date
+    window_end: date
+    duration_minutes: int
+    snapshot_token: str
+    items: list[GenerationPreviewItem]
+    counts: dict[str, int]
+    blockers: list[str]
+    timezone: Literal["UTC"]
 
 
 # --- Visits & EVV ---------------------------------------------------------------------
@@ -260,6 +401,13 @@ class VisitOut(ORMModel):
 
 class AssignRequest(BaseModel):
     caregiver_id: uuid.UUID
+    expected_unassigned: bool = False
+    expected_caregiver_id: uuid.UUID | None = None
+    replacement_reason: str | None = Field(default=None, min_length=1, max_length=500)
+
+
+class ConfirmVisitRequest(BaseModel):
+    expected_updated_at: AwareDatetime
 
 
 class GeoPoint(BaseModel):
@@ -275,12 +423,526 @@ class ClockInRequest(BaseModel):
     #: recognised as the same clock-in rather than a second one
     #: (`05_API_Specification.md` Section 4).
     client_local_uuid: str | None = None
+    assignment_epoch: int | None = Field(default=None, ge=0)
 
 
 class ClockOutRequest(BaseModel):
     timestamp: datetime
     geo: GeoPoint | None = None
     client_local_uuid: str | None = None
+    assignment_epoch: int | None = Field(default=None, ge=0)
+
+
+class OfflineEvidenceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["clock_in", "clock_out"]
+    timestamp: AwareDatetime
+    capture_method: Literal["mobile_gps", "telephony", "manual_exception"]
+    geo: GeoPoint | None = None
+    exception_reason: str | None = Field(default=None, max_length=500)
+    client_local_uuid: str = Field(min_length=1, max_length=128)
+    assignment_epoch: int | None = Field(default=None, ge=0)
+
+
+class OfflineEvidenceReview(BaseModel):
+    receipt_id: uuid.UUID
+    visit_id: uuid.UUID
+    caregiver_id: uuid.UUID
+    submitted_at: datetime
+    evidence: OfflineEvidenceRequest
+    received_assignment_epoch: int | None = None
+    correction_case_id: uuid.UUID | None = None
+    resolved_at: datetime | None
+    resolution_note: str | None
+
+
+class OfflineEvidenceReceipt(BaseModel):
+    receipt_id: uuid.UUID
+    status: Literal["received_for_review"] = "received_for_review"
+
+
+class OfflineRecoveryRequest(BaseModel):
+    """A staff-recorded report, never an authenticated device submission."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    office_reference: str = Field(min_length=8, max_length=80, pattern=r"^[A-Za-z0-9._-]+$")
+    visit_id: uuid.UUID | None = None
+    device_action_reference: str | None = Field(
+        default=None, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._-]+$"
+    )
+    reason: Literal["account_unavailable", "unlinked_evidence", "delivery_refused", "other"]
+    note: str = Field(min_length=1, max_length=1000)
+    unverified_acknowledged: Literal[True]
+
+
+class OfflineRecoveryReceipt(BaseModel):
+    case_id: uuid.UUID
+    status: Literal["recorded_for_assistance"] = "recorded_for_assistance"
+
+
+RecoveryDisposition = Literal[
+    "external_followup", "evidence_unavailable", "duplicate_report", "referred_for_correction"
+]
+
+
+class RecoveryEventRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    event_reference: uuid.UUID
+    kind: Literal[
+        "preservation_requested",
+        "external_artifact_registered",
+        "external_transfer_recorded",
+        "investigation_note",
+    ]
+    note: str = Field(min_length=1, max_length=1000)
+    artifact_reference: str | None = Field(
+        default=None, min_length=1, max_length=80, pattern=r"^[A-Za-z0-9._-]+$"
+    )
+    sha256: str | None = Field(default=None, pattern=r"^[a-fA-F0-9]{64}$")
+    custodian_reference: str | None = Field(
+        default=None, min_length=1, max_length=80, pattern=r"^[A-Za-z0-9._-]+$"
+    )
+
+    previous_custodian_reference: str | None = Field(
+        default=None, min_length=1, max_length=80, pattern=r"^[A-Za-z0-9._-]+$"
+    )
+
+    @model_validator(mode="after")
+    def custody_fields(self) -> RecoveryEventRequest:
+        custody = self.kind in {"external_artifact_registered", "external_transfer_recorded"}
+        fields = (self.artifact_reference, self.sha256, self.custodian_reference)
+        if custody and not all(fields):
+            raise ValueError("Custody events require artifact, digest and custodian references")
+        if not custody and any(value is not None for value in fields):
+            raise ValueError("Custody metadata belongs only to external custody events")
+        if self.kind == "external_transfer_recorded":
+            if not self.previous_custodian_reference:
+                raise ValueError("Transfer requires the previous custodian reference")
+            if self.previous_custodian_reference == self.custodian_reference:
+                raise ValueError("Transfer must identify a different custodian")
+        elif self.previous_custodian_reference is not None:
+            raise ValueError("Previous custodian reference is only valid for transfers")
+        if self.sha256:
+            self.sha256 = self.sha256.lower()
+        return self
+
+
+class RecoveryEventOut(BaseModel):
+    sequence: int
+    event: RecoveryEventRequest
+    recorded_by_user_id: uuid.UUID
+    recorded_at: datetime
+
+
+class OfflineRecoverySummary(BaseModel):
+    case_id: uuid.UUID
+    office_reference: str
+    reason: str
+    recorded_at: datetime
+    resolved_at: datetime | None
+    disposition: RecoveryDisposition | None = None
+
+
+class OfflineRecoveryPage(BaseModel):
+    items: list[OfflineRecoverySummary]
+    has_more: bool
+
+
+class RecoveryDigestObservation(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    observation_reference: uuid.UUID
+    artifact_reference: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9._-]+$")
+    custody_sequence: int = Field(ge=1)
+    observed_sha256: str = Field(pattern=r"^[a-fA-F0-9]{64}$")
+    rationale: str = Field(min_length=1, max_length=1000)
+    unverified_acknowledged: Literal[True]
+
+    @model_validator(mode="after")
+    def normalize_digest(self) -> RecoveryDigestObservation:
+        self.observed_sha256 = self.observed_sha256.lower()
+        return self
+
+
+class RecoveryDigestRecord(BaseModel):
+    observation_id: uuid.UUID
+    sequence: int
+    observation: RecoveryDigestObservation
+    recorded_by_user_id: uuid.UUID
+    recorded_at: datetime
+    expected_sha256: str
+    matches_reported_digest: bool
+    file_verified_by_server: Literal[False] = False
+
+
+class RecoveryArtifactIntegrity(BaseModel):
+    artifact_reference: str
+    custody_sequence: int
+    reported_sha256: str
+    latest_custodian_reference: str
+    latest_custody_actor_id: uuid.UUID
+    registered_by_user_id: uuid.UUID
+    latest_observation: RecoveryDigestRecord | None
+    observation_current: bool
+    mismatch_recorded: bool
+    file_verified_by_server: Literal[False] = False
+
+
+class RecoveryIntegrityView(BaseModel):
+    artifacts: list[RecoveryArtifactIntegrity]
+    truncated: bool
+    referral_blocked: bool
+
+
+class RecoveryAssociationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    request_reference: uuid.UUID
+    visit_id: uuid.UUID
+    rationale: str = Field(min_length=1, max_length=1000)
+    unverified_acknowledged: Literal[True]
+
+
+class RecoveryAssociationDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    request_id: uuid.UUID
+    outcome: Literal["confirmed", "rejected"]
+    rationale: str = Field(min_length=1, max_length=1000)
+    unverified_acknowledged: Literal[True]
+
+
+class RecoveryAssociationOut(BaseModel):
+    request_id: uuid.UUID
+    sequence: int
+    request: RecoveryAssociationRequest
+    requested_by_user_id: uuid.UUID
+    requested_at: datetime
+    candidate_scheduled_start: datetime
+    candidate_scheduled_end: datetime
+    candidate_current: bool
+    decision: RecoveryAssociationDecision | None
+    decided_by_user_id: uuid.UUID | None
+    decided_at: datetime | None
+
+
+class RecoveryAssociationHistoryPage(BaseModel):
+    items: list[RecoveryAssociationOut]
+    next_before_sequence: int | None
+
+
+class RecoveryIntegrityHistoryPage(BaseModel):
+    items: list[RecoveryDigestRecord]
+    next_before_sequence: int | None
+
+
+AssociationSafetyStatus = Literal["pending", "upheld", "withdrawn"]
+
+
+class AssociationHoldRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    request_reference: uuid.UUID
+    rationale: str = Field(min_length=1, max_length=1000)
+    review_only_acknowledged: Literal[True]
+
+
+class AssociationHoldDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    hold_id: uuid.UUID
+    outcome: Literal["upheld", "withdrawn"]
+    rationale: str = Field(min_length=1, max_length=1000)
+    review_only_acknowledged: Literal[True]
+
+
+class AssociationHoldOut(BaseModel):
+    hold_id: uuid.UUID
+    sequence: int
+    visit_id: uuid.UUID
+    status: AssociationSafetyStatus
+    request: AssociationHoldRequest
+    requested_by_user_id: uuid.UUID
+    requested_at: datetime
+    decision: AssociationHoldDecision | None
+    decided_by_user_id: uuid.UUID | None
+    decided_at: datetime | None
+
+
+class AssociationHoldPage(BaseModel):
+    items: list[AssociationHoldOut]
+    next_before_sequence: int | None
+
+
+class AssociationHoldReceipt(BaseModel):
+    hold_id: uuid.UUID
+
+
+class RecoveryAssociationReceipt(BaseModel):
+    request_id: uuid.UUID
+
+
+class OfflineRecoveryCase(BaseModel):
+    case_id: uuid.UUID
+    report: OfflineRecoveryRequest
+    recorded_by_user_id: uuid.UUID
+    recorded_at: datetime
+    resolved_at: datetime | None
+    resolution_note: str | None
+    disposition: RecoveryDisposition | None = None
+    events: list[RecoveryEventOut] = Field(default_factory=list)
+    events_truncated: bool = False
+    correction_case_id: uuid.UUID | None = None
+    effective_visit_id: uuid.UUID | None = None
+    association: RecoveryAssociationOut | None = None
+    association_hold: AssociationHoldOut | None = None
+
+
+class CorrectionProposal(BaseModel):
+    """A proposed time correction, not an instruction to modify accepted care."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    request_reference: uuid.UUID
+    proposed_clock_in: AwareDatetime
+    proposed_clock_out: AwareDatetime
+    reason: str = Field(min_length=1, max_length=1000)
+    review_only_acknowledged: Literal[True]
+
+    @model_validator(mode="after")
+    def clock_order(self) -> CorrectionProposal:
+        if self.proposed_clock_out <= self.proposed_clock_in:
+            raise ValueError("Proposed clock-out must be after clock-in")
+        return self
+
+
+class CorrectionDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    outcome: Literal["endorsed_for_external_review", "rejected"]
+    note: str = Field(min_length=1, max_length=1000)
+    review_only_acknowledged: Literal[True]
+
+
+class CorrectionBaseline(BaseModel):
+    visit_id: uuid.UUID
+    caregiver_id: uuid.UUID | None
+    assignment_epoch: int
+    visit_status: str
+    scheduled_start: datetime
+    scheduled_end: datetime
+    evv_id: uuid.UUID | None
+    clock_in_time: datetime | None
+    clock_out_time: datetime | None
+    transmission_status: str | None
+
+
+CorrectionStatus = Literal["pending", "endorsed_for_external_review", "rejected", "superseded"]
+
+
+class CorrectionSupersession(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    proposal: CorrectionProposal
+    supersession_reason: str = Field(min_length=1, max_length=1000)
+
+
+class CorrectionSummary(BaseModel):
+    case_id: uuid.UUID
+    source_case_id: uuid.UUID
+    revision: int
+    review_status: CorrectionStatus
+    created_at: datetime
+    resolved_at: datetime | None
+
+
+class CorrectionPage(BaseModel):
+    items: list[CorrectionSummary]
+    has_more: bool
+
+
+class CorrectionCase(BaseModel):
+    association_safety_status: AssociationSafetyStatus | None = None
+    case_id: uuid.UUID
+    source_case_id: uuid.UUID
+    source_kind: Literal["recovery", "dispute"]
+    revision: int = 1
+    review_status: CorrectionStatus = "pending"
+    previous_case_id: uuid.UUID | None = None
+    superseded_by_case_id: uuid.UUID | None = None
+    supersession_reason: str | None = None
+    proposal: CorrectionProposal
+    baseline: CorrectionBaseline
+    requested_by_user_id: uuid.UUID
+    requested_at: datetime
+    decision: CorrectionDecision | None = None
+    decided_by_user_id: uuid.UUID | None = None
+    decided_at: datetime | None = None
+    applied: Literal[False] = False
+
+
+class CorrectionReceipt(BaseModel):
+    case_id: uuid.UUID
+
+
+class ReconciliationSource(BaseModel):
+    association_safety_status: AssociationSafetyStatus | None = None
+    source_case_id: uuid.UUID
+    source_kind: Literal["recovery", "dispute"]
+    closed: bool
+    disposition: RecoveryDisposition | None
+    correction_case_id: uuid.UUID | None
+    correction_revision: int | None
+    review_status: CorrectionStatus | None
+    proposed_clock_in: datetime | None
+    proposed_clock_out: datetime | None
+    baseline_current: bool | None
+    requested_by_user_id: uuid.UUID | None
+
+
+class ReconciliationDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    request_reference: uuid.UUID
+    snapshot_token: str = Field(pattern=r"^[a-f0-9]{64}$")
+    outcome: Literal["selected_for_external_review", "no_candidate_selected"]
+    selected_case_id: uuid.UUID | None = None
+    rationale: str = Field(min_length=1, max_length=2000)
+    review_only_acknowledged: Literal[True]
+
+    @model_validator(mode="after")
+    def selection_required(self) -> ReconciliationDecision:
+        if (self.outcome == "selected_for_external_review") != (self.selected_case_id is not None):
+            raise ValueError("Selection outcome must match the selected case")
+        return self
+
+
+class ReconciliationRecord(BaseModel):
+    decision_id: uuid.UUID
+    sequence: int
+    recorded_by_user_id: uuid.UUID
+    recorded_at: datetime
+    decision: ReconciliationDecision
+    current: bool
+
+
+class ReconciliationSnapshot(BaseModel):
+    visit_id: uuid.UUID
+    baseline: CorrectionBaseline
+    snapshot_token: str
+    sources: list[ReconciliationSource]
+    distinct_candidate_times: int
+    blockers: list[str]
+    eligible_case_ids: list[uuid.UUID]
+    applied: Literal[False] = False
+
+
+class ReconciliationView(ReconciliationSnapshot):
+    latest_decision: ReconciliationRecord | None
+
+
+class ReconciliationHistorySummary(BaseModel):
+    decision_id: uuid.UUID
+    sequence: int
+    recorded_by_user_id: uuid.UUID
+    recorded_at: datetime
+    outcome: Literal["selected_for_external_review", "no_candidate_selected"]
+    selected_case_id: uuid.UUID | None
+
+
+class ReconciliationHistoryPage(BaseModel):
+    items: list[ReconciliationHistorySummary]
+    next_before_sequence: int | None
+
+
+class ReconciliationHistoricalRecord(ReconciliationHistorySummary):
+    decision: ReconciliationDecision
+    snapshot: ReconciliationSnapshot
+    applied: Literal[False] = False
+
+
+class ReconciliationReceipt(BaseModel):
+    decision_id: uuid.UUID
+
+
+class CorrectionImpactTiming(BaseModel):
+    recorded_clock_in: datetime | None
+    recorded_clock_out: datetime | None
+    proposed_clock_in: datetime | None
+    proposed_clock_out: datetime | None
+    recorded_duration_seconds: float | None
+    proposed_duration_seconds: float | None
+    duration_delta_seconds: float | None
+    clock_in_delta_seconds: float | None
+    clock_out_delta_seconds: float | None
+
+
+class CorrectionImpactExposure(BaseModel):
+    evv_record_present: bool
+    transmission_status: str | None
+    transmission_attempts: int
+    last_transmission_at: datetime | None
+    vendor_reference_present: bool
+    transmitted_snapshot_present: bool
+    exposure: Literal[
+        "no_local_record",
+        "local_record_no_transmission_evidence",
+        "possible_external_exposure",
+        "acknowledged",
+    ]
+    service_state: str | None
+    payer_type: str | None
+    service_type_code: str | None
+    authorization_link_present: bool
+    aggregator_mapping_present: bool
+    aggregator_submission_sandbox_validated: bool | None
+    financial_impact_assessed: Literal[False] = False
+    external_records_verified: Literal[False] = False
+
+
+class CorrectionImpactSnapshot(BaseModel):
+    visit_id: uuid.UUID
+    reconciliation_decision_id: uuid.UUID | None
+    reconciliation_current: bool
+    selected_case_id: uuid.UUID | None
+    snapshot_token: str
+    source_count: int
+    timing: CorrectionImpactTiming
+    exposure: CorrectionImpactExposure
+    handoff_blockers: list[str]
+    execution_blockers: list[str]
+    execution_allowed: Literal[False] = False
+    applied: Literal[False] = False
+
+
+class CorrectionImpactHandoff(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    request_reference: uuid.UUID
+    snapshot_token: str = Field(pattern=r"^[a-f0-9]{64}$")
+    rationale: str = Field(min_length=1, max_length=2000)
+    review_only_acknowledged: Literal[True]
+
+
+class CorrectionImpactRecord(BaseModel):
+    assessment_id: uuid.UUID
+    sequence: int
+    recorded_by_user_id: uuid.UUID
+    recorded_at: datetime
+    handoff: CorrectionImpactHandoff
+    snapshot: CorrectionImpactSnapshot
+
+
+class CorrectionImpactView(CorrectionImpactSnapshot):
+    latest_handoff: CorrectionImpactRecord | None
+    latest_handoff_current: bool
+
+
+class CorrectionImpactHistorySummary(BaseModel):
+    assessment_id: uuid.UUID
+    sequence: int
+    recorded_by_user_id: uuid.UUID
+    recorded_at: datetime
+    selected_case_id: uuid.UUID
+
+
+class CorrectionImpactHistoryPage(BaseModel):
+    items: list[CorrectionImpactHistorySummary]
+    next_before_sequence: int | None
+
+
+class CorrectionImpactReceipt(BaseModel):
+    assessment_id: uuid.UUID
 
 
 class EVVStatusOut(ORMModel):
@@ -335,6 +997,8 @@ class MyVisitOut(BaseModel):
     authorized_tasks: list[Any]
     clock_in_time: datetime | None
     clock_out_time: datetime | None
+    updated_at: datetime
+    assignment_epoch: int
 
 
 class ComplianceFindingOut(BaseModel):
@@ -368,6 +1032,48 @@ class CaregiverOut(ORMModel):
     exclusion_check_status: str
     exclusion_checked_at: datetime | None
     created_at: datetime
+
+
+class AvailabilityWindow(BaseModel):
+    start: AwareDatetime
+    end: AwareDatetime
+    available: bool
+
+    @model_validator(mode="after")
+    def validate_interval(self) -> AvailabilityWindow:
+        if self.end <= self.start:
+            raise ValueError("Availability interval must end after it starts")
+        return self
+
+
+class AvailabilityUpdate(BaseModel):
+    windows: list[AvailabilityWindow] = Field(max_length=100)
+
+    @model_validator(mode="after")
+    def validate_windows(self) -> AvailabilityUpdate:
+        ordered = sorted(self.windows, key=lambda window: window.start)
+        if any(left.end > right.start for left, right in zip(ordered, ordered[1:], strict=False)):
+            raise ValueError("Availability intervals must not overlap")
+        self.windows = ordered
+        return self
+
+
+class AvailabilityReplace(AvailabilityUpdate):
+    expected_windows: list[AvailabilityWindow] = Field(max_length=100)
+
+
+class AssignmentRiskOut(BaseModel):
+    visit_id: uuid.UUID
+    caregiver_id: uuid.UUID
+    scheduled_start: datetime
+    scheduled_end: datetime
+    reason: str
+
+
+class AssignmentRiskPage(BaseModel):
+    items: list[AssignmentRiskOut]
+    scanned: int
+    next_offset: int | None
 
 
 class ExclusionCheckResult(BaseModel):
@@ -426,6 +1132,14 @@ class Page(BaseModel):
 class VisitPage(BaseModel):
     items: list[VisitOut]
     page: Page
+
+
+class VisitSummaryOut(BaseModel):
+    as_of: datetime
+    total: int
+    upcoming: int
+    assigned: int
+    daily_visits: list[int]
 
 
 # --- Recruiting (Epic 1.2) --------------------------------------------------------------
@@ -615,7 +1329,8 @@ class ExceptionSummaryOut(BaseModel):
 
 
 class ResolveException(BaseModel):
-    note: str | None = None
+    note: str | None = Field(default=None, max_length=2000)
+    recovery_disposition: RecoveryDisposition | None = None
 
 
 # --- Outbound webhooks (05_API_Specification.md Section 7) ---------------------------------

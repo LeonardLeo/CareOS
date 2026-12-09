@@ -26,6 +26,7 @@ export function ConnectionBar({ sync, t }: { sync: SyncApi; t: Translator }) {
   else label = t("online");
 
   return (
+    <>
     <div
       className={`conn ${tone}`}
       // Announced when it changes, so a screen-reader user learns they went offline without
@@ -37,11 +38,27 @@ export function ConnectionBar({ sync, t }: { sync: SyncApi; t: Translator }) {
         <span className="conn__dot" aria-hidden="true" />
         {label}
       </span>
-      {waiting > 0 && sync.online && !sync.syncing && (
+      {sync.pending.some(action => !action.terminalRejection) && sync.online && !sync.syncing && (
         <button className="conn__retry" type="button" onClick={() => void sync.flushNow()}>
           {t("retryNow")}
         </button>
       )}
     </div>
+    {sync.escalated.length > 0 && <details className="note note--danger" style={{ margin: "var(--space-2)" }}>
+      <summary>{t("recoveryReferences")}</summary>
+      <p className="small">{t("recoveryShareHelp")}</p>
+      {sync.escalated.map(action => <div key={action.clientLocalUuid} className="small" style={{ overflowWrap: "anywhere" }}>
+        <p>{t(action.kind === "clock_in" ? "clockIn" : "clockOut")} · {action.timestamp}</p>
+        <p>{t("recoveryActionRef")}: {action.clientLocalUuid}</p>
+        <p>{t("recoveryVisitRef")}: {action.visitId}</p>
+      </div>)}
+    </details>}
+    {sync.unlinkedEvidence && <div className="note note--danger" role="alert">{t("evidenceUnlinked")}</div>}
+    {sync.reviewReceipts.length > 0 && <details className="note note--queued" style={{ margin: "var(--space-2)" }}>
+      <summary>{t("evidenceReviewTitle")} ({sync.reviewReceipts.length})</summary>
+      <p className="small">{t("evidenceReviewDetail")}</p>
+      {sync.reviewReceipts.map((action) => <p key={action.clientLocalUuid} className="small" style={{ overflowWrap: "anywhere" }}>{t("evidenceReceipt")}: {action.reviewReceipt}</p>)}
+    </details>}
+    </>
   );
 }

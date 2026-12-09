@@ -11,6 +11,7 @@
  */
 
 import type { OutboxAction, OutboxTransport, SendOutcome } from "./outbox";
+import { queueOwner } from "./session";
 
 export const API_URL = import.meta.env.VITE_CAREOS_API_URL ?? "http://localhost:8000";
 
@@ -58,6 +59,9 @@ export interface MyVisit {
   authorized_tasks: AuthorizedTask[];
   clock_in_time: string | null;
   clock_out_time: string | null;
+  /** Older offline caches do not contain a revision. Refresh before confirming. */
+  updated_at?: string;
+  assignment_epoch?: number;
 }
 
 interface RequestOptions {
@@ -106,6 +110,11 @@ export const api = {
   login: (email: string, password: string) =>
     request<TokenPair>("/v1/auth/login", { method: "POST", body: { email, password } }),
 
+  confirmVisit: (token: string, visitId: string, revision: string) =>
+    request<{ status: string }>(`/v1/visits/${visitId}/confirm`, {
+      token, method: "POST", body: { expected_updated_at: revision },
+    }),
+
   myVisits: (token: string, from?: string, to?: string) => {
     const params = new URLSearchParams();
     if (from) params.set("from", from);
@@ -134,6 +143,9 @@ export class HttpOutboxTransport implements OutboxTransport {
       return { status: "unreachable", message: "Not signed in" };
     }
 
+    if (!action.owner || action.owner !== queueOwner(token)) {
+      return { status: "unreachable", message: "Evidence belongs to another session" };
+    }
     const path =
       action.kind === "clock_in"
         ? `/v1/visits/${action.visitId}/clock-in`
@@ -143,10 +155,31 @@ export class HttpOutboxTransport implements OutboxTransport {
       timestamp: action.timestamp,
       client_local_uuid: action.clientLocalUuid,
     };
+    if (action.assignmentEpoch !== undefined) body.assignment_epoch = action.assignmentEpoch;
     if (action.geo) body.geo = { lat: action.geo.lat, lng: action.geo.lng };
     // Only clock-in carries the capture method; clock-out inherits the record's.
     if (action.kind === "clock_in") body.capture_method = action.captureMethod;
 
+    if (action.reviewOnly) {
+      try {
+        const receipt = await request<{ receipt_id: string; status: string }>(
+          `/v1/visits/${action.visitId}/offline-evidence`,
+          { token, method: "POST", body: {
+            ...body, kind: action.kind, capture_method: action.captureMethod,
+            exception_reason: action.exceptionReason,
+          } },
+        );
+        if (receipt.status !== "received_for_review" || !receipt.receipt_id) {
+          return { status: "unreachable", message: "Review receipt not confirmed" };
+        }
+        return { status: "accepted", reviewReceipt: receipt.receipt_id };
+      } catch (error) {
+        if (error instanceof ApiError && [403, 404, 409, 422].includes(error.status)) {
+          return { status: "rejected", message: "Evidence not received. Contact the office." };
+        }
+        return { status: "unreachable", message: "Review receipt not confirmed. Evidence retained." };
+      }
+    }
     try {
       await request(path, {
         method: "POST",
@@ -158,6 +191,9 @@ export class HttpOutboxTransport implements OutboxTransport {
       });
       return { status: "accepted" };
     } catch (error) {
+      if (error instanceof ApiError && error.status === 403 && error.code === "PERMISSION_DENIED") {
+        return { status: "review_required" };
+      }
       if (error instanceof ApiError) {
         // 408/429 are the server asking us to come back, not refusing on the merits.
         if (error.status >= 500 || error.status === 408 || error.status === 429) {

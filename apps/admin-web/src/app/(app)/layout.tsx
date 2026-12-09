@@ -27,6 +27,7 @@ const NAV_GROUPS = [
         area: "scheduling",
         countKey: "gaps" as const,
       },
+      { href: "/assignment-risks", labelKey: "navAssignmentRisks", area: "assignmentRisks" },
       { href: "/clients", labelKey: "navClients", area: "scheduling" },
       {
         href: "/exceptions",
@@ -40,6 +41,7 @@ const NAV_GROUPS = [
     labelKey: "navGroupWorkforce",
     items: [
       { href: "/recruiting", labelKey: "navRecruiting", area: "recruiting" },
+      { href: "/availability", labelKey: "navAvailability", area: "availability" },
       {
         href: "/credentialing",
         labelKey: "navCredentialing",
@@ -147,7 +149,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </span>
         </div>
 
-        <AppNav groups={groups} ariaLabel={t("navMain")} />
+        <AppNav groups={groups} ariaLabel={t("navMain")} menuLabel={t("navMenu")} />
 
         <div className="sidebar__footer">
           <div className="sidebar__role">{roleLabel(locale, session.role)}</div>

@@ -118,8 +118,10 @@ async def test_signup_writes_an_audit_row_attributed_to_the_owner(client) -> Non
 
     async with tenant_session(agency_id) as session:
         rows = (
-            await session.execute(select(AuditLog).where(AuditLog.action == "agency.created"))
-        ).scalars().all()
+            (await session.execute(select(AuditLog).where(AuditLog.action == "agency.created")))
+            .scalars()
+            .all()
+        )
     assert len(rows) == 1
     assert rows[0].actor_user_id is not None
     assert rows[0].agency_id == agency_id
@@ -184,9 +186,7 @@ async def test_at_least_one_service_state_line_and_payer_is_required(client) -> 
 
 async def test_signup_cannot_set_a_tenants_ranking_display(client) -> None:
     """A new agency is in the ranking shadow period by construction, not by remembering."""
-    created = await client.post(
-        "/v1/agencies", json=_signup_body(ranking_display_enabled=True)
-    )
+    created = await client.post("/v1/agencies", json=_signup_body(ranking_display_enabled=True))
     assert created.status_code == 201
 
     agency_id = uuid.UUID(created.json()["id"])

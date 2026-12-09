@@ -60,7 +60,14 @@ class AuditAction(enum.StrEnum):
     care_plan_updated = "care_plan.updated"
 
     visits_generated = "visit.generated"
+    visit_generation_previewed = "visit.generation_previewed"
+    rota_template_saved = "rota.template_saved"
+    rota_template_viewed = "rota.template_viewed"
+    rota_assignment_previewed = "rota.assignment_previewed"
+    rota_assignment_applied = "rota.assignment_applied"
+    rota_assignment_history_viewed = "rota.assignment_history_viewed"
     visit_assigned = "visit.assigned"
+    visit_confirmed = "visit.confirmed"
     visit_clock_in = "visit.clock_in"
     visit_clock_out = "visit.clock_out"
     #: A caregiver opening their own schedule. It returns client names and addresses, so it is
@@ -70,8 +77,34 @@ class AuditAction(enum.StrEnum):
     evv_transmitted = "evv.transmitted"
     evv_acknowledged = "evv.acknowledged"
     evv_rejected = "evv.rejected"
+    evv_offline_submitted = "evv.offline_submitted"
+    evv_offline_viewed = "evv.offline_viewed"
+    evv_recovery_reported = "evv.recovery_reported"
+    evv_recovery_viewed = "evv.recovery_viewed"
+    evv_recovery_listed = "evv.recovery_listed"
+    evv_recovery_event_recorded = "evv.recovery_event_recorded"
+    evv_correction_requested = "evv.correction_requested"
+    evv_correction_viewed = "evv.correction_viewed"
+    evv_correction_decided = "evv.correction_decided"
+    evv_correction_superseded = "evv.correction_superseded"
+    evv_correction_listed = "evv.correction_listed"
+    evv_reconciliation_viewed = "evv.reconciliation_viewed"
+    evv_reconciliation_recorded = "evv.reconciliation_recorded"
+    evv_reconciliation_history_viewed = "evv.reconciliation_history_viewed"
+    evv_recovery_association_requested = "evv.recovery_association_requested"
+    evv_recovery_association_decided = "evv.recovery_association_decided"
+    evv_recovery_association_viewed = "evv.recovery_association_viewed"
+    evv_association_hold_requested = "evv.association_hold_requested"
+    evv_association_hold_decided = "evv.association_hold_decided"
+    evv_association_hold_viewed = "evv.association_hold_viewed"
+    evv_recovery_digest_observed = "evv.recovery_digest_observed"
+    evv_recovery_integrity_viewed = "evv.recovery_integrity_viewed"
+    evv_correction_impact_viewed = "evv.correction_impact_viewed"
+    evv_correction_impact_recorded = "evv.correction_impact_recorded"
+    evv_correction_impact_history_viewed = "evv.correction_impact_history_viewed"
 
     caregiver_created = "caregiver.created"
+    caregiver_availability_updated = "caregiver.availability_updated"
     credential_added = "credential.added"
     credential_verified = "credential.verified"
     exclusion_check_recorded = "caregiver.exclusion_check_recorded"
@@ -109,12 +142,33 @@ class AuditAction(enum.StrEnum):
 
     compliance_exception_raised = "compliance_exception.raised"
     compliance_exception_resolved = "compliance_exception.resolved"
+    workforce_alert_raised = "workforce.alert_raised"
+    workforce_alert_resolved = "workforce.alert_resolved"
 
 
 #: Actions that constitute access to another person's PHI and are therefore recorded even
 #: though they change nothing — HIPAA's audit-control requirement covers reads.
 _PHI_READ_ACTIONS: frozenset[AuditAction] = frozenset(
-    {AuditAction.client_viewed, AuditAction.caregiver_schedule_viewed}
+    {
+        AuditAction.client_viewed,
+        AuditAction.visit_generation_previewed,
+        AuditAction.rota_template_viewed,
+        AuditAction.rota_assignment_previewed,
+        AuditAction.rota_assignment_history_viewed,
+        AuditAction.caregiver_schedule_viewed,
+        AuditAction.evv_offline_viewed,
+        AuditAction.evv_recovery_viewed,
+        AuditAction.evv_recovery_association_viewed,
+        AuditAction.evv_association_hold_viewed,
+        AuditAction.evv_recovery_integrity_viewed,
+        AuditAction.evv_recovery_listed,
+        AuditAction.evv_correction_viewed,
+        AuditAction.evv_correction_listed,
+        AuditAction.evv_reconciliation_viewed,
+        AuditAction.evv_reconciliation_history_viewed,
+        AuditAction.evv_correction_impact_viewed,
+        AuditAction.evv_correction_impact_history_viewed,
+    }
 )
 
 
@@ -131,8 +185,8 @@ async def record_audit(
 ) -> AuditLog:
     """Append one audit row to the caller's open transaction.
 
-    `principal` may be None only for pre-authentication events such as a failed login,
-    where there is no established actor to attribute the action to.
+    `principal` may be None for pre-authentication events or explicitly attributed
+    system-worker actions. Worker actions must identify their source in after_state.
     """
     entry = AuditLog(
         agency_id=agency_id,

@@ -146,6 +146,6 @@ def revoke_view_owner_aggregate(table: str) -> list[str]:
     """Undo :func:`allow_view_owner_to_aggregate`, for a migration downgrade."""
     quoted = _quote(table)
     return [
-        f'DROP POLICY IF EXISTS {_quote(f"{table}_platform_aggregate")} ON {quoted}',
+        f"DROP POLICY IF EXISTS {_quote(f'{table}_platform_aggregate')} ON {quoted}",
         f"REVOKE SELECT ON {quoted} FROM {PLATFORM_VIEW_OWNER_ROLE}",
     ]

@@ -975,8 +975,14 @@
 .suggestion__actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-3);
   margin-top: var(--space-3);
+}
+.suggestion__actions > .button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
 }
 
 /* --- Buttons and forms --------------------------------------------------- */
@@ -1636,4 +1642,165 @@ main:focus-visible {
   display: block;
   width: 100%;
   height: auto;
+}
+
+
+/* Workforce review: keep the visit facts compact and confirmation controls readable. */
+.nav-toggle { display: none; }
+.assignment-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+}
+.assignment-summary dd { margin: var(--space-1) 0 0; }
+.handover-confirmation {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  cursor: pointer;
+}
+.handover-confirmation input { width: 20px; height: 20px; margin: 0; }
+@media (max-width: 64rem) {
+  .nav-toggle { display: flex; justify-content: space-between; width: 100%; min-height: 44px; white-space: normal; }
+  .nav-toggle > span:nth-child(2) { margin-left: auto; color: var(--accent); }
+  .nav--collapsible[data-open="false"] { display: none; }
+  .sidebar:has(.nav--collapsible) { gap: var(--space-3); }
+  .sidebar:has(.nav--collapsible[data-open="false"]) .sidebar__footer { display: none; }
+  .page-header { flex-direction: column; align-items: stretch; gap: var(--space-3); }
+  .page-header .button { align-self: flex-start; white-space: normal; min-height: 44px; }
+  .assignment-summary { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .suggestion form .button { width: 100%; min-height: 44px; white-space: normal; }
+}
+
+
+/* Compact filter rows free room for the actual operational records. */
+.workforce-filter {
+  display: flex;
+  align-items: end;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.workforce-filter .field { margin: 0; flex: 0 1 24rem; min-width: 0; }
+.workforce-filter .field__input { width: 100%; }
+.workforce-filter .button { min-height: 38px; }
+.card__header { background: var(--surface-raised); border-bottom: 1px solid var(--border); }
+@media (max-width: 40rem) {
+  .workforce-filter .field { flex: 1 1 100%; }
+  .workforce-filter .button { min-height: 44px; }
+}
+
+
+/* Confirmation queue: no horizontal scrolling to reach an assignment. */
+.confirmation-list { list-style: none; padding: 0; margin: 0; }
+.confirmation-list__item { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
+.confirmation-list__item:last-child { border-bottom: 0; }
+.confirmation-list__details { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+.exception-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.exception-actions .field__input { min-width: 0; flex: 1 1 15rem; }
+@media (max-width: 40rem) {
+  .confirmation-list__item { flex-direction: column; align-items: stretch; }
+  .confirmation-list__item .button, .exception-actions .button { min-height: 44px; white-space: normal; }
+  .exception-actions > * { width: 100%; }
+}
+
+
+/* UTC timeline: true interval widths and separate tracks for concurrent visits. */
+.timeline__hours { margin-right: 0; }
+.timeline__hour:first-child { transform: none; }
+.timeline__hour:last-child { transform: translateX(-100%); }
+.timeline__row { grid-template-columns: 4.5rem minmax(0, 1fr); }
+.timeline__lane { min-width: 0; }
+.timeline__visit { min-width: 0; height: 16px; }
+.timeline__visit--assigned { opacity: 1; }
+.timeline__visit:focus-visible { z-index: 3; }
+.timeline__legend { flex-wrap: wrap; }
+@media (max-width: 40rem) {
+  .timeline__hours { margin-left: 3.5rem; }
+  .timeline__row { grid-template-columns: 3.5rem minmax(0, 1fr); }
+  .timeline__legend { margin-left: 0; }
+}
+
+
+/* Bounded availability pattern, with compact weekday targets. */
+.series-weekdays { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.series-day { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
+.series-day:has(input:checked) { border-color: var(--accent); background: var(--accent-wash); }
+.series-preview { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); background: var(--surface-sunken); border-radius: var(--radius-sm); }
+
+
+/* A readable alternative to the occupancy chart, including assigned care. */
+.schedule-details { margin-top: var(--space-4); border-top: 1px solid var(--border); padding-top: var(--space-3); }
+.schedule-details summary { cursor: pointer; font-weight: var(--weight-semibold); padding: var(--space-2) 0; }
+.schedule-details summary span { margin-left: var(--space-2); font-weight: normal; }
+.schedule-details__list { list-style: none; margin: var(--space-2) 0 0; padding: 0; }
+.schedule-details__item { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.schedule-details__item:last-child { border-bottom: 0; }
+.schedule-details__item p { margin: var(--space-1) 0 0; }
+.timeline__visit .tooltip--start { left: 0; transform: none; }
+.timeline__visit .tooltip--end { left: auto; right: 0; transform: none; }
+.timeline__visit .tooltip { min-width: 0; width: 12rem; max-width: calc(100vw - 32px); }
+@media (max-width: 40rem) {
+  .schedule-details__item { flex-wrap: wrap; }
+}
+
+
+/* Responsive operational records: actions stay beside their record on any viewport. */
+.availability-records, .gap-list { list-style: none; margin: 0; padding: 0; }
+.availability-record { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(5.5rem, .55fr) auto; gap: var(--space-3); align-items: center; padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
+.availability-record:last-child, .gap-list__item:last-child { border-bottom: 0; }
+.availability-record__time { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+.availability-record__time strong { font-size: var(--text-sm); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
+.availability-tool { border-top: 1px solid var(--border); padding: var(--space-3) 0; }
+.availability-tool:first-child { border-top: 0; padding-top: 0; }
+.availability-tool summary { cursor: pointer; font-weight: var(--weight-semibold); padding: var(--space-2) 0; min-height: 44px; }
+.availability-tool > p { margin: 0 0 var(--space-3); }
+.availability-tool[open] > summary { color: var(--accent); }
+.gap-list__item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
+.gap-list__item[data-selected="true"] { background: var(--accent-wash); }
+.gap-list__info { display: flex; flex-direction: column; min-width: 0; gap: var(--space-1); overflow-wrap: anywhere; }
+.gap-list__meta { flex-wrap: wrap; }
+@media (max-width: 40rem) {
+  .availability-record { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .availability-record form { min-width: 0; }
+  .availability-record form .button { width: 100%; min-height: 44px; white-space: normal; }
+  .gap-list__item { align-items: stretch; flex-direction: column; }
+  .gap-list__item .button { min-height: 44px; white-space: normal; }
+}
+
+/* Rota review: compact summary and independently expandable occurrence groups. */
+.rota-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--space-3); }
+.rota-fields > div { min-width:0; }
+.rota-fields input { width:100%; min-width:0; }
+.rota-metrics { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:var(--space-3); }
+.rota-metric { border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--space-4); background:var(--surface); display:grid; gap:var(--space-2); min-width:0; overflow-wrap:anywhere; }
+.rota-metric strong { font-size:1.65rem; line-height:1.1; }
+.rota-metric[data-rota-state="conflict"][data-active="true"] { border-inline-start:3px solid var(--critical); }
+.rota-group { border-top:1px solid var(--border); padding-block:var(--space-3); }
+.rota-group summary { cursor:pointer; display:flex; justify-content:space-between; gap:var(--space-3); font-weight:600; }
+.rota-group summary::before { content:"+"; }
+.rota-group[open] summary::before { content:"−"; }
+.rota-group summary span { flex:1; }
+.rota-occurrences { margin-top:var(--space-3); display:grid; gap:var(--space-2); }
+.rota-occurrence { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--space-2) var(--space-3); padding:var(--space-3); border-radius:var(--radius-md); background:var(--surface-sunken); align-items:start; }
+.rota-occurrence p { margin:0; overflow-wrap:anywhere; }
+.rota-occurrence > p { grid-column:1 / -1; }
+@media(max-width:48rem) {
+  .rota-fields { grid-template-columns:minmax(0,1fr); }
+  .rota-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .rota-occurrence { grid-template-columns:minmax(0,1fr); }
+  .rota-occurrence > * { max-width:100%; overflow-wrap:anywhere; }
+}
+
+.rota-weekly { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-3); }
+.rota-weekday { min-width:0; }
+.rota-weekday select { min-width:0; width:100%; }
+.rota-weekly-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr)); gap:var(--space-2); }
+.rota-weekly-summary > div { padding:var(--space-3); background:var(--surface-sunken); border-radius:var(--radius-md); display:grid; gap:var(--space-1); min-width:0; overflow-wrap:anywhere; }
+.rota-assignment-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); }
+@media(max-width:48rem) {
+  .rota-weekly { grid-template-columns:minmax(0,1fr); }
+  .rota-assignment-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }

@@ -1,6 +1,8 @@
 import { useState } from "react";
+import { AssignmentConfirmation } from "@/components/AssignmentConfirmation";
 import type { MyVisit } from "@/lib/api";
 import { captureLocation } from "@/lib/geo";
+import { queueOwner } from "@/lib/session";
 import type { Translator } from "@/lib/i18n";
 import type { OutboxAction } from "@/lib/outbox";
 import type { SyncApi } from "@/lib/useSync";
@@ -27,20 +29,34 @@ export function Visit({
   visit,
   sync,
   onBack,
+  onRefresh,
   t,
   locale,
 }: {
   visit: MyVisit;
   sync: SyncApi;
   onBack: () => void;
+  onRefresh: () => Promise<void>;
   t: Translator;
   locale: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [justQueued, setJustQueued] = useState<OutboxAction | null>(null);
 
-  const queuedForThisVisit = sync.pending.filter((a) => a.visitId === visit.id);
+  const queuedForThisVisit = sync.pending.filter((a) =>
+    a.visitId === visit.id && !a.reviewOnly && (a.assignmentEpoch ?? 0) === (visit.assignment_epoch ?? 0),
+  );
   const queuedKinds = new Set(queuedForThisVisit.map((a) => a.kind));
+  const submittedForReview = sync.reviewReceipts.some((a) => a.clientLocalUuid === justQueued?.clientLocalUuid);
+  const lastPending = sync.pending.find((a) => a.clientLocalUuid === justQueued?.clientLocalUuid);
+  const lastEscalated = sync.escalated.some((a) => a.clientLocalUuid === justQueued?.clientLocalUuid);
+  const awaitingReview = Boolean(lastPending && (
+    lastPending.reviewOnly || (lastPending.assignmentEpoch ?? 0) !== (visit.assignment_epoch ?? 0)
+  ));
+  const lastActionLabel = submittedForReview ? t("evidenceReviewTitle")
+    : lastEscalated ? t("needsHelp")
+    : awaitingReview ? t("evidenceReviewPending")
+    : lastPending ? t("willSync") : t("synced");
 
   // Server state, then anything queued on top of it. A clock-in sitting in the outbox counts
   // as clocked in from the caregiver's point of view — telling them otherwise would invite a
@@ -52,10 +68,14 @@ export function Visit({
     setBusy(true);
     try {
       const at = new Date().toISOString();
+      const captureOwner = queueOwner();
+      if (!captureOwner) return;
       const location = await captureLocation();
       const action = await sync.queue({
         kind,
+        captureOwner,
         visitId: visit.id,
+        assignmentEpoch: visit.assignment_epoch,
         timestamp: at,
         captureMethod: location.captureMethod,
         geo: location.geo,
@@ -82,6 +102,7 @@ export function Visit({
         </p>
 
         <div className="stack">
+          {!clockedIn && <AssignmentConfirmation visit={visit} online={sync.online} onRefresh={onRefresh} t={t} />}
           {clockedOut && (
             <div className="note note--done">
               <div className="note__title">{t("visitComplete")}</div>
@@ -105,11 +126,11 @@ export function Visit({
               is the part that depends on it still being queued. */}
           {justQueued && (
             <div
-              className={`note ${queuedForThisVisit.length > 0 ? "note--queued" : "note--done"}`}
+              className={`note ${lastEscalated ? "note--danger" : lastPending || submittedForReview ? "note--queued" : "note--done"}`}
               role="status"
             >
               <div className="note__title">
-                {queuedForThisVisit.length > 0 ? t("willSync") : t("synced")}
+                {lastActionLabel}
               </div>
               {justQueued.exceptionReason ? (
                 <>

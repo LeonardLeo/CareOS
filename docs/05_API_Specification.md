@@ -75,6 +75,7 @@ Example response, applicant ranking:
 | POST | `/clients/{id}/care-plans` | Create care plan (authorized tasks, recurrence rule) |
 | POST | `/care-plans/{id}/generate-visits` | Materialize `scheduled_visit` rows from the recurrence rule |
 | GET | `/visits?status=open&date_range=...` | List visits (filterable by status, caregiver, date range) |
+| GET | `/visits/summary` | Owner/admin and scheduler only. Agency-wide non-cancelled visit total, upcoming open/assigned/confirmed visit and assigned counts, 14 daily non-cancelled visit counts (UTC, oldest first, including today), and UTC calculation timestamp. Independent of pagination. |
 | POST | `/visits/{id}/assign` | Assign a caregiver (manual or accept an AI suggestion) |
 | GET | `/visits/{id}/suggested-caregivers` | AI-ranked replacement/assignment suggestions |
 | POST | `/visits/{id}/clock-in` | Caregiver clock-in (mobile app); triggers EVV record creation |
@@ -93,6 +94,242 @@ Example clock-in payload, offline-capable:
   "client_local_uuid": "offline-generated-uuid-for-sync-dedup"
 }
 ```
+
+### Offline dispute and assisted recovery (Phase 1 development branch)
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/visits/{id}/offline-evidence` | Authenticated caregiver submits disputed assignment evidence for review only |
+| GET | `/compliance-exceptions/{id}/offline-evidence` | Read immutable disputed evidence; audited PHI access |
+| POST | `/offline-recovery-cases` | Authorized agency staff record an unverified recovery report |
+| GET | `/offline-recovery-cases/{case_id}` | Read the original staff report, recorder, and closure state; audited PHI access |
+| POST | `/compliance-exceptions/{id}/resolve` | Document administrative closure; recovery/dispute cases require nonblank note |
+
+The recovery report requires `office_reference` (8–80 letters, digits, dots, underscores or
+hyphens), `reason` (account_unavailable, unlinked_evidence, delivery_refused, other),
+`note` (1–1000 characters) and `unverified_acknowledged: true`. Optional `visit_id`
+must identify an existing visit in the authenticated tenant; optional
+`device_action_reference` is a reported identifier, not a credential. Unknown fields
+including caregiver identity, raw capture coordinates and tenant identifiers are rejected.
+Returns HTTP 201 with `case_id` and `status: recorded_for_assistance`. The case-insensitive
+office reference is the idempotency key within a tenant; changed payloads with the same
+reference return 409. No external Idempotency-Key header is needed for this route.
+
+Creation and closure require owner/admin, scheduler or clinical-supervisor access.
+Auditors can read but not mutate. Reports do not recover raw device records, establish
+identity, accept EVV, change visits or initiate financial or vendor side effects.
+Standard rate limits and existing authentication/MFA requirements apply. See
+`WORKFORCE_RELIABILITY.md` for implementation status and outstanding release gates.
+
+### Recovery case history and investigation events
+
+- `GET /offline-recovery-cases?status=open|closed|all&reference=...&offset=0&limit=50`:
+  tenant-scoped minimal history; exact case-insensitive office reference; limit 1–100,
+  offset 0–10000. Returns `items` and `has_more`. Audited read. Internal references must
+  not contain PHI or credentials, including because they can appear in URLs.
+- `POST /offline-recovery-cases/{case_id}/events`: append an unverified staff event.
+  Required: UUID `event_reference`, `kind`, nonblank `note` (1–1000 characters).
+  Kinds: preservation_requested, investigation_note, external_artifact_registered,
+  external_transfer_recorded. External custody events require opaque artifact and
+  custodian references and a reported 64-hex SHA-256 digest; transfer also requires the
+  previous custodian reference. The digest and previous custodian must match recorded
+  history. The server assigns an ordered sequence while locking the case.
+  Identical retries return 201 and the original event, including after closure; new
+  events on a closed report or changed payloads under the same reference return 409.
+- `GET /offline-recovery-cases/{case_id}` adds `events` (latest 200, descending sequence),
+  `events_truncated` and `disposition`.
+- Recovery closure through the existing resolve endpoint requires `recovery_disposition`
+  and a nonblank note: external_followup, evidence_unavailable, duplicate_report, or
+  referred_for_correction. Other exception types do not accept a recovery disposition.
+
+Custody metadata is reported by staff from an approved external process; the API does not
+receive files, verify digests or authenticate provenance. Read roles include auditors;
+mutation roles remain owner/admin, scheduler and clinical supervisor. No accepted EVV,
+payment or vendor transmission changes are performed.
+
+### Independent EVV correction proposal review
+
+- `POST /compliance-exceptions/{source_id}/correction` — create a proposal from a closed
+  disputed-evidence case or closed recovery report referred for correction. Source must
+  have an immutable linked visit. Required UUID `request_reference`, timezone-aware
+  `proposed_clock_in` and `proposed_clock_out`, nonblank `reason` (1–1000 characters),
+  and `review_only_acknowledged: true`. Returns HTTP 201 with `case_id`. Initial proposal
+  per source; identical same-actor replay returns the original case. Later revisions use
+  the supersession endpoint. Unknown fields
+  (including visit or caregiver identity) are rejected.
+- `GET /correction-cases/{case_id}` — PHI-audited read of immutable proposal, source
+  link, recorded baseline, requester, and independent decision if present.
+  `applied` is always false. Raw EVV fields and internal fingerprint are not exposed.
+- `POST /correction-cases/{case_id}/decision` — a different owner/admin or clinical
+  supervisor records `outcome` (endorsed_for_external_review or rejected),
+  nonblank `note` (1–1000 characters) and `review_only_acknowledged: true`.
+  Endorsement requires the original baseline to remain unchanged; stale proposals
+  can be rejected. Identical same-actor retry is safe; competing decisions conflict.
+  Generic exception closure cannot substitute for independent review.
+
+Creation roles: owner/admin, scheduler, clinical supervisor. Read roles also include
+auditor. This is not authorization to execute a correction, change caregiver identity,
+accept EVV, modify claims or pay, or send an aggregator record. Actual correction
+execution requires a separate approved process. No new migration.
+
+### Correction register and superseding revisions
+
+- `GET /correction-cases?status=current|all|pending|endorsed_for_external_review|rejected|superseded&reference=<uuid>&offset=0&limit=50`:
+  minimal tenant-scoped revision history, exact case or source UUID search, audited
+  reads. Returns `items` and `has_more`; limit 1–100, offset 0–10000.
+  No proposal text, EVV baseline, vendor fields or custody metadata in list results.
+- `POST /correction-cases/{case_id}/supersede`: owner/admin or clinical supervisor
+  only, payload `proposal` (CorrectionProposal with new request reference) and
+  `supersession_reason` (nonblank, 1–1000 characters). Current revision only.
+  Returns 201 with replacement case ID. New independent review against a refreshed
+  baseline is mandatory. Identical same-actor retry returns the original replacement;
+  competing replacements, reused references and unchanged proposals against unchanged
+  baseline conflict. Original proposal and decision stay immutable.
+- Detail adds `revision`, `review_status`, `previous_case_id`,
+  `superseded_by_case_id`, `supersession_reason`. The source points to its current
+  correction revision. Superseded pending revisions cannot receive a new decision.
+  Historical creation and decision retries refer to the original historical case.
+  `applied` remains false for every revision.
+
+Supersession is not execution, reopening accepted EVV, or authorizing any payment.
+Distinct sources concerning the same visit still require reconciliation before execution.
+
+### Visit-wide reconciliation (review-only)
+
+- `GET /visits/{visit_id}/correction-reconciliation` — live linked-source snapshot,
+  accepted baseline, distinct non-rejected proposed clock pairs, blockers, eligible
+  current case IDs, latest decision and snapshot token. Only linked sources are
+  included; more than 100 sources blocks recording. Read roles: owner/admin, scheduler,
+  clinical supervisor, auditor.
+- `POST /visits/{visit_id}/correction-reconciliation` — owner/admin or clinical
+  supervisor who did not request a current proposal. Payload: UUID request_reference,
+  current 64-hex snapshot_token, outcome (selected_for_external_review or
+  no_candidate_selected), selected_case_id (required for selection, otherwise null),
+  nonblank rationale (1–2000 characters), review_only_acknowledged: true. Returns 201
+  with decision_id. All blockers must be resolved, selection must be an eligible
+  current endorsed candidate. Same-actor exact retry returns original decision;
+  stale tokens, duplicate snapshot decisions and conflicting requests return 409.
+- `GET /visits/{visit_id}/correction-reconciliation/history?before_sequence=...&limit=20` —
+  minimal immutable decision summaries; exclusive sequence cursor, limit 1–100,
+  next_before_sequence when another page exists.
+- `GET /visits/{visit_id}/correction-reconciliation/history/{decision_id}` —
+  original decision and its recorded snapshot; same tenant and visit, audited read,
+  no current authorization implied.
+
+Every record has applied=false. A new source, changed baseline or changed revision
+state can invalidate the latest decision. Neither individual endorsement nor
+visit-wide reconciliation executes a correction, validates identity, or authorizes
+claims, pay or vendor transmission. Historical records are not live status.
+
+### Correction impact assessment and internal handoff (Phase 1)
+
+- `GET /visits/{visit_id}/correction-impact` — current eligible reconciliation selection,
+  local recorded/proposed timestamps, exact duration and clock deltas in seconds or null,
+  local EVV transmission exposure and minimal visit billing-link/reference indicators.
+  Read roles: owner/admin, clinical supervisor, scheduler, auditor.
+- `POST /visits/{visit_id}/correction-impact` — owner/admin or clinical supervisor;
+  requires current eligible selection, UUID request_reference, current 64-hex
+  snapshot_token, rationale (1–2000 characters), review_only_acknowledged: true.
+  Returns 201 assessment_id. Internal audit handoff only; no authority or external send.
+  Same-actor exact replay returns original assessment; stale/competing submissions conflict.
+- `GET /visits/{visit_id}/correction-impact/history?before_sequence=...&limit=20` —
+  audited minimal sequence-cursor history, limit 1–100.
+- `GET /visits/{visit_id}/correction-impact/history/{assessment_id}` — immutable
+  snapshot and handoff rationale; scoped to tenant and visit.
+
+All responses retain execution_allowed=false and applied=false in the assessment.
+No Phase 3 business logic, payer units, money, payroll or external verification.
+Missing linkage or local transmission evidence is not evidence of no external exposure.
+Current aggregator mapping is not historical routing or correction-protocol validation.
+
+### Recovery association and external digest observation (Phase 1)
+
+- `POST /offline-recovery-cases/{case_id}/association` — open originally unlinked
+  reports only; owner/admin, scheduler or clinical supervisor. UUID request_reference,
+  tenant-scoped visit_id, nonblank rationale (1–1000), unverified_acknowledged: true.
+  Returns 201 request_id. Same-actor exact replay returns original request.
+- `POST /offline-recovery-cases/{case_id}/association/decision` — different owner/admin
+  or clinical supervisor; request_id, outcome confirmed/rejected, rationale,
+  unverified_acknowledged: true. Changed/missing candidates cannot be confirmed;
+  pending association blocks closure and candidate-visit reconciliation.
+- Recovery detail adds effective_visit_id and latest association; original report
+  is unchanged. Confirmed links cannot be replaced or revoked in this increment.
+- `GET /offline-recovery-cases/{case_id}/integrity` — current external-artifact
+  custody metadata, latest independent observation, current/stale/mismatch status,
+  bounded review/truncation and referral blocker.
+- `POST /offline-recovery-cases/{case_id}/integrity` — different owner/admin or clinical
+  supervisor from registration/latest custody actor. UUID observation_reference,
+  artifact_reference, current custody_sequence, observed_sha256 (64 hex),
+  rationale (1–1000), unverified_acknowledged: true. Returns 201 observation record.
+  No raw-file input accepted. Server comparison only, file_verified_by_server=false.
+  Exact same-actor replay allowed; stale custody sequence rejected.
+- `GET /offline-recovery-cases/{case_id}/association/history` and
+  `GET /offline-recovery-cases/{case_id}/integrity/history` — audited tenant/case-scoped
+  history, before_sequence exclusive cursor and limit 1–100.
+
+Pending links invalidate reconciliation; rejected link events prevent snapshot reactivation.
+Registered artifacts need current matching independent observations for correction referral;
+any historical mismatch or review overflow blocks referral and legacy correction endorsement.
+These are administrative controls, not evidence-file custody or identity verification.
+
+### Association safety hold and withdrawal (Phase 1)
+
+- `POST /offline-recovery-cases/{case_id}/association-hold` — workforce writers;
+  linked report (open or closed), UUID request_reference, rationale, review_only_acknowledged:
+  true. Returns 201 hold_id. Immediately blocks effective association and invalidates
+  visit reconciliation/impact; original record unchanged.
+- `POST /offline-recovery-cases/{case_id}/association-hold/decision` — a different
+  senior reviewer, hold_id, outcome upheld/withdrawn, rationale, review-only ack.
+  Upheld retains original association, requiring new reconciliation. Withdrawn
+  permanently excludes the source from current selection; no reassignment.
+- `GET /offline-recovery-cases/{case_id}/association-hold/history` — audited sequence
+  pagination, before_sequence and limit 1–100. Recovery detail adds latest association_hold;
+  correction and reconciliation source detail add association_safety_status.
+  Existing request and decision evidence remains immutable.
+
+### Recurring visit generation preview (Phase 1)
+
+- `GET /care-plans/{care_plan_id}/generation-preview?window_start=YYYY-MM-DD&window_end=YYYY-MM-DD&duration_minutes=60`
+  — owner/admin, scheduler, clinical supervisor, auditor. Tenant-scoped, PHI-audited
+  preview of UTC occurrences, counts, blockers, exact existing rows and overlaps
+  (at most 20 overlap IDs per row plus total), and snapshot_token. No visit mutation.
+- `POST /care-plans/{care_plan_id}/generate-visits` — existing owner/admin/scheduler
+  endpoint adds optional preview_token. Web confirmation requires it and explicit
+  acknowledgment. Plan lock revalidates token; stale requests and conflicting
+  occurrence windows return conflict. Existing/cancelled/duration-different visits
+  stay unchanged. Legacy tokenless requests remain supported with overlap guards.
+  Creates only open/unassigned missing occurrences. No automatic caregiver assignment,
+  cross-plan conflict detection, local timezone/DST scheduling or billing calculation.
+
+### Recurring caregiver preferences and assignment batches (Phase 1)
+
+- `GET /care-plans/{care_plan_id}/rota-template` — current saved template or null,
+  owner/admin, scheduler, clinical supervisor, auditor.
+- `POST /care-plans/{care_plan_id}/rota-template` — owner/admin or scheduler;
+  request_reference UUID, expected_version (0 for initial), effective_start/end,
+  up to seven distinct weekday rules (Monday=0, UTC), tenant caregiver_id, rationale.
+  Empty rules disable future batch suggestions. Dates must be within care plan;
+  maximum 367 inclusive days. Version guard and same-actor retry.
+- `GET /care-plans/{care_plan_id}/rota-template/history` — audited history,
+  before_version exclusive cursor and limit 1–100.
+- `GET /care-plans/{care_plan_id}/rota-assignment-preview` — window_start/end,
+  max 31 days/100 persisted visits, classified items, counts and snapshot_token.
+  Requires current template; no assignment changes. Unknown availability, compliance
+  failure, caregiver booking conflict, same-client cross-plan overlap, competing
+  candidates and protected existing records remain excluded.
+- `POST /care-plans/{care_plan_id}/rota-assignment-apply` — owner/admin or scheduler;
+  request_reference, snapshot_token, window_start/end, acknowledge_unfilled_exceptions:true.
+  Revalidates under locks and applies only eligible visits atomically using the ordinary
+  assignment service. 201 batch_id, template_version, assigned_visit_ids, skipped_count.
+  Exact same-actor replay returns original receipt. Stale/no-eligible review rejected.
+- `GET /care-plans/{care_plan_id}/rota-assignment-batches` — read-only audited
+  history, before_sequence exclusive cursor, limit 1–100.
+- `GET /care-plans/{care_plan_id}/rota-assignment-batches/{batch_id}` — exact
+  historical batch receipt and immutable review snapshot, not current schedule.
+
+No automatic assignments on template save or visit generation, no replacement,
+confirmation, accepted EVV, payroll or vendor action. UTC only; same-client
+cross-plan overlaps require manual review in batch mode, not a universal care policy.
 
 ## 5. Documentation & Compliance (Phase 2)
 

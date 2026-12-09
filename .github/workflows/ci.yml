@@ -191,6 +191,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -223,24 +225,9 @@ jobs:
           # Drift between them is how a table quietly ends up without RLS in production.
           alembic check
       - name: Reject destructive operations without sign-off
-        run: |
-          # Dropping a column or table in a compliance-sensitive system needs two-person
-          # approval (12_Engineering_Handoff_Guide.md Section 4). CI blocks it unless the
-          # migration carries an explicit, reviewable acknowledgement.
-          if git diff --name-only origin/${{ github.base_ref || 'main' }}...HEAD \
-               -- 'services/api/alembic/versions/*.py' | grep -q .; then
-            CHANGED=$(git diff --name-only origin/${{ github.base_ref || 'main' }}...HEAD \
-                      -- 'services/api/alembic/versions/*.py')
-            for f in $CHANGED; do
-              if grep -qE '^\s*op\.(drop_table|drop_column)\(' "$f" \
-                 && ! grep -q 'DESTRUCTIVE-MIGRATION-APPROVED' "$f"; then
-                echo "::error file=$f::Destructive migration without sign-off."
-                echo "Add a 'DESTRUCTIVE-MIGRATION-APPROVED: <reviewer>' comment explaining"
-                echo "the data-loss assessment, and get a second approval on the PR."
-                exit 1
-              fi
-            done
-          fi
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash scripts/check_migration_safety.sh "$BASE_SHA"
 
   alert-rules:
     name: Alert rules
@@ -387,6 +374,11 @@ jobs:
       # A QR code is the one thing on the enrolment screen nobody can proofread. It either
       # scans or it does not, and a code that renders beautifully and decodes to nothing looks
       # identical to a working one until somebody is standing there with a phone.
+      - name: Schedule and availability interval regressions
+        working-directory: apps/admin-web
+        run: |
+          node scripts/check-schedule-layout.mjs
+          node scripts/check-availability-series.mjs
       - name: The enrolment QR decodes to the URI it encodes
         working-directory: apps/admin-web
         run: npm run check:qr
@@ -394,9 +386,69 @@ jobs:
         working-directory: apps/admin-web
         run: npm run build
 
+  workforce-browser:
+    name: Workforce browser (real API and database)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/admin-web/package-lock.json
+      - name: Install API
+        working-directory: services/api
+        run: pip install -e ".[dev]"
+      - name: Install and build admin
+        working-directory: apps/admin-web
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+      - name: Build caregiver application for real API
+        working-directory: apps/caregiver-app
+        env:
+          VITE_CAREOS_API_URL: http://127.0.0.1:8100
+        run: |
+          npm ci
+          npm run build
+      - name: Run workforce journey
+        working-directory: services/api
+        env:
+          PGHOST: localhost
+          PGPORT: "5432"
+          PGPASSWORD: postgres
+          CAREOS_TEST_DB: careos_workforce_browser
+        run: pytest tests/browser_workforce.py -v
+      - name: Preserve browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workforce-browser-evidence
+          path: apps/admin-web/workforce-browser-artifacts/
+          if-no-files-found: warn
+
   site:
     name: Public site
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: apps/site
@@ -445,7 +497,7 @@ jobs:
 
   caregiver-app:
     name: Caregiver app (offline EVV)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # The offline clock-in path is the highest-stakes behaviour in Phase 1, and it is only
     # meaningfully testable against a real API and a real browser: the exactly-once guarantee
     # lives in the server's idempotency table, and the queueing lives in IndexedDB. So this job
@@ -505,6 +557,9 @@ jobs:
           # Raised deliberately here: the limiter has its own tests
           # (`tests/test_rate_limits.py`), and this job's subject is the offline clock-in path.
           # The clock-in endpoints are exempt either way, so the flow under test is unaffected.
+          # Each isolated browser fixture creates a synthetic agency. The public signup
+          # bucket is tested in the API suite, not in this offline-EVV harness.
+          CAREOS_RATE_LIMIT_SIGNUP_PER_HOUR: "1000"
           CAREOS_RATE_LIMIT_AUTH_PER_IP_PER_MINUTE: "100000"
           CAREOS_RATE_LIMIT_AUTH_PER_MINUTE: "100000"
           CAREOS_RATE_LIMIT_STANDARD_PER_MINUTE: "100000"

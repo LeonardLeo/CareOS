@@ -14,7 +14,8 @@ remembering to add it here, and a table deliberately left out has to be named in
 goes stale, and the failure is invisible: the export succeeds, and the agency finds out what was
 missing after they have migrated.
 
-**Encrypted columns are decrypted.** `dob_encrypted`, `address_encrypted`, and `tax_id_encrypted`
+**Portable encrypted data is decrypted, not authentication material.**
+`dob_encrypted`, `address_encrypted`, and `tax_id_encrypted`
 would otherwise leave as base64 ciphertext keyed to a secret the agency does not have, which is
 not portability — it is the appearance of it. Detected by the `_encrypted` suffix rather than
 listed, for the same reason as above. The consequence is that an export file is a plaintext PHI
@@ -67,7 +68,20 @@ MAX_EXPORT_ROWS = 500_000
 #: name with the suffix removed.
 _ENCRYPTED_SUFFIX = "_encrypted"
 
-EXPORT_FORMAT_VERSION = 1
+# Authentication material and integration credentials are not portable agency records.
+# Exclude them before SELECT, not after rendering or decryption.
+EXCLUDED_COLUMNS: dict[str, dict[str, str]] = {
+    "app_user": {
+        "password_hash": "password verifier",
+        "mfa_secret_encrypted": "authenticator seed",
+        "mfa_last_counter": "authenticator replay state",
+        "mfa_recovery_hashes": "recovery-code verifiers",
+    },
+    "webhook_subscription": {"signing_secret": "webhook signing credential"},
+    "payer_contract": {"edi_connection_config": "potential integration credentials"},
+}
+
+EXPORT_FORMAT_VERSION = 2
 
 
 class ExportTooLargeError(CareOSError):
@@ -94,6 +108,20 @@ def exported_table_names() -> tuple[str, ...]:
     return tuple(
         sorted({TENANT_ROOT_TABLE, *(t for t in TENANT_TABLES if t not in EXCLUDED_TABLES)})
     )
+
+
+def export_columns(table_name: str) -> list:
+    """Select portable fields only; new obvious secret fields require explicit classification."""
+    columns = []
+    excluded = EXCLUDED_COLUMNS.get(table_name, {})
+    for column in Base.metadata.tables[table_name].columns:
+        if column.name in excluded:
+            continue
+        sensitive_names = ("password", "secret", "recovery_hash", "api_token")
+        if any(part in column.name for part in sensitive_names):
+            raise RuntimeError(f"Unclassified sensitive export field: {table_name}.{column.name}")
+        columns.append(column)
+    return columns
 
 
 def _export_column_name(column_name: str) -> str:
@@ -161,8 +189,7 @@ async def build_export(
     written: dict[str, int] = {}
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         for name in tables:
-            table = Base.metadata.tables[name]
-            columns = list(table.columns)
+            columns = export_columns(name)
             header = [_export_column_name(c.name) for c in columns]
             encrypted_flags = [c.name.endswith(_ENCRYPTED_SUFFIX) for c in columns]
 
@@ -171,7 +198,7 @@ async def build_export(
             writer.writerow(header)
 
             rows = 0
-            result = await session.execute(select(table))
+            result = await session.execute(select(*columns))
             for row in result:
                 writer.writerow(
                     [
@@ -194,6 +221,7 @@ async def build_export(
                     "generated_by": generated_by,
                     "row_counts": written,
                     "excluded_tables": EXCLUDED_TABLES,
+                    "excluded_columns": EXCLUDED_COLUMNS,
                     "decrypted_columns_note": (
                         "Columns stored encrypted at rest are exported in plaintext, under "
                         "their name without the _encrypted suffix. This archive therefore "
@@ -231,8 +259,11 @@ def _readme(agency_id: uuid.UUID, counts: dict[str, int]) -> str:
         "that fields encrypted at rest are exported decrypted under the name without the",
         "'_encrypted' suffix — dob_encrypted becomes dob, and so on.",
         "",
+        "Authentication material and integration credentials are deliberately omitted.",
+        "The manifest lists excluded columns. Reconfigure credentials in the destination.",
+        "",
         "Identifiers are UUIDs and are stable across this archive, so rows can be joined",
-        "back together: scheduled_visit.client_id matches client.id, and so on.",
+        "back together: scheduled_visit.care_plan_id matches care_plan.id, and so on.",
         "",
         "A table with only a header row is a feature this agency has not used. It is included",
         "so that the export is the same shape every time.",

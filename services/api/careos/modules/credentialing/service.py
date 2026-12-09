@@ -14,7 +14,7 @@ from careos.core.errors import NotFoundError
 from careos.core.security import Principal
 from careos.modules.credentialing.models import Caregiver, Credential, VerificationStatus
 
-#: Reminder horizons from US-1.3.3. Descending, so a credential is reported in the most
+#: Reminder horizons from US-1.3.3. Ascending, so a credential is reported in the most
 #: urgent bucket it qualifies for rather than every bucket it fits.
 RENEWAL_HORIZONS_DAYS: tuple[int, ...] = (7, 30, 60)
 
@@ -46,7 +46,14 @@ async def add_credential(
     expiration_date: date | None,
     verification_status: VerificationStatus,
 ) -> Credential:
-    caregiver = await session.get(Caregiver, caregiver_id)
+    # Credential additions serialize with the assignment eligibility check.
+    caregiver = (
+        await session.execute(
+            select(Caregiver)
+            .where(Caregiver.id == caregiver_id, Caregiver.agency_id == principal.agency_id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
     if caregiver is None:
         raise NotFoundError("Caregiver not found")
 
@@ -111,7 +118,10 @@ async def expiring_credentials(
 
     results: list[ExpiringCredential] = []
     for credential, caregiver_name in rows:
-        days = (credential.expiration_date - today).days
+        expiry = credential.expiration_date
+        if expiry is None:
+            continue
+        days = (expiry - today).days
         bucket = 0
         for horizon in RENEWAL_HORIZONS_DAYS:
             if days <= horizon:
@@ -123,7 +133,7 @@ async def expiring_credentials(
                 caregiver_id=credential.caregiver_id,
                 caregiver_name=caregiver_name,
                 credential_type=credential.credential_type,
-                expiration_date=credential.expiration_date,
+                expiration_date=expiry,
                 days_until_expiry=days,
                 bucket=bucket if days >= 0 else 0,
                 already_expired=days < 0,

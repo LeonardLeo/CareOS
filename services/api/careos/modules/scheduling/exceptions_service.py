@@ -15,13 +15,15 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from careos.core.audit import AuditAction, record_audit
 from careos.core.errors import ConflictError, NotFoundError
 from careos.core.security import Principal
-from careos.modules.scheduling.models import ComplianceException
+from careos.modules.audit.models import AuditLog
+from careos.modules.scheduling import offline_recovery, recovery_integrity
+from careos.modules.scheduling.models import ComplianceException, ScheduledVisit
 
 #: Severity order for the queue. Critical first — these block billing or mean a caregiver
 #: cannot legally work — then warning, then info.
@@ -52,11 +54,9 @@ async def list_exceptions(
     if severity:
         query = query.where(ComplianceException.severity == severity)
 
-    rows = (await session.execute(query.limit(limit))).scalars().all()
-    return sorted(
-        rows,
-        key=lambda e: (_SEVERITY_RANK.get(e.severity, 9), e.created_at),
-    )
+    severity_rank = case(_SEVERITY_RANK, value=ComplianceException.severity, else_=9)
+    query = query.order_by(severity_rank, ComplianceException.created_at, ComplianceException.id)
+    return list((await session.execute(query.limit(limit))).scalars().all())
 
 
 async def summarize(session: AsyncSession) -> ExceptionSummary:
@@ -77,17 +77,98 @@ async def resolve_exception(
     principal: Principal,
     exception_id: uuid.UUID,
     note: str | None = None,
+    recovery_disposition: str | None = None,
 ) -> ComplianceException:
     """Mark an exception resolved.
 
     Resolution is an audited act by a named person, not a silent dismissal: someone is
     asserting the underlying problem is dealt with, and an auditor may later ask who.
     """
-    exception = await session.get(ComplianceException, exception_id)
-    if exception is None:
+    exception = (
+        await session.execute(
+            select(ComplianceException)
+            .where(ComplianceException.id == exception_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if exception is None or exception.agency_id != principal.agency_id:
         raise NotFoundError("Compliance exception not found")
     if exception.resolved_at is not None:
         raise ConflictError("This exception is already resolved")
+    if exception.rule_key == "evv.correction_review_required":
+        raise ConflictError("Use the independent correction review workflow")
+
+    if (
+        exception.rule_key
+        in {
+            "evv.offline_assignment_dispute",
+            "evv.offline_recovery_required",
+        }
+        and not (note or "").strip()
+    ):
+        raise ConflictError("Document the review outcome before closing disputed evidence")
+
+    if exception.rule_key == "evv.offline_recovery_required":
+        if exception.details.get("association_pending_id"):
+            raise ConflictError("Complete the pending association review before closure")
+        safety = await offline_recovery.association_safety_status(session, principal, exception)
+        if safety == "pending":
+            raise ConflictError("Resolve the association safety hold before closure")
+        if safety == "withdrawn" and recovery_disposition == "referred_for_correction":
+            raise ConflictError("Withdrawn association cannot be referred for correction")
+        if recovery_disposition not in {
+            "external_followup",
+            "evidence_unavailable",
+            "duplicate_report",
+            "referred_for_correction",
+        }:
+            raise ConflictError("Select a recovery disposition before closing the report")
+        if recovery_disposition == "referred_for_correction" and (
+            await recovery_integrity.referral_blocked(session, principal, exception)
+        ):
+            raise ConflictError("Unresolved artifact integrity concerns block referral")
+        exception.details = {**exception.details, "recovery_disposition": recovery_disposition}
+    elif recovery_disposition is not None:
+        raise ConflictError("Recovery disposition is only valid for a recovery report")
+
+    # Source row first, then visit; reconciliation only locks the visit.
+    if exception.rule_key in {"evv.offline_assignment_dispute", "evv.offline_recovery_required"}:
+        recovery = exception.rule_key == "evv.offline_recovery_required"
+        action = (
+            AuditAction.evv_recovery_reported if recovery else AuditAction.evv_offline_submitted
+        )
+        original = (
+            await session.execute(
+                select(AuditLog).where(
+                    AuditLog.agency_id == principal.agency_id,
+                    AuditLog.entity_type == exception.entity_type,
+                    AuditLog.entity_id == exception.entity_id,
+                    AuditLog.action == action.value,
+                )
+            )
+        ).scalar_one_or_none()
+        if original is None:
+            raise ConflictError("Original evidence report is unavailable")
+        state = original.after_state or {}
+        visit_ref = (
+            await offline_recovery.historical_visit(session, principal, exception, original)
+            if recovery
+            else state.get("visit_id")
+        )
+        if visit_ref:
+            linked = (
+                await session.execute(
+                    select(ScheduledVisit.id)
+                    .where(
+                        ScheduledVisit.id == uuid.UUID(visit_ref),
+                        ScheduledVisit.agency_id == principal.agency_id,
+                    )
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+            if linked is None:
+                raise ConflictError("Linked visit is unavailable")
 
     exception.resolved_at = datetime.now(UTC)
     exception.resolved_by_user_id = principal.user_id
@@ -102,6 +183,10 @@ async def resolve_exception(
         action=AuditAction.compliance_exception_resolved,
         entity_type="compliance_exception",
         entity_id=exception.id,
-        after_state={"rule_key": exception.rule_key, "note": note},
+        after_state={
+            "rule_key": exception.rule_key,
+            "note": note,
+            "recovery_disposition": recovery_disposition,
+        },
     )
     return exception

@@ -39,6 +39,9 @@ export async function endSession(): Promise<void> {
 interface JwtClaims {
   role?: string;
   exp?: number;
+  sub?: string;
+  agency_id?: string;
+  caregiver_id?: string;
 }
 
 /** Decoded for display and expiry only. The API verifies the signature on every request. */
@@ -57,4 +60,13 @@ export function isExpired(token: string): boolean {
   const claims = readClaims(token);
   if (!claims?.exp) return true;
   return claims.exp * 1000 <= Date.now();
+}
+
+
+/** Local isolation only. API authentication remains server-side. */
+export function queueOwner(token = readToken()): string | null {
+  if (!token) return null;
+  const claims = readClaims(token);
+  if (claims?.role !== "caregiver" || !claims.sub || !claims.agency_id || !claims.caregiver_id) return null;
+  return JSON.stringify([claims.agency_id, claims.sub, claims.caregiver_id]);
 }

@@ -139,7 +139,8 @@ export async function seedCaregiver(): Promise<SeededCaregiver> {
         { code: "meal_prep", label: "Meal preparation" },
       ],
       visit_frequency_rule: { rrule: "FREQ=DAILY;COUNT=1", start_hour: 9 },
-      effective_start: isoDate(-1),
+      // A one-occurrence plan must start on the day the fixture needs the visit.
+      effective_start: isoDate(0),
       default_service_type_code: "T1019",
     },
     token: ownerToken,
@@ -194,16 +195,11 @@ export async function replayClockIn(
   visitId: string,
   token: string,
   clientLocalUuid: string,
-  timestamp: string,
+  body: unknown,
 ): Promise<{ id: string; clock_in_time: string | null }> {
   return call(`/v1/visits/${visitId}/clock-in`, {
     method: "POST",
-    body: {
-      timestamp,
-      capture_method: "mobile_gps",
-      geo: { lat: 43.1566, lng: -77.6088 },
-      client_local_uuid: clientLocalUuid,
-    },
+    body,
     token,
     idempotencyKey: clientLocalUuid,
   });

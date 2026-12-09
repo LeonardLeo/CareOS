@@ -38,6 +38,8 @@ export interface OutboxAction {
   clientLocalUuid: string;
   kind: ActionKind;
   visitId: string;
+  /** Assignment generation from the capture-time schedule, absent in legacy records. */
+  assignmentEpoch?: number;
   /** When the caregiver actually acted — never when the request was eventually sent. */
   timestamp: string;
   captureMethod: CaptureMethod;
@@ -59,6 +61,11 @@ export interface OutboxAction {
    */
   retryAfterSeconds?: number | null;
   createdAt: string;
+  owner?: string;
+  reviewReceipt?: string;
+  reviewOnly?: boolean;
+  /** A definitive refusal requires human recovery; never retry or erase it automatically. */
+  terminalRejection?: boolean;
 }
 
 export interface OutboxStorage {
@@ -70,7 +77,8 @@ export interface OutboxStorage {
 
 /** Result of trying to deliver one action. */
 export type SendOutcome =
-  | { status: "accepted" }
+  | { status: "accepted"; reviewReceipt?: string }
+  | { status: "review_required" }
   /** The server rejected it on its merits — retrying cannot help. */
   | { status: "rejected"; message: string }
   /** Could not reach the server, or the server failed transiently. Retry later. */
@@ -112,7 +120,7 @@ export function backoffFor(attempts: number): number {
 }
 
 /**
- * Attempts after which an action stops being retried automatically and is surfaced for help.
+ * Attempts after which a transient delivery failure is surfaced for help.
  *
  * It is never deleted. A clock-in that cannot reach the server is a payroll and compliance
  * problem, and the caregiver needs to be told to call the office rather than have the app
@@ -121,16 +129,20 @@ export function backoffFor(attempts: number): number {
 export const ATTEMPTS_BEFORE_ESCALATION = 8;
 
 export function isEscalated(action: OutboxAction): boolean {
-  return action.syncedAt === null && action.attempts >= ATTEMPTS_BEFORE_ESCALATION;
+  return action.syncedAt === null && (Boolean(action.terminalRejection) || action.attempts >= ATTEMPTS_BEFORE_ESCALATION);
 }
 
 export interface QueueRequest {
   kind: ActionKind;
   visitId: string;
+  /** Assignment generation from the capture-time schedule, absent in legacy records. */
+  assignmentEpoch?: number;
   timestamp: string;
   captureMethod: CaptureMethod;
   geo: GeoPoint | null;
   exceptionReason?: string | null;
+  /** Capture-time account, before asynchronous GPS lookup. */
+  captureOwner?: string;
 }
 
 export interface SyncSummary {
@@ -145,6 +157,7 @@ export class Outbox {
     private readonly transport: OutboxTransport,
     private readonly now: () => Date = () => new Date(),
     private readonly newUuid: () => string = defaultUuid,
+    private readonly ownerScope?: () => string | null,
   ) {}
 
   /**
@@ -152,10 +165,14 @@ export class Outbox {
    * which is when it is stored, not when it is sent.
    */
   async queue(request: QueueRequest): Promise<OutboxAction> {
+    const owner = request.captureOwner ?? this.ownerScope?.();
+    if (this.ownerScope && !owner) throw new Error("Sign in to record care evidence");
     const action: OutboxAction = {
       clientLocalUuid: this.newUuid(),
+      ...(owner ? { owner } : {}),
       kind: request.kind,
       visitId: request.visitId,
+      ...(request.assignmentEpoch === undefined ? {} : { assignmentEpoch: request.assignmentEpoch }),
       timestamp: request.timestamp,
       captureMethod: request.captureMethod,
       geo: request.geo,
@@ -172,7 +189,19 @@ export class Outbox {
 
   async pending(): Promise<OutboxAction[]> {
     const all = await this.storage.all();
-    return all.filter((a) => a.syncedAt === null).sort((a, b) => a.sequence - b.sequence);
+    return all.filter((a) => this.owns(a) && a.syncedAt === null).sort((a, b) => a.sequence - b.sequence);
+  }
+
+  private owns(action: OutboxAction): boolean {
+    return !this.ownerScope || Boolean(action.owner && action.owner === this.ownerScope());
+  }
+
+  async reviewReceipts(): Promise<OutboxAction[]> {
+    return (await this.storage.all()).filter((a) => this.owns(a) && Boolean(a.reviewReceipt));
+  }
+
+  async hasUnlinkedEvidence(): Promise<boolean> {
+    return (await this.storage.all()).some((a) => !a.owner && a.syncedAt === null);
   }
 
   /**
@@ -209,8 +238,26 @@ export class Outbox {
     const queue = await this.pending();
 
     for (let i = 0; i < queue.length; i += 1) {
-      const action = queue[i]!;
-      const outcome = await this.transport.send(action);
+      let action = queue[i]!;
+      if (!this.owns(action)) {
+        summary.deferred += queue.length - i;
+        break;
+      }
+      // Preserve permanent refusals without repeatedly submitting them. Older rows without
+      // this marker may still be transient outages; do not infer a terminal refusal from age.
+      if (action.terminalRejection) continue;
+      let outcome = await this.transport.send(action);
+      if (outcome.status === "review_required") {
+        // Persist the routing decision before submitting. A lost response or later
+        // reassignment must not turn this disputed action into ordinary EVV.
+        action = { ...action, reviewOnly: true };
+        await this.storage.put(action);
+        if (!this.owns(action)) { summary.deferred += queue.length - i; break; }
+        outcome = await this.transport.send(action);
+        if (outcome.status === "review_required") {
+          outcome = { status: "unreachable", message: "Review route unavailable" };
+        }
+      }
 
       if (outcome.status === "accepted") {
         await this.storage.put({
@@ -218,6 +265,7 @@ export class Outbox {
           attempts: action.attempts + 1,
           lastError: null,
           syncedAt: this.now().toISOString(),
+          ...(outcome.reviewReceipt ? { reviewReceipt: outcome.reviewReceipt, geo: null, exceptionReason: null } : {}),
         });
         summary.accepted += 1;
         continue;
@@ -230,6 +278,7 @@ export class Outbox {
         await this.storage.put({
           ...action,
           attempts: ATTEMPTS_BEFORE_ESCALATION,
+          terminalRejection: true,
           lastError: outcome.message,
         });
         summary.rejected += 1;
@@ -255,7 +304,7 @@ export class Outbox {
     const all = await this.storage.all();
     let pruned = 0;
     for (const action of all) {
-      if (action.syncedAt !== null && new Date(action.syncedAt).getTime() < cutoff) {
+      if (this.owns(action) && !action.reviewReceipt && action.syncedAt !== null && new Date(action.syncedAt).getTime() < cutoff) {
         await this.storage.delete(action.clientLocalUuid);
         pruned += 1;
       }

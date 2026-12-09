@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, date, datetime, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from sqlalchemy import func, select
@@ -25,13 +26,31 @@ from careos.api.deps import db_session
 from careos.core import idempotency
 from careos.core.audit import AuditAction, record_audit
 from careos.core.crypto import decrypt_field
-from careos.core.errors import NotFoundError, PermissionDeniedError, ValidationError
+from careos.core.errors import (
+    NotFoundError,
+    PermissionDeniedError,
+    ValidationError,
+)
 from careos.core.rbac import requires
 from careos.core.security import Principal
 from careos.modules.agency.models import Role
+from careos.modules.audit.models import AuditLog
 from careos.modules.compliance_rules import engine as rules_engine
 from careos.modules.credentialing.models import Caregiver
-from careos.modules.scheduling import exceptions_service, matching
+from careos.modules.scheduling import (
+    assignment_epoch,
+    association_safety,
+    correction_impact,
+    correction_review,
+    exceptions_service,
+    matching,
+    offline_recovery,
+    offline_review,
+    reconciliation,
+    recovery_association,
+    recovery_integrity,
+    risk,
+)
 from careos.modules.scheduling import service as scheduling_service
 from careos.modules.scheduling.models import (
     CaptureMethod,
@@ -70,6 +89,7 @@ async def _maybe_raise_volume_anomaly(
         visit_id=visit.id,
     )
 
+
 router = APIRouter(tags=["visits"])
 
 #: Days of lookahead when `/my-visits` is called with no window. Wide enough that a caregiver
@@ -90,7 +110,9 @@ async def _load_visit(
         raise NotFoundError("Visit not found")
     # Minimum-necessary access (HIPAA; `08_Security_Architecture.md` Section 1): a caregiver
     # may only reach visits assigned to them, not the agency's whole schedule.
-    if principal.role is Role.caregiver and visit.caregiver_id != principal.caregiver_id:
+    if principal.role is Role.caregiver and (
+        principal.caregiver_id is None or visit.caregiver_id != principal.caregiver_id
+    ):
         raise PermissionDeniedError("You can only access visits assigned to you")
     return visit
 
@@ -121,6 +143,7 @@ async def list_visits(
     caregiver_id: uuid.UUID | None = Query(default=None),
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
+    overlap_window: bool = Query(default=False),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=200),
 ) -> schemas.VisitPage:
@@ -130,12 +153,20 @@ async def list_visits(
     if caregiver_id is not None:
         filters.append(ScheduledVisit.caregiver_id == caregiver_id)
     if date_from is not None:
-        filters.append(func.date(ScheduledVisit.scheduled_start) >= date_from)
+        if overlap_window:
+            lower = datetime.combine(date_from, datetime.min.time(), tzinfo=UTC)
+            filters.append(ScheduledVisit.scheduled_end > lower)
+        else:
+            filters.append(
+                func.date(func.timezone("UTC", ScheduledVisit.scheduled_start)) >= date_from
+            )
     if date_to is not None:
-        filters.append(func.date(ScheduledVisit.scheduled_start) <= date_to)
+        filters.append(func.date(func.timezone("UTC", ScheduledVisit.scheduled_start)) <= date_to)
 
     # A caregiver's list is narrowed to their own visits regardless of the query they sent.
     if principal.role is Role.caregiver:
+        if principal.caregiver_id is None:
+            raise PermissionDeniedError("Caregiver account is not linked to a caregiver record")
         filters.append(ScheduledVisit.caregiver_id == principal.caregiver_id)
 
     total = (
@@ -146,7 +177,7 @@ async def list_visits(
             await session.execute(
                 select(ScheduledVisit)
                 .where(*filters)
-                .order_by(ScheduledVisit.scheduled_start)
+                .order_by(ScheduledVisit.scheduled_start, ScheduledVisit.id)
                 .offset((page - 1) * page_size)
                 .limit(page_size)
             )
@@ -226,7 +257,13 @@ async def my_visits(
     rows = (
         (
             await session.execute(
-                select(ScheduledVisit, CarePlan, Client, EVVRecord)
+                select(
+                    ScheduledVisit,
+                    CarePlan,
+                    Client,
+                    EVVRecord,
+                    assignment_epoch.assignment_epoch_expression(),
+                )
                 .join(CarePlan, CarePlan.id == ScheduledVisit.care_plan_id)
                 .join(Client, Client.id == CarePlan.client_id)
                 .outerjoin(EVVRecord, EVVRecord.scheduled_visit_id == ScheduledVisit.id)
@@ -257,8 +294,10 @@ async def my_visits(
             authorized_tasks=care_plan.authorized_tasks,
             clock_in_time=evv.clock_in_time if evv else None,
             clock_out_time=evv.clock_out_time if evv else None,
+            updated_at=visit.updated_at,
+            assignment_epoch=epoch,
         )
-        for visit, care_plan, client, evv in rows
+        for visit, care_plan, client, evv, epoch in rows
     ]
 
     # One audit row for the request rather than one per visit. The event being recorded is
@@ -288,6 +327,108 @@ async def open_gaps(
     """Unfilled visits starting soon, soonest first (US-1.4.4)."""
     gaps = await matching.detect_gaps(session, within_hours=within_hours)
     return [schemas.VisitOut.model_validate(v) for v in gaps]
+
+
+@router.get("/visits/summary", response_model=schemas.VisitSummaryOut)
+async def visit_summary(
+    principal: Principal = Depends(requires(Role.owner_admin, Role.scheduler)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.VisitSummaryOut:
+    """Agency-wide counts, independent of the visit-list pagination.
+
+    Coverage counts future open, assigned and confirmed visits. Cancelled, missed and
+    completed visits do not require future staffing. The historical series counts
+    non-cancelled visits by UTC scheduled start, including today and the prior 13 days.
+    No client or caregiver identifiers leave the database in this response.
+    """
+    now = datetime.now(UTC)
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    first = today - timedelta(days=13)
+    eligible = ScheduledVisit.status.in_(
+        (VisitStatus.open, VisitStatus.assigned, VisitStatus.confirmed)
+    )
+    future = (ScheduledVisit.scheduled_start >= now) & eligible
+    non_cancelled = ScheduledVisit.status != VisitStatus.cancelled
+
+    # All counts share one SQL statement and therefore one database snapshot.
+    # The agency predicate is explicit as well as being enforced by tenant RLS.
+    buckets = [
+        func.count().filter(
+            non_cancelled,
+            ScheduledVisit.scheduled_start >= first + timedelta(days=offset),
+            ScheduledVisit.scheduled_start < first + timedelta(days=offset + 1),
+        )
+        for offset in range(14)
+    ]
+    row = (
+        await session.execute(
+            select(
+                func.count().filter(non_cancelled),
+                func.count().filter(future),
+                func.count().filter(future, ScheduledVisit.caregiver_id.is_not(None)),
+                *buckets,
+            )
+            .select_from(ScheduledVisit)
+            .where(ScheduledVisit.agency_id == principal.agency_id)
+        )
+    ).one()
+    return schemas.VisitSummaryOut(
+        as_of=now,
+        total=row[0],
+        upcoming=row[1],
+        assigned=row[2],
+        daily_visits=list(row[3:]),
+    )
+
+
+@router.get("/visits/assignment-risks", response_model=schemas.AssignmentRiskPage)
+async def assignment_risks(
+    principal: Principal = Depends(requires(Role.owner_admin, Role.scheduler)),
+    session: AsyncSession = Depends(db_session),
+    horizon_days: int = Query(default=14, ge=1, le=90),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
+) -> schemas.AssignmentRiskPage:
+    """Recheck upcoming assignments against current gates without mutating care records.
+
+    Pagination applies to scanned assignments, not just findings. A page with no findings
+    may still have a next_offset. Availability without a recorded interval is not a failure.
+    """
+    now = datetime.now(UTC)
+    rows = (
+        await session.execute(
+            select(ScheduledVisit, Caregiver)
+            .join(Caregiver, Caregiver.id == ScheduledVisit.caregiver_id)
+            .where(
+                ScheduledVisit.agency_id == principal.agency_id,
+                Caregiver.agency_id == principal.agency_id,
+                ScheduledVisit.status.in_((VisitStatus.assigned, VisitStatus.confirmed)),
+                ScheduledVisit.scheduled_start >= now,
+                ScheduledVisit.scheduled_start < now + timedelta(days=horizon_days),
+            )
+            .order_by(ScheduledVisit.scheduled_start, ScheduledVisit.id)
+            .offset(offset)
+            .limit(limit + 1)
+        )
+    ).all()
+    findings = []
+    for visit, caregiver in rows[:limit]:
+        reason = await risk.assignment_failure(session, visit=visit, caregiver=caregiver)
+        if reason:
+            findings.append(
+                schemas.AssignmentRiskOut(
+                    visit_id=visit.id,
+                    caregiver_id=caregiver.id,
+                    scheduled_start=visit.scheduled_start,
+                    scheduled_end=visit.scheduled_end,
+                    reason=reason,
+                )
+            )
+    return schemas.AssignmentRiskPage(
+        items=findings,
+        scanned=min(len(rows), limit),
+        next_offset=offset + limit if len(rows) > limit else None,
+    )
 
 
 @router.get("/visits/{visit_id}", response_model=schemas.VisitOut)
@@ -322,7 +463,27 @@ async def assign(
         raise NotFoundError("Caregiver not found")
 
     visit = await scheduling_service.assign_caregiver(
-        session, principal=principal, visit=visit, caregiver=caregiver
+        session,
+        principal=principal,
+        visit=visit,
+        caregiver=caregiver,
+        expected_unassigned=payload.expected_unassigned,
+        expected_caregiver_id=payload.expected_caregiver_id,
+        replacement_reason=payload.replacement_reason,
+    )
+    return schemas.VisitOut.model_validate(visit)
+
+
+@router.post("/visits/{visit_id}/confirm", response_model=schemas.VisitOut)
+async def confirm_assignment(
+    visit_id: uuid.UUID,
+    payload: schemas.ConfirmVisitRequest,
+    principal: Principal = Depends(requires(Role.caregiver)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.VisitOut:
+    visit = await _load_visit(session, visit_id, principal)
+    visit = await scheduling_service.confirm_assignment(
+        session, principal=principal, visit=visit, expected_updated_at=payload.expected_updated_at
     )
     return schemas.VisitOut.model_validate(visit)
 
@@ -341,12 +502,19 @@ async def clock_in(
         principal=principal,
         key=idempotency_key,
         endpoint="visits.clock_in",
-        payload={"visit_id": str(visit_id), **payload.model_dump(mode="json")},
+        payload={
+            "visit_id": str(visit_id),
+            **payload.model_dump(
+                mode="json",
+                exclude={"assignment_epoch"} if payload.assignment_epoch is None else set(),
+            ),
+        },
     )
+    # Replays must still satisfy current visit access.
+    visit = await _load_visit(session, visit_id, principal)
     if outcome.is_replay:
         return schemas.EVVStatusOut.model_validate(outcome.replayed_body)
 
-    visit = await _load_visit(session, visit_id, principal)
     record = await scheduling_service.clock_in(
         session,
         principal=principal,
@@ -356,10 +524,9 @@ async def clock_in(
         lat=payload.geo.lat if payload.geo else None,
         lng=payload.geo.lng if payload.geo else None,
         client_local_uuid=payload.client_local_uuid,
+        assignment_epoch=payload.assignment_epoch,
     )
-    await _maybe_raise_volume_anomaly(
-        request, session, principal=principal, visit=visit
-    )
+    await _maybe_raise_volume_anomaly(request, session, principal=principal, visit=visit)
 
     body = _evv_status_out(record)
     assert outcome.record is not None
@@ -389,12 +556,19 @@ async def clock_out(
         principal=principal,
         key=idempotency_key,
         endpoint="visits.clock_out",
-        payload={"visit_id": str(visit_id), **payload.model_dump(mode="json")},
+        payload={
+            "visit_id": str(visit_id),
+            **payload.model_dump(
+                mode="json",
+                exclude={"assignment_epoch"} if payload.assignment_epoch is None else set(),
+            ),
+        },
     )
+    # Replays must still satisfy current visit access.
+    visit = await _load_visit(session, visit_id, principal)
     if outcome.is_replay:
         return schemas.ClockOutResponse.model_validate(outcome.replayed_body)
 
-    visit = await _load_visit(session, visit_id, principal)
     record = await scheduling_service.clock_out(
         session,
         principal=principal,
@@ -403,10 +577,9 @@ async def clock_out(
         lat=payload.geo.lat if payload.geo else None,
         lng=payload.geo.lng if payload.geo else None,
         client_local_uuid=payload.client_local_uuid,
+        assignment_epoch=payload.assignment_epoch,
     )
-    await _maybe_raise_volume_anomaly(
-        request, session, principal=principal, visit=visit
-    )
+    await _maybe_raise_volume_anomaly(request, session, principal=principal, visit=visit)
 
     findings = await scheduling_service.evaluate_visit_compliance(
         session, principal=principal, visit=visit
@@ -429,6 +602,30 @@ async def clock_out(
         session, outcome.record, status=200, body=body.model_dump(mode="json")
     )
     return body
+
+
+@router.post(
+    "/visits/{visit_id}/offline-evidence",
+    response_model=schemas.OfflineEvidenceReceipt,
+    status_code=202,
+)
+async def submit_offline_evidence(
+    visit_id: uuid.UUID,
+    payload: schemas.OfflineEvidenceRequest,
+    principal: Principal = Depends(requires(Role.caregiver)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.OfflineEvidenceReceipt:
+    receipt = await offline_review.submit(
+        session,
+        principal=principal,
+        visit_id=visit_id,
+        evidence=payload.model_dump(
+            mode="json",
+            exclude={"assignment_epoch"} if payload.assignment_epoch is None else set(),
+        ),
+        timestamp=payload.timestamp,
+    )
+    return schemas.OfflineEvidenceReceipt(receipt_id=receipt)
 
 
 @router.get("/visits/{visit_id}/evv-status", response_model=schemas.EVVStatusOut)
@@ -539,6 +736,538 @@ async def compliance_exception_summary(
 
 
 @router.post(
+    "/offline-recovery-cases", response_model=schemas.OfflineRecoveryReceipt, status_code=201
+)
+async def create_offline_recovery_case(
+    payload: schemas.OfflineRecoveryRequest,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.OfflineRecoveryReceipt:
+    case_id = await offline_recovery.report(
+        session, principal=principal, payload=payload.model_dump(mode="json")
+    )
+    return schemas.OfflineRecoveryReceipt(case_id=case_id)
+
+
+@router.get("/offline-recovery-cases", response_model=schemas.OfflineRecoveryPage)
+async def list_offline_recovery_cases(
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+    status: Literal["open", "closed", "all"] = Query(default="open"),
+    reference: str | None = Query(default=None, max_length=80, pattern=r"^[A-Za-z0-9._-]+$"),
+    offset: int = Query(default=0, ge=0, le=10000),
+    limit: int = Query(default=50, ge=1, le=100),
+) -> schemas.OfflineRecoveryPage:
+    rows, has_more = await offline_recovery.list_cases(
+        session, principal=principal, status=status, reference=reference, offset=offset, limit=limit
+    )
+    return schemas.OfflineRecoveryPage(
+        items=[
+            schemas.OfflineRecoverySummary(
+                case_id=case.id,
+                office_reference=(entry.after_state or {})["report"]["office_reference"],
+                reason=(entry.after_state or {})["report"]["reason"],
+                recorded_at=entry.occurred_at,
+                resolved_at=case.resolved_at,
+                disposition=case.details.get("recovery_disposition"),
+            )
+            for case, entry in rows
+        ],
+        has_more=has_more,
+    )
+
+
+def _recovery_event_out(entry: AuditLog) -> schemas.RecoveryEventOut:
+    assert entry.actor_user_id is not None
+    return schemas.RecoveryEventOut(
+        sequence=(entry.after_state or {})["sequence"],
+        event=schemas.RecoveryEventRequest.model_validate((entry.after_state or {})["event"]),
+        recorded_by_user_id=entry.actor_user_id,
+        recorded_at=entry.occurred_at,
+    )
+
+
+@router.post(
+    "/offline-recovery-cases/{case_id}/events",
+    response_model=schemas.RecoveryEventOut,
+    status_code=201,
+)
+async def append_recovery_event(
+    case_id: uuid.UUID,
+    payload: schemas.RecoveryEventRequest,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.RecoveryEventOut:
+    entry = await offline_recovery.append_event(
+        session, principal=principal, case_id=case_id, payload=payload.model_dump(mode="json")
+    )
+    return _recovery_event_out(entry)
+
+
+@router.get(
+    "/offline-recovery-cases/{case_id}/integrity", response_model=schemas.RecoveryIntegrityView
+)
+async def recovery_integrity_view(
+    case_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.RecoveryIntegrityView:
+    result = await recovery_integrity.read(session, principal=principal, case_id=case_id)
+    return schemas.RecoveryIntegrityView.model_validate(result)
+
+
+@router.post(
+    "/offline-recovery-cases/{case_id}/integrity",
+    response_model=schemas.RecoveryDigestRecord,
+    status_code=201,
+)
+async def observe_recovery_digest(
+    case_id: uuid.UUID,
+    payload: schemas.RecoveryDigestObservation,
+    principal: Principal = Depends(requires(Role.owner_admin, Role.clinical_supervisor)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.RecoveryDigestRecord:
+    result = await recovery_integrity.observe(
+        session, principal=principal, case_id=case_id, payload=payload.model_dump(mode="json")
+    )
+    return schemas.RecoveryDigestRecord.model_validate(result)
+
+
+@router.post(
+    "/offline-recovery-cases/{case_id}/association",
+    response_model=schemas.RecoveryAssociationReceipt,
+    status_code=201,
+)
+async def request_recovery_association(
+    case_id: uuid.UUID,
+    payload: schemas.RecoveryAssociationRequest,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.RecoveryAssociationReceipt:
+    request_id = await recovery_association.request(
+        session, principal=principal, case_id=case_id, payload=payload.model_dump(mode="json")
+    )
+    return schemas.RecoveryAssociationReceipt(request_id=request_id)
+
+
+@router.post(
+    "/offline-recovery-cases/{case_id}/association/decision",
+    response_model=schemas.RecoveryAssociationReceipt,
+)
+async def decide_recovery_association(
+    case_id: uuid.UUID,
+    payload: schemas.RecoveryAssociationDecision,
+    principal: Principal = Depends(requires(Role.owner_admin, Role.clinical_supervisor)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.RecoveryAssociationReceipt:
+    request_id = await recovery_association.decide(
+        session, principal=principal, case_id=case_id, payload=payload.model_dump(mode="json")
+    )
+    return schemas.RecoveryAssociationReceipt(request_id=request_id)
+
+
+@router.get(
+    "/offline-recovery-cases/{case_id}/association/history",
+    response_model=schemas.RecoveryAssociationHistoryPage,
+)
+async def recovery_association_history(
+    case_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+    before_sequence: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> schemas.RecoveryAssociationHistoryPage:
+    result = await recovery_association.history(
+        session,
+        principal=principal,
+        case_id=case_id,
+        before_sequence=before_sequence,
+        limit=limit,
+    )
+    return schemas.RecoveryAssociationHistoryPage.model_validate(result)
+
+
+@router.get(
+    "/offline-recovery-cases/{case_id}/integrity/history",
+    response_model=schemas.RecoveryIntegrityHistoryPage,
+)
+async def recovery_integrity_history(
+    case_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+    before_sequence: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> schemas.RecoveryIntegrityHistoryPage:
+    result = await recovery_integrity.history(
+        session,
+        principal=principal,
+        case_id=case_id,
+        before_sequence=before_sequence,
+        limit=limit,
+    )
+    return schemas.RecoveryIntegrityHistoryPage.model_validate(result)
+
+
+@router.post(
+    "/offline-recovery-cases/{case_id}/association-hold",
+    response_model=schemas.AssociationHoldReceipt,
+    status_code=201,
+)
+async def request_association_hold(
+    case_id: uuid.UUID,
+    payload: schemas.AssociationHoldRequest,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.AssociationHoldReceipt:
+    hold_id = await association_safety.request(
+        session, principal=principal, case_id=case_id, payload=payload.model_dump(mode="json")
+    )
+    return schemas.AssociationHoldReceipt(hold_id=hold_id)
+
+
+@router.post(
+    "/offline-recovery-cases/{case_id}/association-hold/decision",
+    response_model=schemas.AssociationHoldReceipt,
+)
+async def decide_association_hold(
+    case_id: uuid.UUID,
+    payload: schemas.AssociationHoldDecision,
+    principal: Principal = Depends(requires(Role.owner_admin, Role.clinical_supervisor)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.AssociationHoldReceipt:
+    hold_id = await association_safety.decide(
+        session, principal=principal, case_id=case_id, payload=payload.model_dump(mode="json")
+    )
+    return schemas.AssociationHoldReceipt(hold_id=hold_id)
+
+
+@router.get(
+    "/offline-recovery-cases/{case_id}/association-hold/history",
+    response_model=schemas.AssociationHoldPage,
+)
+async def association_hold_history(
+    case_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+    before_sequence: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> schemas.AssociationHoldPage:
+    result = await association_safety.history(
+        session,
+        principal=principal,
+        case_id=case_id,
+        before_sequence=before_sequence,
+        limit=limit,
+    )
+    return schemas.AssociationHoldPage.model_validate(result)
+
+
+@router.get("/offline-recovery-cases/{case_id}", response_model=schemas.OfflineRecoveryCase)
+async def read_offline_recovery_case(
+    case_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.OfflineRecoveryCase:
+    case, entry = await offline_recovery.read_case(session, principal=principal, case_id=case_id)
+    state = entry.after_state or {}
+    events, truncated = await offline_recovery.history(session, principal=principal, case=case)
+    assert entry.actor_user_id is not None
+    effective = await offline_recovery.effective_visit(session, principal, case, entry)
+    association = await recovery_association.read(session, principal, case)
+    hold = await association_safety.read(session, principal, case)
+    return schemas.OfflineRecoveryCase(
+        case_id=case.id,
+        report=schemas.OfflineRecoveryRequest.model_validate(state["report"]),
+        recorded_by_user_id=entry.actor_user_id,
+        recorded_at=entry.occurred_at,
+        resolved_at=case.resolved_at,
+        resolution_note=case.details.get("resolution_note"),
+        disposition=case.details.get("recovery_disposition"),
+        events=[_recovery_event_out(event) for event in events],
+        events_truncated=truncated,
+        correction_case_id=case.details.get("correction_case_id"),
+        effective_visit_id=uuid.UUID(effective) if effective else None,
+        association_hold=schemas.AssociationHoldOut.model_validate(hold) if hold else None,
+        association=(
+            schemas.RecoveryAssociationOut.model_validate(association) if association else None
+        ),
+    )
+
+
+@router.post(
+    "/compliance-exceptions/{source_id}/correction",
+    response_model=schemas.CorrectionReceipt,
+    status_code=201,
+)
+async def request_correction(
+    source_id: uuid.UUID,
+    payload: schemas.CorrectionProposal,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.CorrectionReceipt:
+    case_id = await correction_review.request(
+        session, principal=principal, source_id=source_id, payload=payload.model_dump(mode="json")
+    )
+    return schemas.CorrectionReceipt(case_id=case_id)
+
+
+@router.get("/correction-cases", response_model=schemas.CorrectionPage)
+async def list_correction_cases(
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+    status: Literal[
+        "current", "all", "pending", "endorsed_for_external_review", "rejected", "superseded"
+    ] = Query(default="current"),
+    reference: uuid.UUID | None = Query(default=None),
+    offset: int = Query(default=0, ge=0, le=10000),
+    limit: int = Query(default=50, ge=1, le=100),
+) -> schemas.CorrectionPage:
+    items, has_more = await correction_review.list_cases(
+        session, principal=principal, status=status, reference=reference, offset=offset, limit=limit
+    )
+    return schemas.CorrectionPage(
+        items=[schemas.CorrectionSummary.model_validate(item) for item in items],
+        has_more=has_more,
+    )
+
+
+@router.post(
+    "/correction-cases/{case_id}/supersede",
+    response_model=schemas.CorrectionReceipt,
+    status_code=201,
+)
+async def supersede_correction(
+    case_id: uuid.UUID,
+    payload: schemas.CorrectionSupersession,
+    principal: Principal = Depends(requires(Role.owner_admin, Role.clinical_supervisor)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.CorrectionReceipt:
+    next_id = await correction_review.supersede(
+        session, principal=principal, case_id=case_id, payload=payload.model_dump(mode="json")
+    )
+    return schemas.CorrectionReceipt(case_id=next_id)
+
+
+@router.get(
+    "/visits/{visit_id}/correction-reconciliation", response_model=schemas.ReconciliationView
+)
+async def read_reconciliation(
+    visit_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.ReconciliationView:
+    result = await reconciliation.read(session, principal=principal, visit_id=visit_id)
+    return schemas.ReconciliationView.model_validate(result)
+
+
+@router.post(
+    "/visits/{visit_id}/correction-reconciliation",
+    response_model=schemas.ReconciliationReceipt,
+    status_code=201,
+)
+async def record_reconciliation(
+    visit_id: uuid.UUID,
+    payload: schemas.ReconciliationDecision,
+    principal: Principal = Depends(requires(Role.owner_admin, Role.clinical_supervisor)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.ReconciliationReceipt:
+    decision_id = await reconciliation.record(
+        session, principal=principal, visit_id=visit_id, payload=payload.model_dump(mode="json")
+    )
+    return schemas.ReconciliationReceipt(decision_id=decision_id)
+
+
+@router.get(
+    "/visits/{visit_id}/correction-reconciliation/history",
+    response_model=schemas.ReconciliationHistoryPage,
+)
+async def reconciliation_history(
+    visit_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+    before_sequence: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> schemas.ReconciliationHistoryPage:
+    result = await reconciliation.history(
+        session,
+        principal=principal,
+        visit_id=visit_id,
+        before_sequence=before_sequence,
+        limit=limit,
+    )
+    return schemas.ReconciliationHistoryPage.model_validate(result)
+
+
+@router.get(
+    "/visits/{visit_id}/correction-reconciliation/history/{decision_id}",
+    response_model=schemas.ReconciliationHistoricalRecord,
+)
+async def reconciliation_historical_record(
+    visit_id: uuid.UUID,
+    decision_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.ReconciliationHistoricalRecord:
+    result = await reconciliation.historical_record(
+        session, principal=principal, visit_id=visit_id, decision_id=decision_id
+    )
+    return schemas.ReconciliationHistoricalRecord.model_validate(result)
+
+
+@router.get("/visits/{visit_id}/correction-impact", response_model=schemas.CorrectionImpactView)
+async def read_correction_impact(
+    visit_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.CorrectionImpactView:
+    result = await correction_impact.read(session, principal=principal, visit_id=visit_id)
+    return schemas.CorrectionImpactView.model_validate(result)
+
+
+@router.post(
+    "/visits/{visit_id}/correction-impact",
+    response_model=schemas.CorrectionImpactReceipt,
+    status_code=201,
+)
+async def record_correction_impact(
+    visit_id: uuid.UUID,
+    payload: schemas.CorrectionImpactHandoff,
+    principal: Principal = Depends(requires(Role.owner_admin, Role.clinical_supervisor)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.CorrectionImpactReceipt:
+    assessment_id = await correction_impact.record(
+        session, principal=principal, visit_id=visit_id, payload=payload.model_dump(mode="json")
+    )
+    return schemas.CorrectionImpactReceipt(assessment_id=assessment_id)
+
+
+@router.get(
+    "/visits/{visit_id}/correction-impact/history",
+    response_model=schemas.CorrectionImpactHistoryPage,
+)
+async def correction_impact_history_page(
+    visit_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+    before_sequence: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> schemas.CorrectionImpactHistoryPage:
+    result = await correction_impact.history(
+        session,
+        principal=principal,
+        visit_id=visit_id,
+        before_sequence=before_sequence,
+        limit=limit,
+    )
+    return schemas.CorrectionImpactHistoryPage.model_validate(result)
+
+
+@router.get(
+    "/visits/{visit_id}/correction-impact/history/{assessment_id}",
+    response_model=schemas.CorrectionImpactRecord,
+)
+async def correction_impact_history(
+    visit_id: uuid.UUID,
+    assessment_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.CorrectionImpactRecord:
+    result = await correction_impact.historical(
+        session, principal=principal, visit_id=visit_id, assessment_id=assessment_id
+    )
+    return schemas.CorrectionImpactRecord.model_validate(result)
+
+
+@router.get("/correction-cases/{case_id}", response_model=schemas.CorrectionCase)
+async def read_correction(
+    case_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.CorrectionCase:
+    result = await correction_review.read(session, principal=principal, case_id=case_id)
+    return schemas.CorrectionCase.model_validate(result)
+
+
+@router.post("/correction-cases/{case_id}/decision", response_model=schemas.CorrectionReceipt)
+async def decide_correction(
+    case_id: uuid.UUID,
+    payload: schemas.CorrectionDecision,
+    principal: Principal = Depends(requires(Role.owner_admin, Role.clinical_supervisor)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.CorrectionReceipt:
+    await correction_review.decide(
+        session, principal=principal, case_id=case_id, payload=payload.model_dump(mode="json")
+    )
+    return schemas.CorrectionReceipt(case_id=case_id)
+
+
+@router.get(
+    "/compliance-exceptions/{exception_id}/offline-evidence",
+    response_model=schemas.OfflineEvidenceReview,
+)
+async def read_offline_evidence(
+    exception_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.OfflineEvidenceReview:
+    case, entry = await offline_review.read_case(
+        session, principal=principal, exception_id=exception_id
+    )
+    state = entry.after_state or {}
+    return schemas.OfflineEvidenceReview(
+        receipt_id=case.entity_id,
+        visit_id=uuid.UUID(state["visit_id"]),
+        caregiver_id=uuid.UUID(state["caregiver_id"]),
+        submitted_at=entry.occurred_at,
+        evidence=schemas.OfflineEvidenceRequest.model_validate(state["evidence"]),
+        received_assignment_epoch=state.get("current_assignment_epoch"),
+        correction_case_id=case.details.get("correction_case_id"),
+        resolved_at=case.resolved_at,
+        resolution_note=case.details.get("resolution_note"),
+    )
+
+
+@router.post(
     "/compliance-exceptions/{exception_id}/resolve",
     response_model=schemas.ComplianceExceptionOut,
 )
@@ -552,6 +1281,10 @@ async def resolve_compliance_exception(
 ) -> schemas.ComplianceExceptionOut:
     """Resolve an exception — an audited act by a named person, not a silent dismissal."""
     resolved = await exceptions_service.resolve_exception(
-        session, principal=principal, exception_id=exception_id, note=payload.note
+        session,
+        principal=principal,
+        exception_id=exception_id,
+        note=payload.note,
+        recovery_disposition=payload.recovery_disposition,
     )
     return schemas.ComplianceExceptionOut.model_validate(resolved)

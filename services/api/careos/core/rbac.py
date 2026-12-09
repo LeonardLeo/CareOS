@@ -27,7 +27,7 @@ from careos.core.errors import (
     MFAEnrolmentRequiredError,
     PermissionDeniedError,
 )
-from careos.core.security import Principal, PlatformPrincipal
+from careos.core.security import PlatformPrincipal, Principal
 from careos.modules.agency.models import Role
 from careos.modules.platform.models import PLATFORM_READ_ONLY_ROLES, PlatformRole
 

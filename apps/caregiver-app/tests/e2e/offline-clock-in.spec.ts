@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { type SeededCaregiver, evvStatus, replayClockIn, seedCaregiver } from "./seed";
+import { type SeededCaregiver, caregiverToken, evvStatus, replayClockIn, seedCaregiver } from "./seed";
 
 /**
  * The guarantee this whole surface exists for: a clock-in taken with no network reaches the
@@ -111,7 +111,7 @@ test("replaying the same queued clock-in does not create a second EVV record", a
   await expect(page.getByText(/will send when you have signal|se enviará cuando/i)).toBeVisible();
 
   // Read the queued action's dedup key out of IndexedDB — the same key the device will use.
-  const queued = await page.evaluate<{ clientLocalUuid: string; timestamp: string } | null>(
+  const queued = await page.evaluate<{ clientLocalUuid: string; timestamp: string; assignmentEpoch?: number } | null>(
     () =>
       new Promise((resolve) => {
         const open = indexedDB.open("careos-caregiver");
@@ -119,7 +119,7 @@ test("replaying the same queued clock-in does not create a second EVV record", a
           const db = open.result;
           const all = db.transaction("outbox", "readonly").objectStore("outbox").getAll();
           all.onsuccess = () => {
-            const rows = all.result as { clientLocalUuid: string; timestamp: string }[];
+            const rows = all.result as { clientLocalUuid: string; timestamp: string; assignmentEpoch?: number }[];
             resolve(rows.length > 0 ? rows[rows.length - 1]! : null);
           };
           all.onerror = () => resolve(null);
@@ -128,8 +128,18 @@ test("replaying the same queued clock-in does not create a second EVV record", a
       }),
   );
   expect(queued).not.toBeNull();
-
+  expect(queued!.assignmentEpoch).toBe(0);
+  // Replay the actual wire body, not a hand-built approximation of the offline request.
+  const delivered = page.waitForRequest((request) =>
+    request.method() === "POST" && request.url().endsWith(`/v1/visits/${own.visitId}/clock-in`),
+  );
   await context.setOffline(false);
+  const wire = await delivered;
+  const body = wire.postDataJSON();
+  expect(body.assignment_epoch).toBe(queued!.assignmentEpoch);
+  expect(body.client_local_uuid).toBe(queued!.clientLocalUuid);
+  expect(body.timestamp).toBe(queued!.timestamp);
+  expect(wire.headers()["idempotency-key"]).toBe(queued!.clientLocalUuid);
   await expect
     .poll(async () => (await evvStatus(own.visitId, own.ownerToken))?.clock_in_time ?? null, {
       timeout: 30_000,
@@ -140,19 +150,10 @@ test("replaying the same queued clock-in does not create a second EVV record", a
   const first = await evvStatus(own.visitId, own.ownerToken);
   expect(first).not.toBeNull();
 
-  // Replay the identical request, twice more.
-  const replayA = await replayClockIn(
-    own.visitId,
-    own.ownerToken,
-    queued!.clientLocalUuid,
-    queued!.timestamp,
-  );
-  const replayB = await replayClockIn(
-    own.visitId,
-    own.ownerToken,
-    queued!.clientLocalUuid,
-    queued!.timestamp,
-  );
+  // Replay the identical request as the caregiver, not as an agency administrator.
+  const token = await caregiverToken(own.email, own.password);
+  const replayA = await replayClockIn(own.visitId, token, queued!.clientLocalUuid, body);
+  const replayB = await replayClockIn(own.visitId, token, queued!.clientLocalUuid, body);
 
   // Same record, same clock-in time. One visit, one EVV record, three deliveries.
   expect(replayA.id).toBe(first!.id);

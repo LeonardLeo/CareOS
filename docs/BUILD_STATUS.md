@@ -9,7 +9,23 @@ documented milestone was completed. This file is the inventory to check instead.
 **Maintenance:** drift between this file and the code is a bug
 (`12_Engineering_Handoff_Guide.md` Section 5).
 
-**Last updated:** 2026-08-05
+**Original milestone assessment:** 2026-08-05
+
+**Development branch verification addendum (2026-12-09):** Run 48335402215 at commit
+09e755d passed 584 backend tests, 31 caregiver unit tests, ten caregiver browser tests
+and the real workforce browser journey; all ten technical CI jobs passed. Independent
+migration approval was the sole failed gate. Workforce availability, replacement,
+assignment generations, disputed offline evidence and scoped outbox storage are covered
+in that checkpoint. Staff-assisted recovery intake subsequently passed all ten technical jobs in run 48340938107
+(commit 1a6373d), including 586 backend tests and the recovery browser journey. Recovery case
+history, administrative dispositions and external custody metadata passed 587 backend tests
+and the real browser journey at 5fa4f91; Ruff formatting was outstanding and has been
+addressed subsequently. Independent correction proposal review passed all ten technical jobs at dcff35e
+(run 48348206846), including 590 backend tests and the two-person browser journey.
+Correction register and controlled supersession are later candidates pending final
+combined verification. The milestone inventory below
+remains the original assessment, not a commercial-readiness certification. See
+`WORKFORCE_RELIABILITY.md` for the current development increment and limitations.
 **Assessed by:** build increment 21 (self-serve sign-up; CareOS platform operator console)
 
 ---
@@ -256,6 +272,11 @@ Offline behaviour, verified in a real browser with the network cut:
 
 ### Agency admin web app
 
+Dashboard visit counts use the tenant-scoped `/v1/visits/summary` aggregate rather than a
+paginated list. Coverage excludes terminal statuses; the 14 daily counts use UTC and exclude
+cancelled visits. Regression tests cover a schedule larger than 200 rows, tenant separation,
+empty schedules and access restrictions. This change is awaiting fresh CI validation.
+
 Next.js App Router, server-rendered. Screens: dashboard, scheduling board with gap queue and
 ranked suggestions, clients and care plans, recruiting funnel, credentialing renewal queue,
 compliance review standing, compliance-exception queue, users, security and MFA enrolment,
@@ -336,8 +357,9 @@ audit writes its outcome here when it runs.
 | Concurrency | Due deliveries selected `FOR UPDATE SKIP LOCKED` |
 
 Producers exist for `evv.transmission_acknowledged`, `evv.transmission_rejected`, and
-`credential.expiring_soon`. **`background_check.completed` and `claim.status_changed` are
-defined and never fire** — the first needs a screening vendor, the second is Phase 3. Stated
+`credential.expiring_soon`. `background_check.completed` is produced by the screening workflow when an adapter returns
+a verdict. A real screening vendor is not yet connected. `claim.status_changed` is reserved
+for Phase 3 and has no producer. Stated
 here because a subscriber reading the enum has no other way to know.
 
 `credential.expiring_soon` is calendar-driven, so `enqueue(..., dedupe_on=...)` sends a notice
@@ -584,6 +606,55 @@ and verified. Everything below is a decision, a credential, or a signature.
 | 4 | **Wire the pager to a real destination** | Rules, routing, inhibitions, and local delivery are tested end to end. The receivers are placeholders. A PagerDuty routing key or a Slack webhook makes this a config change. Until then nothing meets the 99.9% NFR |
 | 5 | **Compliance counsel review, incident-response plan, BAAs** | `06_Compliance_and_Regulatory_Requirements.md` Section 9 requires the first before Phase 1 launch. The second is unwritten. The third is not yet needed only because no PHI-touching vendor is integrated, which changes the moment item 3 happens |
 | 6 | **Run the bias audit on real outcomes** | Before the ranking model influences a hire. The shadow period that makes this possible is built — `agency.ranking_display_enabled` defaults to false, the scorer runs and persists, and no score, factor, or model-derived ordering reaches a screen until a passing `ai_hiring_bias_audit` is on file. What is missing is a first cohort, voluntary demographic labels held separately, and employment-counsel review |
+
+### Workforce correction-review checkpoint (9 December 2026)
+
+Run 48358271244 (43838a2) passed all ten technical jobs, including revision
+supersession and register browser flow; migration sign-off still required.
+Visit reconciliation, competing-source review and immutable decision snapshot
+history are implemented in the later candidate, with final regression and
+visual verification pending. No correction execution or financial integration
+is enabled. See WORKFORCE_RELIABILITY.md for scope, limitations and validation.
+
+### Correction impact checkpoint (9 December 2026)
+
+Reconciliation history checkpoint a26515c (48362862314) verified 594 backend tests
+and all ten technical CI jobs. Migration sign-off remains outstanding. A later
+Phase 1 candidate adds a review-only local correction impact assessment and immutable
+internal handoff; final combined tests and visual verification pending. Phase 3
+billing/payroll business logic and execution remain deliberately deferred.
+
+### Recovery evidence checkpoint (9 December 2026)
+
+Impact checkpoint fb3d399 (48365005017) verified 598 backend tests and all ten
+technical CI jobs, including synthetic financial noninterference. Association
+checkpoint 754bb71 passed 600 tests and the expanded browser journey; later candidate
+adds independent external digest observations and audit history, final combined
+verification pending. Evidence bytes are not stored or verified by CareOS. No
+correction execution, new migration or Phase 3 financial logic. See
+WORKFORCE_RELIABILITY.md for scope, limitations and verification.
+
+### Association safety and rota review checkpoint (9 December 2026)
+
+Combined evidence checkpoint 2e38801 verified 603 tests and all ten technical jobs.
+Hold checkpoint 4eeb896 passed 605 tests and post-closure hold/withdrawal browser.
+Later candidate adds bounded recurring visit preview, stale-token generation guard,
+bilingual review UI, and API/browser regressions. Final combined verification pending.
+Existing care-plan RRULE and concrete visit persistence are used; recurring caregiver
+assignment templates, local-time/DST policy and bulk rota editing remain incomplete.
+No new migrations or production releases. See WORKFORCE_RELIABILITY.md.
+
+### Recurring caregiver assignment checkpoint (9 December 2026)
+
+Rota generation d4852cb verified 607 tests and ten technical jobs. Recurring
+preferences and batch assignment 7ed2907 verified 610 backend tests and ten technical
+jobs, including cross-plan collision and complete browser journey. Later batch
+receipt/history and mobile refinement candidate awaits final verification. No new
+migration. Explicit application only; no automation, replacement, EVV or financial
+mutation. The existing admin-web Next.js 15.1.6 install reports a critical security
+vulnerability and five high npm audit vulnerabilities; this is an independent
+release blocker despite the dependency/secret scan succeeding. Upgrade and fresh
+security/functional regression required. See WORKFORCE_RELIABILITY.md.
 
 ### Highest-value engineering
 

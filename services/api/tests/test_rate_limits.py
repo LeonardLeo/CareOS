@@ -17,7 +17,7 @@ reimplementation of it.
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi import FastAPI
@@ -337,6 +337,7 @@ async def test_anomalous_evv_volume_opens_a_compliance_exception(
     scheduler's queue surfaces it.
     """
     _client_id, plan_id = await make_client_with_plan(tenant_a)
+    today = datetime.now(UTC).date()
     async with tenant_session(tenant_a.agency_id) as session:
         plan = await session.get(CarePlan, plan_id)
         assert plan is not None
@@ -345,11 +346,12 @@ async def test_anomalous_evv_volume_opens_a_compliance_exception(
             principal=tenant_a.principal(),
             care_plan=plan,
             window=scheduling.GenerationWindow(
-                start=date.fromisoformat("2026-08-03"),
-                end=date.fromisoformat("2026-08-05"),
+                start=today,
+                end=today + timedelta(days=2),
             ),
             duration_minutes=60,
         )
+        assert visits, "Expected visits within the effective care-plan dates"
         visit = visits[0]
         caregiver = await session.get(Caregiver, tenant_a.caregiver_id)
         assert caregiver is not None
@@ -357,6 +359,8 @@ async def test_anomalous_evv_volume_opens_a_compliance_exception(
             session, principal=tenant_a.principal(), visit=visit, caregiver=caregiver
         )
         visit_id = visit.id
+        clock_in_at = visit.scheduled_start
+        clock_out_at = visit.scheduled_end
 
     headers = tenant_a.headers(Role.owner_admin)
     tight_limits(evv=1)
@@ -365,7 +369,7 @@ async def test_anomalous_evv_volume_opens_a_compliance_exception(
         f"/v1/visits/{visit_id}/clock-in",
         headers={**headers, "Idempotency-Key": f"ci-{uuid.uuid4()}"},
         json={
-            "timestamp": "2026-08-03T09:00:00Z",
+            "timestamp": clock_in_at.isoformat(),
             "capture_method": "mobile_gps",
             "client_local_uuid": str(uuid.uuid4()),
         },
@@ -376,7 +380,7 @@ async def test_anomalous_evv_volume_opens_a_compliance_exception(
         f"/v1/visits/{visit_id}/clock-out",
         headers={**headers, "Idempotency-Key": f"co-{uuid.uuid4()}"},
         json={
-            "timestamp": "2026-08-03T10:00:00Z",
+            "timestamp": clock_out_at.isoformat(),
             "client_local_uuid": str(uuid.uuid4()),
         },
     )
@@ -448,17 +452,19 @@ async def test_clock_in_is_never_throttled(client, tenant_a: TenantFixture, tigh
 
     # Set the visit up before tightening bites — this is the part that needs standard requests.
     _client_id, plan_id = await make_client_with_plan(tenant_a)
+    today = datetime.now(UTC).date()
     tight_limits(standard=1_000_000)
     generated = await client.post(
         f"/v1/care-plans/{plan_id}/generate-visits",
         headers=headers,
         json={
-            "window_start": "2026-08-03",
-            "window_end": "2026-08-05",
+            "window_start": today.isoformat(),
+            "window_end": (today + timedelta(days=2)).isoformat(),
             "duration_minutes": 60,
         },
     )
     assert generated.status_code == 201, generated.text
+    assert generated.json(), "Expected generated visits within the effective care-plan dates"
     visit_id = generated.json()[0]["id"]
 
     # Now spend the entire standard allowance.
@@ -470,7 +476,7 @@ async def test_clock_in_is_never_throttled(client, tenant_a: TenantFixture, tigh
         f"/v1/visits/{visit_id}/clock-in",
         headers={**headers, "Idempotency-Key": f"ci-{uuid.uuid4()}"},
         json={
-            "timestamp": "2026-08-03T09:00:00Z",
+            "timestamp": generated.json()[0]["scheduled_start"],
             "capture_method": "mobile_gps",
             "client_local_uuid": str(uuid.uuid4()),
         },

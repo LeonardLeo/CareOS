@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +17,7 @@ from careos.core.errors import NotFoundError
 from careos.core.rbac import requires
 from careos.core.security import Principal
 from careos.modules.agency.models import Role
+from careos.modules.scheduling import rota_assignment
 from careos.modules.scheduling import service as scheduling_service
 from careos.modules.scheduling.models import CarePlan, Client
 
@@ -127,6 +129,33 @@ async def create_care_plan(
     return schemas.CarePlanOut.model_validate(care_plan)
 
 
+@router.get(
+    "/care-plans/{care_plan_id}/generation-preview",
+    response_model=schemas.GenerationPreview,
+)
+async def preview_generation(
+    care_plan_id: uuid.UUID,
+    window_start: date,
+    window_end: date,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+    duration_minutes: int = Query(default=60, ge=1, le=1440),
+) -> schemas.GenerationPreview:
+    plan = await session.get(CarePlan, care_plan_id)
+    if plan is None:
+        raise NotFoundError("Care plan not found")
+    result = await scheduling_service.preview_generation(
+        session,
+        principal=principal,
+        care_plan=plan,
+        window=scheduling_service.GenerationWindow(window_start, window_end),
+        duration_minutes=duration_minutes,
+    )
+    return schemas.GenerationPreview.model_validate(result)
+
+
 @router.post(
     "/care-plans/{care_plan_id}/generate-visits",
     response_model=list[schemas.VisitOut],
@@ -156,8 +185,130 @@ async def generate_visits(
             start=payload.window_start, end=payload.window_end
         ),
         duration_minutes=payload.duration_minutes,
+        preview_token=payload.preview_token,
     )
     return [schemas.VisitOut.model_validate(v) for v in visits]
+
+
+@router.get(
+    "/care-plans/{care_plan_id}/rota-template", response_model=schemas.RotaTemplateOut | None
+)
+async def read_rota_template(
+    care_plan_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.RotaTemplateOut | None:
+    result = await rota_assignment.read_template(session, principal, care_plan_id)
+    return schemas.RotaTemplateOut.model_validate(result) if result else None
+
+
+@router.post(
+    "/care-plans/{care_plan_id}/rota-template",
+    response_model=schemas.RotaTemplateOut,
+    status_code=201,
+)
+async def save_rota_template(
+    care_plan_id: uuid.UUID,
+    payload: schemas.RotaTemplateRequest,
+    principal: Principal = Depends(requires(Role.owner_admin, Role.scheduler)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.RotaTemplateOut:
+    result = await rota_assignment.save_template(
+        session, principal, care_plan_id, payload.model_dump(mode="json")
+    )
+    return schemas.RotaTemplateOut.model_validate(result)
+
+
+@router.get(
+    "/care-plans/{care_plan_id}/rota-template/history",
+    response_model=schemas.RotaTemplateHistory,
+)
+async def rota_template_history(
+    care_plan_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+    before_version: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> schemas.RotaTemplateHistory:
+    result = await rota_assignment.template_history(
+        session, principal, care_plan_id, before_version, limit
+    )
+    return schemas.RotaTemplateHistory.model_validate(result)
+
+
+@router.get(
+    "/care-plans/{care_plan_id}/rota-assignment-preview",
+    response_model=schemas.RotaAssignmentPreview,
+)
+async def rota_assignment_preview(
+    care_plan_id: uuid.UUID,
+    window_start: date,
+    window_end: date,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.RotaAssignmentPreview:
+    result = await rota_assignment.preview(
+        session, principal, care_plan_id, window_start, window_end
+    )
+    return schemas.RotaAssignmentPreview.model_validate(result)
+
+
+@router.post(
+    "/care-plans/{care_plan_id}/rota-assignment-apply",
+    response_model=schemas.RotaAssignmentReceipt,
+    status_code=201,
+)
+async def apply_rota_assignment(
+    care_plan_id: uuid.UUID,
+    payload: schemas.RotaAssignmentApply,
+    principal: Principal = Depends(requires(Role.owner_admin, Role.scheduler)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.RotaAssignmentReceipt:
+    result = await rota_assignment.apply(
+        session, principal, care_plan_id, payload.model_dump(mode="json")
+    )
+    return schemas.RotaAssignmentReceipt.model_validate(result)
+
+
+@router.get(
+    "/care-plans/{care_plan_id}/rota-assignment-batches",
+    response_model=schemas.RotaBatchHistory,
+)
+async def rota_assignment_batches(
+    care_plan_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+    before_sequence: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> schemas.RotaBatchHistory:
+    result = await rota_assignment.batch_history(
+        session, principal, care_plan_id, before_sequence, limit
+    )
+    return schemas.RotaBatchHistory.model_validate(result)
+
+
+@router.get(
+    "/care-plans/{care_plan_id}/rota-assignment-batches/{batch_id}",
+    response_model=schemas.RotaBatchDetail,
+)
+async def rota_assignment_batch(
+    care_plan_id: uuid.UUID,
+    batch_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.RotaBatchDetail:
+    result = await rota_assignment.batch_detail(session, principal, care_plan_id, batch_id)
+    return schemas.RotaBatchDetail.model_validate(result)
 
 
 @router.get("/clients/{client_id}/care-plans", response_model=list[schemas.CarePlanOut])
