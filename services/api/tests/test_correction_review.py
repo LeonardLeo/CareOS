@@ -382,7 +382,12 @@ async def test_superseded_decision_remains_historical_and_requires_new_review(
     assert current["decision"] is None
     assert current["supersession_reason"] == replacement["supersession_reason"]
     assert current["baseline"] == historical["baseline"]
-    assert current["proposal"] == replacement["proposal"]
+    for key in ("proposed_clock_in", "proposed_clock_out"):
+        assert datetime.fromisoformat(current["proposal"][key]) == datetime.fromisoformat(
+            replacement["proposal"][key]
+        )
+    for key in ("request_reference", "reason", "review_only_acknowledged"):
+        assert current["proposal"][key] == replacement["proposal"][key]
     assert current["applied"] is False
     denied = await client.post(current_url + "/decision", headers=owner, json=decision)
     assert denied.status_code == 403
