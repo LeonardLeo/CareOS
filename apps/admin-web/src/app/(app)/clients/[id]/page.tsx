@@ -35,8 +35,7 @@ export default async function ClientDetailPage({
     ]);
     // Prefer the plan named in the URL (just created), otherwise the client's most recent
     // one — so returning to this page later still offers visit generation.
-    const activePlanId = planId ?? carePlans[0]?.id ?? null;
-    const activePlan = carePlans.find((p) => p.id === activePlanId) ?? null;
+    const activePlanId = carePlans.some(p=>p.id===planId) ? planId! : carePlans[0]?.id ?? null;
     const today = new Date().toISOString().slice(0, 10);
     const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
     const inAMonth = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
@@ -181,31 +180,13 @@ export default async function ClientDetailPage({
                 {t("createCarePlanFirst")}
               </p>
             ) : (
-              <form method="post" action="/api/care-plans/generate">
-                <input type="hidden" name="care_plan_id" value={activePlanId} />
-                <input type="hidden" name="client_id" value={client.id} />
-
-                {activePlan && (
-                  <div className="plan-summary">
-                    <div className="plan-summary__rule">
-                      {typeof activePlan.visit_frequency_rule?.rrule === "string"
-                        ? String(activePlan.visit_frequency_rule.rrule)
-                        : "No recurrence rule on this plan"}
-                    </div>
-                    <div className="small muted">
-                      Effective {formatDate(activePlan.effective_start)}
-                      {activePlan.effective_end
-                        ? ` – ${formatDate(activePlan.effective_end)}`
-                        : " onward"}
-                      {activePlan.default_service_type_code
-                        ? ` · billed as ${activePlan.default_service_type_code}`
-                        : " · no default service code"}
-                      {carePlans.length > 1
-                        ? ` · newest of ${carePlans.length} plans`
-                        : ""}
-                    </div>
-                  </div>
-                )}
+              <form method="get" action={`/clients/${client.id}/rota`}>
+                <div className="field">
+                  <label className="field__label" htmlFor="rota-plan">{t("rotaSelectPlan")}</label>
+                  <select id="rota-plan" name="plan" className="field__input" defaultValue={activePlanId}>
+                    {carePlans.map(p=><option key={p.id} value={p.id}>{p.effective_start} · {p.default_service_type_code ?? "—"} · {String(p.visit_frequency_rule?.rrule ?? "—")}</option>)}
+                  </select>
+                </div>
 
                 <div className="row" style={{ gap: "var(--space-4)", alignItems: "flex-start" }}>
                   <div className="field" style={{ flex: 1 }}>
@@ -251,12 +232,9 @@ export default async function ClientDetailPage({
                 </div>
 
                 <button className="button" type="submit">
-                  {t("generateVisits")}
+                  {t("rotaPreview")}
                 </button>
-                <p className="small muted" style={{ marginTop: "var(--space-3)" }}>
-                  Safe to re-run: visits already generated for the same start time are
-                  skipped rather than duplicated.
-                </p>
+                <p className="small muted" style={{ marginTop: "var(--space-3)" }}>{t("rotaPreserve")}</p>
               </form>
             )}
           </Card>

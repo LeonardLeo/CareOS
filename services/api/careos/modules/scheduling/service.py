@@ -497,7 +497,7 @@ async def generate_visits(
     if preview_token is not None and preview_token != preview["snapshot_token"]:
         raise ConflictError("Visit generation preview changed; review the current schedule again")
     if preview["blockers"]:
-        raise ConflictError("Visit generation contains overlapping occurrences; review the schedule")
+        raise ConflictError("Overlapping occurrences block visit generation; review the schedule")
 
     created: list[ScheduledVisit] = []
     for item in preview["items"]:

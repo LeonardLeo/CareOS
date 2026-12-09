@@ -740,6 +740,29 @@ export interface Client {
   created_at: string;
 }
 
+export type GenerationState = "new" | "existing" | "cancelled" | "duration_changed" | "conflict";
+export interface GenerationPreviewItem {
+  start: string;
+  end: string;
+  state: GenerationState;
+  existing_visit_id: string | null;
+  existing_status: string | null;
+  existing_end: string | null;
+  overlap_visit_ids: string[];
+  overlap_count: number;
+  planned_overlap: boolean;
+}
+export interface GenerationPreview {
+  care_plan_id: string;
+  window_start: string;
+  window_end: string;
+  duration_minutes: number;
+  snapshot_token: string;
+  items: GenerationPreviewItem[];
+  counts: Record<GenerationState, number>;
+  blockers: string[];
+  timezone: "UTC";
+}
 export interface CarePlan {
   id: string;
   client_id: string;
@@ -1030,6 +1053,10 @@ export const api = {
   createCarePlan: (token: string, clientId: string, body: Record<string, unknown>) =>
     apiFetch<CarePlan>(`/v1/clients/${clientId}/care-plans`, { token, method: "POST", body }),
 
+  generationPreview: (token: string, carePlanId: string, start: string, end: string, duration: string) => {
+    const query = new URLSearchParams({window_start:start,window_end:end,duration_minutes:duration});
+    return apiFetch<GenerationPreview>(`/v1/care-plans/${carePlanId}/generation-preview?${query}`, {token});
+  },
   generateVisits: (token: string, carePlanId: string, body: Record<string, unknown>) =>
     apiFetch<Visit[]>(`/v1/care-plans/${carePlanId}/generate-visits`, {
       token,
