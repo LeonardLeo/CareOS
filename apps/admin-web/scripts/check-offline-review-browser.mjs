@@ -28,7 +28,13 @@ const errors = [];
 mobile.on("pageerror", e => errors.push(e.message));
 admin.on("pageerror", e => errors.push(e.message));
 const visit = process.env.DISPUTE_VISIT;
+const restored = process.env.DISPUTE_RESTORE === "1";
+const name = restored ? "offline-restoration" : "offline-dispute";
+const screenshot = (page, suffix) => page.screenshot({ path: `${output}/${name}-${suffix}.png`, fullPage: true });
 try {
+  await admin.goto(adminBase + "/exceptions");
+  await admin.getByRole("heading", { name: "Compliance exceptions", exact: true }).waitFor();
+  const priorLinks = await admin.getByRole("link", { name: "Review submitted evidence" }).evaluateAll(links => links.map(link => link.getAttribute("href")));
   await mobile.goto(mobileBase);
   await mobile.getByRole("button", { name: /Synthetic Disputed Visit/ }).click();
   await mobileContext.setOffline(true);
@@ -36,7 +42,7 @@ try {
   await mobile.getByRole("button", { name: "Clock out", exact: true }).waitFor();
   await mobile.getByRole("button", { name: "Clock out", exact: true }).click();
   await mobile.getByText("2 waiting to send", { exact: true }).waitFor();
-  await mobile.screenshot({ path: output + "/offline-dispute-captured.png", fullPage: true });
+  await screenshot(mobile, "captured");
   const replacement = await adminContext.request.post(apiBase + "/v1/visits/" + visit + "/assign", {
     headers: { Authorization: "Bearer " + process.env.WORKFORCE_BROWSER_SESSION },
     data: {
@@ -46,29 +52,52 @@ try {
     },
   });
   assert.equal(replacement.status(), 200, await replacement.text());
+  if (restored) {
+    const restore = await adminContext.request.post(apiBase + "/v1/visits/" + visit + "/assign", {
+      headers: { Authorization: "Bearer " + process.env.WORKFORCE_BROWSER_SESSION },
+      data: {
+        caregiver_id: process.env.WORKFORCE_CAREGIVER,
+        expected_caregiver_id: process.env.DISPUTE_REPLACEMENT,
+        replacement_reason: "Synthetic restoration before reconnect",
+      },
+    });
+    assert.equal(restore.status(), 200, await restore.text());
+  }
   await mobileContext.setOffline(false);
   await mobile.getByText("Evidence received for review (2)", { exact: true }).waitFor({ timeout: 45000 });
   await mobile.getByText("Evidence received for review (2)", { exact: true }).click();
   await mobile.getByText(/The office received these records/).waitFor();
-  await mobile.screenshot({ path: output + "/offline-dispute-receipts.png", fullPage: true });
+  if (restored) {
+    // The current generation is an assigned visit, not the old queued clock-out.
+    await mobile.getByRole("button", { name: "Clock in", exact: true }).waitFor();
+  }
+  await screenshot(mobile, "receipts");
   await admin.goto(adminBase + "/exceptions");
   const reviews = admin.getByRole("link", { name: "Review submitted evidence" });
-  await reviews.first().waitFor();
-  assert.equal(await reviews.count(), 2);
-  await admin.screenshot({ path: output + "/offline-dispute-queue.png", fullPage: true });
-  await reviews.first().click();
+  await reviews.nth(priorLinks.length + 1).waitFor();
+  assert.equal(await reviews.count(), priorLinks.length + 2);
+  const currentLinks = await reviews.evaluateAll(links => links.map(link => link.getAttribute("href")));
+  const newLinks = currentLinks.filter(href => !priorLinks.includes(href));
+  assert.equal(newLinks.length, 2);
+  await screenshot(admin, "queue");
+  await admin.goto(adminBase + newLinks[0]);
   await admin.getByRole("heading", { name: "Disputed offline care evidence" }).waitFor();
   await admin.getByText("40.7128, -74.006", { exact: true }).waitFor();
-  await admin.screenshot({ path: output + "/offline-dispute-review.png", fullPage: true });
+  const reported = admin.locator("dl > div").filter({ has: admin.getByText("Reported assignment generation", { exact: true }) });
+  const received = admin.locator("dl > div").filter({ has: admin.getByText("Server generation when received", { exact: true }) });
+  assert.equal(await reported.locator("dd").innerText(), "0");
+  assert.equal(await received.locator("dd").innerText(), restored ? "2" : "1");
+  await screenshot(admin, "review");
   await admin.locator("#offline-note").fill("Synthetic review completed. No change to accepted EVV.");
   await admin.getByRole("button", { name: "Record review and close case" }).click();
   await admin.getByRole("link", { name: "Review submitted evidence" }).waitFor();
-  assert.equal(await admin.getByRole("link", { name: "Review submitted evidence" }).count(), 1);
+  await admin.waitForURL("**/exceptions?resolved=*");
+  assert.equal(await admin.getByRole("link", { name: "Review submitted evidence" }).count(), priorLinks.length + 1);
   assert.deepEqual(errors, []);
-  console.log("Offline evidence dispute journey passed: offline capture, replacement, receipt, review and closure.");
+  console.log(`${name} journey passed: offline capture, assignment change, receipt, review and closure.`);
 } catch (error) {
-  await mobile.screenshot({ path: output + "/offline-dispute-mobile-failure.png", fullPage: true });
-  await admin.screenshot({ path: output + "/offline-dispute-admin-failure.png", fullPage: true });
+  await screenshot(mobile, "mobile-failure");
+  await screenshot(admin, "admin-failure");
   throw error;
 } finally {
   await browser.close();

@@ -223,59 +223,63 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                     assert interval["available"] is available
                     assert datetime.fromisoformat(interval["start"]) == left
                     assert datetime.fromisoformat(interval["end"]) == right
-            # Separate scenario, seeded only after the previous journey so that its
-            # exact queue counts and timeline fixtures remain independently meaningful.
-            _, dispute_plan = await make_client_with_plan(
-                tenant_a, service_code=None, legal_name="Synthetic Disputed Visit"
-            )
-            now = datetime.now(UTC)
-            dispute_start = now + timedelta(hours=2)
-            timezone = "UTC" if now.date() == dispute_start.date() else "America/Los_Angeles"
-            async with tenant_session(tenant_a.agency_id) as session:
-                disputed = ScheduledVisit(
-                    agency_id=tenant_a.agency_id,
-                    care_plan_id=dispute_plan,
-                    caregiver_id=original_id,
-                    scheduled_start=dispute_start,
-                    scheduled_end=dispute_start + timedelta(hours=1),
-                    status=VisitStatus.confirmed,
+            # Independent visits exercise both a former and a restored caregiver.
+            for restored in (False, True):
+                _, dispute_plan = await make_client_with_plan(
+                    tenant_a, service_code=None, legal_name="Synthetic Disputed Visit"
                 )
-                session.add(disputed)
-                await session.flush()
-                dispute_id = disputed.id
-            env.update(
-                DISPUTE_VISIT=str(dispute_id),
-                DISPUTE_ORIGINAL_TOKEN=tenant_a.token(Role.caregiver),
-                DISPUTE_REPLACEMENT=str(alternative_id),
-                DISPUTE_TIMEZONE=timezone,
-            )
-            dispute_browser = await asyncio.create_subprocess_exec(
-                "node", "scripts/check-offline-review-browser.mjs", cwd=WEB, env=env
-            )
-            processes.append(dispute_browser)
-            assert await asyncio.wait_for(dispute_browser.wait(), timeout=150) == 0
-            async with tenant_session(tenant_a.agency_id) as session:
-                current = await session.get(ScheduledVisit, dispute_id)
-                assert current is not None and current.caregiver_id == alternative_id
-                assert current.status == VisitStatus.assigned
-                evv = await session.execute(
-                    select(EVVRecord).where(EVVRecord.scheduled_visit_id == dispute_id)
+                now = datetime.now(UTC)
+                dispute_start = now + timedelta(hours=4 if restored else 2)
+                timezone = "UTC" if now.date() == dispute_start.date() else "America/Los_Angeles"
+                async with tenant_session(tenant_a.agency_id) as session:
+                    disputed = ScheduledVisit(
+                        agency_id=tenant_a.agency_id,
+                        care_plan_id=dispute_plan,
+                        caregiver_id=original_id,
+                        scheduled_start=dispute_start,
+                        scheduled_end=dispute_start + timedelta(hours=1),
+                        status=VisitStatus.confirmed,
+                    )
+                    session.add(disputed)
+                    await session.flush()
+                    dispute_id = disputed.id
+                env.update(
+                    DISPUTE_VISIT=str(dispute_id),
+                    DISPUTE_ORIGINAL_TOKEN=tenant_a.token(Role.caregiver),
+                    DISPUTE_REPLACEMENT=str(alternative_id),
+                    DISPUTE_TIMEZONE=timezone,
+                    DISPUTE_RESTORE="1" if restored else "0",
                 )
-                assert evv.scalar_one_or_none() is None
-                cases = list(
-                    (
-                        await session.execute(
-                            select(ComplianceException).where(
-                                ComplianceException.rule_key == "evv.offline_assignment_dispute"
+                dispute_browser = await asyncio.create_subprocess_exec(
+                    "node", "scripts/check-offline-review-browser.mjs", cwd=WEB, env=env
+                )
+                processes.append(dispute_browser)
+                assert await asyncio.wait_for(dispute_browser.wait(), timeout=150) == 0
+                async with tenant_session(tenant_a.agency_id) as session:
+                    current = await session.get(ScheduledVisit, dispute_id)
+                    expected_caregiver = original_id if restored else alternative_id
+                    assert current is not None and current.caregiver_id == expected_caregiver
+                    assert current.status == VisitStatus.assigned
+                    evv = await session.execute(
+                        select(EVVRecord).where(EVVRecord.scheduled_visit_id == dispute_id)
+                    )
+                    assert evv.scalar_one_or_none() is None
+                    cases = list(
+                        (
+                            await session.execute(
+                                select(ComplianceException).where(
+                                    ComplianceException.rule_key == "evv.offline_assignment_dispute",
+                                    ComplianceException.details["visit_id"].as_string()
+                                    == str(dispute_id),
+                                )
                             )
                         )
+                        .scalars()
+                        .all()
                     )
-                    .scalars()
-                    .all()
-                )
-                assert len(cases) == 2
-                assert sum(case.resolved_at is not None for case in cases) == 1
-                assert {case.details["action_kind"] for case in cases} == {"clock_in", "clock_out"}
+                    assert len(cases) == 2
+                    assert sum(case.resolved_at is not None for case in cases) == 1
+                    assert {case.details["action_kind"] for case in cases} == {"clock_in", "clock_out"}
         except Exception:
             # Disposable synthetic data only. Include server diagnostics on failed CI runs.
             print((tmp_path / "api.log").read_text()[-8000:])
