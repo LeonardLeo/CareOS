@@ -274,12 +274,14 @@ export function ScheduleTimeline({
   days = 7,
   startDate,
   selectedId,
+  locale = "en",
   t,
 }: {
   visits: TimelineVisit[];
   days?: number;
   startDate?: string;
   selectedId?: string;
+  locale?: string;
   t: Translator;
 }) {
   const date = startDate ?? new Date().toISOString().slice(0, 10);
@@ -301,10 +303,10 @@ export function ScheduleTimeline({
         <div key={bucket.date.toISOString()} className="timeline__row" data-date={bucket.date.toISOString().slice(0, 10)}>
           <div className="timeline__day">
             <span className="timeline__dow">
-              {bucket.date.toLocaleDateString(undefined, { weekday: "short", timeZone: "UTC" })}
+              {bucket.date.toLocaleDateString(locale, { weekday: "short", timeZone: "UTC" })}
             </span>
             <span className="timeline__date">
-              {bucket.date.toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" })}
+              {bucket.date.toLocaleDateString(locale, { day: "numeric", month: "short", timeZone: "UTC" })}
             </span>
           </div>
           <div className="timeline__lane" style={{ height: 8 + 26 * bucket.lanes }}>
@@ -323,6 +325,7 @@ export function ScheduleTimeline({
                 style={{ left: `${left}%`, width: `${width}%`, top: 6 + lane * 26 }}
                 label={`${bucket.date.toISOString().slice(0, 10)} ${utcTime(from)}–${to === bucket.date.getTime() + 86400000 ? "24:00" : utcTime(to)} UTC`}
                 detail={visit.detail}
+                tooltipAlign={left + width / 2 < 35 ? "start" : left + width / 2 > 65 ? "end" : "center"}
                 visitId={visit.id}
               />
             ))}
