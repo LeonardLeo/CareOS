@@ -77,13 +77,13 @@ Authorized agency owners, schedulers, clinical supervisors and auditors can insp
 
 The caregiver outbox binds new actions to agency, user and caregiver at capture, before GPS lookup. A different signed-in account cannot flush those actions. Unlinked legacy records remain on the device rather than being assigned to the current user. Cached schedules also require a matching account. IndexedDB writes acknowledge transaction completion, and sequence allocation uses one read-write transaction. On a normal permission denial, the client durably marks that action review-only before sending it to the separate endpoint. Lost responses retry that route. Review receipts remain visible locally and are not pruned as ordinary synced actions; raw coordinate and reason fields are removed from the local receipt after receipt confirmation.
 
-Limitations: no assignment-specific epoch is currently carried in normal offline captures, so a visit reassigned away and back to the same caregiver before the initial delivery is not fully covered. Unlinked legacy evidence, revoked sessions, deleted visits and claims lacking prior assignment audit records require assisted recovery; no automatic re-attribution. The implementation is not a complete EVV correction, payment hold or vendor reconciliation process. Local account isolation is not encryption or multi-tab/device security certification. Review receipt retention and recovery policy require operational review.
+Historical limitation: the original dispute intake did not carry an assignment-specific epoch. The later assignment-generation candidate below addresses the reassignment/restoration scenario, subject to complete regression verification. Unlinked legacy evidence, revoked sessions, deleted visits and claims lacking prior assignment audit records require assisted recovery; no automatic re-attribution. The implementation is not a complete EVV correction, payment hold or vendor reconciliation process. Local account isolation is not encryption or multi-tab/device security certification. Review receipt retention and recovery policy require operational review.
 
 Verified predecessor: run 48204032900 passed 10/11 CI jobs, including all technical checks; migration approval remains the sole failure. The initial dispute integration test passed within the 583-test suite in runs 48206563094 and 48206706955. Expanded read-audit, account isolation, IndexedDB and real offline dispute browser regressions were then added. Intermediate lint findings have been addressed; the later revision requires independent combined validation.
 
 ## Next verification
 
-Inspect the updated full-stack screenshots and latest test results. Validate the latest offline dispute and scoped-storage revision, design assignment-epoch and assisted recovery policy, design outbound notifications and escalation policies for unacknowledged assignments, reconcile unsynchronized EVV after reassignment, consider caregiver self-service and recurrence, and review retention, workload and timezone policy with an authorized operator. No production deployment is authorized by this document.
+Inspect the updated full-stack screenshots and latest test results. Validate the assignment-generation candidate and design assisted recovery policy, design outbound notifications and escalation policies for unacknowledged assignments, reconcile unsynchronized EVV after reassignment, consider caregiver self-service and recurrence, and review retention, workload and timezone policy with an authorized operator. No production deployment is authorized by this document.
 
 
 ## Assignment epoch candidate
@@ -105,3 +105,27 @@ It is not an authorization token or proof of actual capture time. Historical cha
 outside that history cannot be reconstructed. Review remains unverified and never writes
 accepted EVV or payment state. Candidate tests must pass before this is considered verified;
 measure schedule-query cost at representative tenant sizes and test the browser upgrade path.
+
+
+### Regression hardening (9 December)
+
+Run 48330441106 passed 584 backend tests, tenant isolation and the existing workforce
+browser journey. Lint import sorting and the caregiver replay fixture failed. The fixture
+had reconstructed a request without the new generation. Run 48334248891 then passed
+both the caregiver offline browser job and backend tests; lint passed, but Ruff formatting
+and independent migration approval remained outstanding. Subsequent commits correct
+reported formatting differences and extend the browser journey to independent former and
+restored-caregiver visits. The replay fixture now observes and resends the actual wire
+payload with caregiver authorization. These checkpoints do not validate later commits.
+
+The review response exposes the device-reported generation and the server generation at
+receipt, not the current live assignment. Older receipts lacking either field show an
+explicit unknown value. Impossible future generations cannot enter review automatically;
+retain the original evidence locally for assisted recovery. A definitive delivery refusal
+now remains on the device with a terminal marker, rather than being re-submitted on each
+poll. Transient failures remain retryable. No automated reassignment, correction, payment,
+transmission, or deletion of unresolved evidence is introduced.
+
+Remaining gates: complete CI at the final head, browser screenshots and human inspection,
+production-volume query profiling, independently approved migration review, a supported
+assisted recovery process, and retention/device security policy. No release is approved.

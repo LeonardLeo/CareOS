@@ -174,6 +174,8 @@ async def test_former_caregiver_receipt_and_review_are_separate_from_evv(
     assert response.status_code == 200, response.text
     assert response.json()["caregiver_id"] == str(tenant_a.caregiver_id)
     assert response.json()["evidence"]["exception_reason"] == "Synthetic offline capture"
+    assert response.json()["evidence"]["assignment_epoch"] is None
+    assert response.json()["received_assignment_epoch"] == 1
     async with tenant_session(tenant_a.agency_id) as session:
         viewed = (
             await session.execute(
@@ -262,14 +264,18 @@ async def test_restored_caregiver_old_capture_is_review_only(
         assert response.status_code == 202, response.text
         replay = await client.post(path + "/offline-evidence", headers=caregiver, json=evidence)
         assert replay.status_code == 202 and replay.json() == response.json()
+        changed = await client.post(
+            path + "/offline-evidence",
+            headers=caregiver,
+            json={**evidence, "assignment_epoch": 1},
+        )
+        assert changed.status_code == 409
 
     async with tenant_session(tenant_a.agency_id) as session:
         current = await session.get(ScheduledVisit, visit_id)
         assert current is not None and current.status == VisitStatus.assigned
         assert (
-            await session.execute(
-                select(EVVRecord).where(EVVRecord.scheduled_visit_id == visit_id)
-            )
+            await session.execute(select(EVVRecord).where(EVVRecord.scheduled_visit_id == visit_id))
         ).scalar_one_or_none() is None
 
     response = await client.post(
@@ -278,6 +284,19 @@ async def test_restored_caregiver_old_capture_is_review_only(
         json={"timestamp": timestamp, "client_local_uuid": "legacy-restored"},
     )
     assert response.status_code == 403
+    for reported_epoch in (2, 3):
+        response = await client.post(
+            path + "/offline-evidence",
+            headers=caregiver,
+            json={
+                "kind": "clock_in",
+                "timestamp": timestamp,
+                "capture_method": "manual_exception",
+                "client_local_uuid": f"invalid-review-generation-{reported_epoch}",
+                "assignment_epoch": reported_epoch,
+            },
+        )
+        assert response.status_code == 409
     response = await client.post(
         path + "/offline-evidence",
         headers=caregiver,
@@ -285,11 +304,10 @@ async def test_restored_caregiver_old_capture_is_review_only(
             "kind": "clock_in",
             "timestamp": timestamp,
             "capture_method": "manual_exception",
-            "client_local_uuid": "current-not-disputed",
-            "assignment_epoch": 2,
+            "client_local_uuid": "legacy-restored",
         },
     )
-    assert response.status_code == 409
+    assert response.status_code == 202, response.text
     response = await client.post(
         path + "/clock-in",
         headers={**caregiver, "Idempotency-Key": "fresh-restored"},

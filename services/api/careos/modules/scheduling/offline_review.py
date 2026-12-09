@@ -53,6 +53,7 @@ async def submit(
     prior = (
         await session.execute(
             select(AuditLog).where(
+                AuditLog.agency_id == principal.agency_id,
                 AuditLog.entity_type == "offline_evv_submission",
                 AuditLog.entity_id == receipt,
                 AuditLog.action == AuditAction.evv_offline_submitted.value,
@@ -72,9 +73,9 @@ async def submit(
     is_current = visit.caregiver_id == principal.caregiver_id
     epoch = await current_epoch(session, visit)
     captured_epoch = evidence.get("assignment_epoch")
-    if is_current and (
-        epoch == 0 or (captured_epoch is not None and captured_epoch >= epoch)
-    ):
+    if captured_epoch is not None and captured_epoch > epoch:
+        raise ConflictError("Reported assignment generation is ahead of the server history")
+    if is_current and (epoch == 0 or captured_epoch == epoch):
         raise ConflictError("Use the normal clock endpoint for a current assignment")
     previous_assignment = (
         await session.execute(
@@ -152,6 +153,7 @@ async def read_case(
     entry = (
         await session.execute(
             select(AuditLog).where(
+                AuditLog.agency_id == principal.agency_id,
                 AuditLog.entity_type == "offline_evv_submission",
                 AuditLog.entity_id == case.entity_id,
                 AuditLog.action == AuditAction.evv_offline_submitted.value,

@@ -224,6 +224,7 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                     assert datetime.fromisoformat(interval["start"]) == left
                     assert datetime.fromisoformat(interval["end"]) == right
             # Independent visits exercise both a former and a restored caregiver.
+            dispute_rule = "evv.offline_assignment_dispute"
             for restored in (False, True):
                 _, dispute_plan = await make_client_with_plan(
                     tenant_a, service_code=None, legal_name="Synthetic Disputed Visit"
@@ -268,8 +269,7 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                         (
                             await session.execute(
                                 select(ComplianceException).where(
-                                    ComplianceException.rule_key
-                                    == "evv.offline_assignment_dispute",
+                                    ComplianceException.rule_key == dispute_rule,
                                     ComplianceException.details["visit_id"].as_string()
                                     == str(dispute_id),
                                 )
