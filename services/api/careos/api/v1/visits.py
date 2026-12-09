@@ -993,6 +993,29 @@ async def record_correction_impact(
 
 
 @router.get(
+    "/visits/{visit_id}/correction-impact/history",
+    response_model=schemas.CorrectionImpactHistoryPage,
+)
+async def correction_impact_history_page(
+    visit_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+    before_sequence: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> schemas.CorrectionImpactHistoryPage:
+    result = await correction_impact.history(
+        session,
+        principal=principal,
+        visit_id=visit_id,
+        before_sequence=before_sequence,
+        limit=limit,
+    )
+    return schemas.CorrectionImpactHistoryPage.model_validate(result)
+
+
+@router.get(
     "/visits/{visit_id}/correction-impact/history/{assessment_id}",
     response_model=schemas.CorrectionImpactRecord,
 )

@@ -174,6 +174,7 @@ def _record_view(entry: AuditLog) -> dict[str, Any]:
     state = entry.after_state or {}
     return {
         "assessment_id": str(entry.id),
+        "sequence": state["sequence"],
         "recorded_by_user_id": str(entry.actor_user_id),
         "recorded_at": entry.occurred_at,
         "handoff": state["handoff"],
@@ -294,3 +295,51 @@ async def historical(
         after_state={"assessment_id": str(assessment_id)},
     )
     return _record_view(entry)
+
+
+async def history(
+    session: AsyncSession,
+    *,
+    principal: Principal,
+    visit_id: uuid.UUID,
+    before_sequence: int | None,
+    limit: int,
+) -> dict[str, Any]:
+    await reconciliation._require_visit(session, principal, visit_id)
+    query = _records(principal, visit_id)
+    if before_sequence is not None:
+        query = query.where(AuditLog.after_state["sequence"].as_integer() < before_sequence)
+    entries = list(
+        (
+            await session.execute(
+                query.order_by(AuditLog.after_state["sequence"].as_integer().desc()).limit(
+                    limit + 1
+                )
+            )
+        ).scalars()
+    )
+    items = []
+    for entry in entries[:limit]:
+        state = entry.after_state or {}
+        items.append(
+            {
+                "assessment_id": str(entry.id),
+                "sequence": state["sequence"],
+                "recorded_by_user_id": str(entry.actor_user_id),
+                "recorded_at": entry.occurred_at,
+                "selected_case_id": state["snapshot"]["selected_case_id"],
+            }
+        )
+    await record_audit(
+        session,
+        principal=principal,
+        agency_id=principal.agency_id,
+        action=AuditAction.evv_correction_impact_history_viewed,
+        entity_type=ENTITY,
+        entity_id=visit_id,
+        after_state={"returned": len(items), "history_page": True},
+    )
+    return {
+        "items": items,
+        "next_before_sequence": items[-1]["sequence"] if len(entries) > limit else None,
+    }

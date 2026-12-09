@@ -42,7 +42,7 @@ export default async function ReconciliationPage({params}: {params: Promise<{vis
     return <>
       <header className="page-header">
         <div><h1 className="page-title">{t("reconciliationTitle")}</h1><p className="page-subtitle">{t("reconciliationNotice")}</p></div>
-        <div className="suggestion__actions"><Link className="button button--secondary" href="/exceptions/correction">{t("correctionRegister")}</Link><Link className="button button--secondary" href={`/exceptions/reconciliation/${visitId}/history`}>{t("reconciliationHistory")}</Link></div>
+        <div className="suggestion__actions"><Link className="button button--secondary" href="/exceptions/correction">{t("correctionRegister")}</Link><Link className="button button--secondary" href={`/exceptions/reconciliation/${visitId}/history`}>{t("reconciliationHistory")}</Link><Link className="button button--secondary" href={`/exceptions/impact/${visitId}`}>{t("impactTitle")}</Link></div>
       </header>
       <Card title={t("reconciliationAccepted")}>
         <dl className="assignment-summary">

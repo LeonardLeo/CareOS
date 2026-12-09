@@ -647,6 +647,7 @@ class CorrectionImpactHandoff(BaseModel):
 
 class CorrectionImpactRecord(BaseModel):
     assessment_id: uuid.UUID
+    sequence: int
     recorded_by_user_id: uuid.UUID
     recorded_at: datetime
     handoff: CorrectionImpactHandoff
@@ -656,6 +657,19 @@ class CorrectionImpactRecord(BaseModel):
 class CorrectionImpactView(CorrectionImpactSnapshot):
     latest_handoff: CorrectionImpactRecord | None
     latest_handoff_current: bool
+
+
+class CorrectionImpactHistorySummary(BaseModel):
+    assessment_id: uuid.UUID
+    sequence: int
+    recorded_by_user_id: uuid.UUID
+    recorded_at: datetime
+    selected_case_id: uuid.UUID
+
+
+class CorrectionImpactHistoryPage(BaseModel):
+    items: list[CorrectionImpactHistorySummary]
+    next_before_sequence: int | None
 
 
 class CorrectionImpactReceipt(BaseModel):

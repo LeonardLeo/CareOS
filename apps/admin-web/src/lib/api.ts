@@ -541,6 +541,73 @@ export interface ReconciliationHistoricalRecord extends ReconciliationHistorySum
   snapshot: ReconciliationSnapshot;
   applied: false;
 }
+export interface CorrectionImpactTiming {
+  recorded_clock_in: string | null;
+  recorded_clock_out: string | null;
+  proposed_clock_in: string | null;
+  proposed_clock_out: string | null;
+  recorded_duration_seconds: number | null;
+  proposed_duration_seconds: number | null;
+  duration_delta_seconds: number | null;
+  clock_in_delta_seconds: number | null;
+  clock_out_delta_seconds: number | null;
+}
+export interface CorrectionImpactExposure {
+  evv_record_present: boolean;
+  transmission_status: string | null;
+  transmission_attempts: number;
+  last_transmission_at: string | null;
+  vendor_reference_present: boolean;
+  transmitted_snapshot_present: boolean;
+  exposure: "no_local_record" | "local_record_no_transmission_evidence" | "possible_external_exposure" | "acknowledged";
+  service_state: string | null;
+  payer_type: string | null;
+  service_type_code: string | null;
+  authorization_link_present: boolean;
+  aggregator_mapping_present: boolean;
+  aggregator_submission_sandbox_validated: boolean | null;
+  financial_impact_assessed: false;
+  external_records_verified: false;
+}
+export interface CorrectionImpactSnapshot {
+  visit_id: string;
+  reconciliation_decision_id: string | null;
+  reconciliation_current: boolean;
+  selected_case_id: string | null;
+  snapshot_token: string;
+  source_count: number;
+  timing: CorrectionImpactTiming;
+  exposure: CorrectionImpactExposure;
+  handoff_blockers: string[];
+  execution_blockers: string[];
+  execution_allowed: false;
+  applied: false;
+}
+export interface CorrectionImpactHandoff {
+  request_reference: string;
+  snapshot_token: string;
+  rationale: string;
+  review_only_acknowledged: true;
+}
+export interface CorrectionImpactHistorySummary {
+  assessment_id: string;
+  sequence: number;
+  recorded_by_user_id: string;
+  recorded_at: string;
+  selected_case_id: string;
+}
+export interface CorrectionImpactRecord {
+  assessment_id: string;
+  sequence: number;
+  recorded_by_user_id: string;
+  recorded_at: string;
+  handoff: CorrectionImpactHandoff;
+  snapshot: CorrectionImpactSnapshot;
+}
+export interface CorrectionImpactView extends CorrectionImpactSnapshot {
+  latest_handoff: CorrectionImpactRecord | null;
+  latest_handoff_current: boolean;
+}
 export interface CorrectionCase {
   case_id: string;
   source_case_id: string;
@@ -778,6 +845,18 @@ export const api = {
     ),
   reconciliationHistoricalRecord: (token: string, visitId: string, decisionId: string) =>
     apiFetch<ReconciliationHistoricalRecord>(`/v1/visits/${visitId}/correction-reconciliation/history/${decisionId}`, { token }),
+  correctionImpact: (token: string, visitId: string) =>
+    apiFetch<CorrectionImpactView>(`/v1/visits/${visitId}/correction-impact`, { token }),
+  recordCorrectionImpact: (token: string, visitId: string, body: CorrectionImpactHandoff) =>
+    apiFetch<{ assessment_id: string }>(`/v1/visits/${visitId}/correction-impact`, {
+      token, method: "POST", body,
+    }),
+  correctionImpactHistory: (token: string, visitId: string, before?: number) =>
+    apiFetch<{ items: CorrectionImpactHistorySummary[]; next_before_sequence: number | null }>(
+      `/v1/visits/${visitId}/correction-impact/history${before ? "?before_sequence=" + before : ""}`, { token },
+    ),
+  correctionImpactHistorical: (token: string, visitId: string, assessmentId: string) =>
+    apiFetch<CorrectionImpactRecord>(`/v1/visits/${visitId}/correction-impact/history/${assessmentId}`, { token }),
   correctionCase: (token: string, id: string) =>
     apiFetch<CorrectionCase>(`/v1/correction-cases/${id}`, { token }),
   decideCorrection: (token: string, id: string, body: CorrectionDecision) =>
