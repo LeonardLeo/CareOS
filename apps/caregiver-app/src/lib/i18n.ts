@@ -48,6 +48,10 @@ const STRINGS = {
     syncing: "Sending…",
     synced: "Sent",
     needsHelp: "Could not send. Please call the office.",
+    evidenceReviewTitle: "Evidence received for review",
+    evidenceReviewDetail: "The office received these records. They are not accepted visit times. Contact the office to resolve the assignment.",
+    evidenceUnlinked: "This device contains older unlinked evidence. Contact the office before clearing app data.",
+    evidenceReceipt: "Review reference",
     pendingCount: "{count} waiting to send",
     retryNow: "Try again now",
 
@@ -108,6 +112,10 @@ const STRINGS = {
     syncing: "Enviando…",
     synced: "Enviado",
     needsHelp: "No se pudo enviar. Llame a la oficina.",
+    evidenceReviewTitle: "Evidencia recibida para revisión",
+    evidenceReviewDetail: "La oficina recibió estos registros. No son horas de visita aceptadas. Contacte con la oficina para resolver la asignación.",
+    evidenceUnlinked: "Este dispositivo contiene evidencia anterior sin vincular. Contacte con la oficina antes de borrar los datos.",
+    evidenceReceipt: "Referencia de revisión",
     pendingCount: "{count} pendiente(s) de enviar",
     retryNow: "Intentar ahora",
 
