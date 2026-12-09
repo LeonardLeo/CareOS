@@ -582,14 +582,16 @@ describe("account isolation and offline review receipts", () => {
       { status: "accepted", reviewReceipt: "review-ref-1" },
     ]);
     const scoped = new Outbox(storage, transport, now, uuid, () => "account-a");
-    const action = await scoped.queue(capture);
+    const action = await scoped.queue({ ...capture, assignmentEpoch: 0 });
     expect((await scoped.flush()).deferred).toBe(1);
     expect(storage.rows.get(action.clientLocalUuid)?.reviewOnly).toBe(true);
     const reloaded = new Outbox(storage, transport, now, uuid, () => "account-a");
     expect((await reloaded.flush()).accepted).toBe(1);
     expect(transport.sent.map(a => Boolean(a.reviewOnly))).toEqual([false, true, true]);
+    expect(transport.sent.map(a => a.assignmentEpoch)).toEqual([0, 0, 0]);
     const receipts = await reloaded.reviewReceipts();
     expect(receipts[0]?.reviewReceipt).toBe("review-ref-1");
+    expect(receipts[0]?.assignmentEpoch).toBe(0);
     expect(receipts[0]?.geo).toBeNull();
     expect(await reloaded.pending()).toEqual([]);
     clock = new Date("2026-07-30T09:00:00Z");
