@@ -105,7 +105,6 @@ try {
   await reviewer.getByRole("heading",{name:"Recorded investigation history",level:1}).waitFor();
   assert.ok(await reviewer.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth + 1), "Digest history must fit mobile viewport");
   await reviewer.screenshot({path:output+"/assisted-recovery-digest-history.png",fullPage:true});
-  await reviewerContext.close();
   await page.goto(caseUrl);
   await page.getByLabel("Administrative disposition").selectOption("external_followup");
   await page.getByLabel("Documented outcome (required)", { exact: true }).fill("Authorized office follow-up arranged.");
@@ -121,6 +120,26 @@ try {
   await page.waitForURL(caseUrl);
   await page.getByText("Report closed administratively. This does not establish recovery or change accepted EVV.", { exact: true }).waitFor();
   await screenshot("closed");
+  await page.locator("summary").filter({hasText:"Place association safety hold"}).click();
+  await page.getByLabel("Safety review rationale (required)").fill("Synthetic discrepancy discovered after administrative closure.");
+  await page.getByLabel("I understand this changes review eligibility only, not accepted EVV or any external record.").check();
+  await page.getByRole("button",{name:"Place association safety hold"}).click();
+  await page.getByText("Association safety hold active",{exact:true}).waitFor();
+  await page.getByText("A different authorized senior staff member must resolve this hold.").waitFor();
+  await screenshot("hold-pending");
+  await reviewer.goto(caseUrl);
+  await reviewer.getByLabel("Safety review outcome").selectOption("withdrawn");
+  await reviewer.getByLabel("Safety review rationale (required)").fill("Independent synthetic review withdraws the association.");
+  await reviewer.getByLabel("I understand this changes review eligibility only, not accepted EVV or any external record.").check();
+  await reviewer.screenshot({path:output+"/assisted-recovery-hold-review.png",fullPage:true});
+  await reviewer.getByRole("button",{name:"Resolve association safety hold"}).click();
+  await reviewer.getByText("Association withdrawn — historical only",{exact:true}).first().waitFor();
+  await reviewer.screenshot({path:output+"/assisted-recovery-hold-withdrawn.png",fullPage:true});
+  await reviewer.getByRole("link",{name:"Association safety history"}).click();
+  await reviewer.getByRole("heading",{name:"Recorded investigation history",level:1}).waitFor();
+  assert.ok(await reviewer.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth + 1));
+  await reviewer.screenshot({path:output+"/assisted-recovery-hold-history.png",fullPage:true});
+  await reviewerContext.close();
   assert.deepEqual(errors, []);
   console.log("Assisted recovery browser journey passed: unlinked report, review, and closure.");
 } catch (error) {

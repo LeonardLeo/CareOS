@@ -423,6 +423,18 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                 assert digest.after_state is not None
                 assert digest.after_state["matches_reported_digest"] is True
                 assert digest.after_state["file_verified_by_server"] is False
+                assert case.details["association_safety_status"] == "withdrawn"
+                hold = (
+                    await session.execute(
+                        select(AuditLog).where(
+                            AuditLog.action == AuditAction.evv_association_hold_decided.value
+                        )
+                    )
+                ).scalar_one()
+                assert hold.actor_user_id == reviewer_id
+                assert hold.after_state is not None
+                assert hold.after_state["identity_verified"] is False
+                assert hold.after_state["applied"] is False
                 evv_after = (await session.execute(select(EVVRecord.id))).scalars().all()
                 assert set(evv_before) == set(evv_after)
         except Exception:
