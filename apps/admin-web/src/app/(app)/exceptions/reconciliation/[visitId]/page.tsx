@@ -71,7 +71,7 @@ export default async function ReconciliationPage({params}: {params: Promise<{vis
           </div>
           <p className="small muted" style={{overflowWrap:"anywhere"}}>{source.source_case_id}</p>
           {source.association_safety_status && <InfoNote title={t(source.association_safety_status === "withdrawn" ? "holdWithdrawn" : source.association_safety_status === "pending" ? "holdPending" : "holdUpheld")} />}
-          {source.association_safety_status === "withdrawn" && source.correction_case_id && <Link href={`/exceptions/correction/${source.correction_case_id}`}>{t("correctionSourceHistory")}</Link>}
+          {source.association_safety_status === "withdrawn" && source.correction_case_id && <Link href={`/exceptions/correction/${source.correction_case_id}`}>{t("holdHistoricalProposal")}</Link>}
           {source.disposition && <p className="small muted">{t("recoveryDisposition")}: {t(dispositions[source.disposition])}</p>}
           {source.correction_case_id && source.review_status ? <>
             <Link href={`/exceptions/correction/${source.correction_case_id}`}>{t("correctionRevision")} {source.correction_revision} · {t(statuses[source.review_status])}</Link>
@@ -80,7 +80,7 @@ export default async function ReconciliationPage({params}: {params: Promise<{vis
               <div style={{minWidth:0,overflowWrap:"anywhere"}}><dt className="small muted">{t("correctionClockOut")}</dt><dd style={{margin:0}}>{fmt(source.proposed_clock_out)}</dd></div>
               <div style={{gridColumn:"1 / -1"}}><dt className="small muted">{t("correctionBaseline")}</dt><dd style={{margin:0}}>{t(source.baseline_current ? "reconciliationFresh" : "reconciliationOutdated")}</dd></div>
             </dl>
-          </> : <p className="muted small">{t("reconciliationNoProposal")}</p>}
+          </> : source.association_safety_status !== "withdrawn" && <p className="muted small">{t("reconciliationNoProposal")}</p>}
         </div>)}
       </Card>
       <Card title={t("reconciliationDecide")}>

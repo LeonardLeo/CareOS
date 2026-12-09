@@ -48,6 +48,7 @@ export default async function RecoveryCasePage({ params, searchParams }: {
       api.recoveryIntegrity(session.token, caseId).catch(() => null),
     ]);
     const report = item.report;
+    const held = item.association_hold?.status === "pending" || item.association_hold?.status === "withdrawn";
     const canWrite = !item.resolved_at && ["owner_admin", "scheduler", "clinical_supervisor"].includes(session.role);
     const fields = [
       [t("recoveryReference"), report.office_reference],
@@ -63,7 +64,8 @@ export default async function RecoveryCasePage({ params, searchParams }: {
           <div><h1 className="page-title">{t("recoveryTitle")}</h1><p className="page-subtitle">{t("recoveryNotice")}</p></div>
           <Link href="/exceptions/recovery" className="button button--secondary">{t("recoveryHistory")}</Link>
         </header>
-        <Card title={t("recoveryOpen")}>
+        {held && <AssociationSafetyPanel item={item} t={t} role={session.role} userId={session.userId} />}
+        <Card title={t("recoveryOriginalReport")}>
           <dl className="assignment-summary">
             {fields.map(([label, value]) => <div key={label} style={{ minWidth: 0, overflowWrap: "anywhere" }}><dt className="muted small">{label}</dt><dd>{value}</dd></div>)}
           </dl>
@@ -72,7 +74,7 @@ export default async function RecoveryCasePage({ params, searchParams }: {
           <p style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{report.note}</p>
         </Card>
         {!report.visit_id && <RecoveryAssociationPanel item={item} t={t} role={session.role} userId={session.userId} />}
-        {(item.effective_visit_id || item.association_hold) && <AssociationSafetyPanel item={item} t={t} role={session.role} userId={session.userId} />}
+        {!held && (item.effective_visit_id || item.association_hold) && <AssociationSafetyPanel item={item} t={t} role={session.role} userId={session.userId} />}
         <Card title={t("recoveryTimeline")}>
           <p className="muted small">{t("recoveryCustodyNotice")}</p>
           {event_error && <ErrorNote title={t("recoveryEventError")} />}

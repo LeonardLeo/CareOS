@@ -13,13 +13,14 @@ export function RecoveryAssociationPanel({item,t,role,userId}: {
   const writer = ["owner_admin","scheduler","clinical_supervisor"].includes(role);
   const reviewer = ["owner_admin","clinical_supervisor"].includes(role) && association?.requested_by_user_id !== userId;
   const pending = association && !association.decision;
-  const status = association?.decision?.outcome === "confirmed" ? "associationConfirmed" : association?.decision?.outcome === "rejected" ? "associationRejected" : "associationPending";
+  const historical = item.association_hold?.status === "pending" || item.association_hold?.status === "withdrawn";
+  const status = historical ? "holdOriginalHistorical" : association?.decision?.outcome === "confirmed" ? "associationConfirmed" : association?.decision?.outcome === "rejected" ? "associationRejected" : "associationPending";
   return <Card title={t("associationTitle")}>
     <p className="small muted">{t("associationNotice")}</p>
     {association && <Link className="button button--secondary" href={`/exceptions/recovery/${item.case_id}/history?kind=association`}>{t("associationHistory")}</Link>}
     {item.effective_visit_id && !association && <p style={{overflowWrap:"anywhere"}}>{t("associationEffective")}: {item.effective_visit_id}</p>}
     {association && <>
-      <SeverityBadge severity={pending ? "warning" : "neutral"}>{t(status)}</SeverityBadge>
+      <SeverityBadge severity={pending || historical ? "warning" : "neutral"}>{t(status)}</SeverityBadge>
       <dl className="assignment-summary">
         <div style={{overflowWrap:"anywhere"}}><dt>{t("associationCandidate")}</dt><dd>{association.request.visit_id}</dd></div>
         <div><dt>{t("associationCandidateStart")}</dt><dd>{fmt(association.candidate_scheduled_start)}</dd></div>
@@ -27,7 +28,7 @@ export function RecoveryAssociationPanel({item,t,role,userId}: {
         <div style={{overflowWrap:"anywhere"}}><dt>{t("recoveryRecordedBy")}</dt><dd>{association.requested_by_user_id}</dd></div>
       </dl>
       <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{association.request.rationale}</p>
-      {association.candidate_current && <Link href={`/exceptions/reconciliation/${association.request.visit_id}`}>{t("reconciliationTitle")}</Link>}
+      {!historical && association.candidate_current && <Link href={`/exceptions/reconciliation/${association.request.visit_id}`}>{t("reconciliationTitle")}</Link>}
       {association.decision && <><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{association.decision.rationale}</p><p className="small muted" style={{overflowWrap:"anywhere"}}>{t("associationDecisionBy")}: {association.decided_by_user_id} · {association.decided_at && fmt(association.decided_at)}</p></>}
       {pending && !association.candidate_current && <InfoNote title={t("associationChanged")} />}
       {pending && !item.resolved_at && (reviewer ? <RecoveryForm action="/api/exceptions/recovery/association" errorMessage={t("associationError")} busyMessage={t("recoverySubmitting")}>

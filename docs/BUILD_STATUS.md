@@ -634,6 +634,16 @@ verification pending. Evidence bytes are not stored or verified by CareOS. No
 correction execution, new migration or Phase 3 financial logic. See
 WORKFORCE_RELIABILITY.md for scope, limitations and verification.
 
+### Association safety and rota review checkpoint (9 December 2026)
+
+Combined evidence checkpoint 2e38801 verified 603 tests and all ten technical jobs.
+Hold checkpoint 4eeb896 passed 605 tests and post-closure hold/withdrawal browser.
+Later candidate adds bounded recurring visit preview, stale-token generation guard,
+bilingual review UI, and API/browser regressions. Final combined verification pending.
+Existing care-plan RRULE and concrete visit persistence are used; recurring caregiver
+assignment templates, local-time/DST policy and bulk rota editing remain incomplete.
+No new migrations or production releases. See WORKFORCE_RELIABILITY.md.
+
 ### Highest-value engineering
 
 | # | Item | Note |

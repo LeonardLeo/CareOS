@@ -272,6 +272,35 @@ Registered artifacts need current matching independent observations for correcti
 any historical mismatch or review overflow blocks referral and legacy correction endorsement.
 These are administrative controls, not evidence-file custody or identity verification.
 
+### Association safety hold and withdrawal (Phase 1)
+
+- `POST /offline-recovery-cases/{case_id}/association-hold` — workforce writers;
+  linked report (open or closed), UUID request_reference, rationale, review_only_acknowledged:
+  true. Returns 201 hold_id. Immediately blocks effective association and invalidates
+  visit reconciliation/impact; original record unchanged.
+- `POST /offline-recovery-cases/{case_id}/association-hold/decision` — a different
+  senior reviewer, hold_id, outcome upheld/withdrawn, rationale, review-only ack.
+  Upheld retains original association, requiring new reconciliation. Withdrawn
+  permanently excludes the source from current selection; no reassignment.
+- `GET /offline-recovery-cases/{case_id}/association-hold/history` — audited sequence
+  pagination, before_sequence and limit 1–100. Recovery detail adds latest association_hold;
+  correction and reconciliation source detail add association_safety_status.
+  Existing request and decision evidence remains immutable.
+
+### Recurring visit generation preview (Phase 1)
+
+- `GET /care-plans/{care_plan_id}/generation-preview?window_start=YYYY-MM-DD&window_end=YYYY-MM-DD&duration_minutes=60`
+  — owner/admin, scheduler, clinical supervisor, auditor. Tenant-scoped, PHI-audited
+  preview of UTC occurrences, counts, blockers, exact existing rows and overlaps
+  (at most 20 overlap IDs per row plus total), and snapshot_token. No visit mutation.
+- `POST /care-plans/{care_plan_id}/generate-visits` — existing owner/admin/scheduler
+  endpoint adds optional preview_token. Web confirmation requires it and explicit
+  acknowledgment. Plan lock revalidates token; stale requests and conflicting
+  occurrence windows return conflict. Existing/cancelled/duration-different visits
+  stay unchanged. Legacy tokenless requests remain supported with overlap guards.
+  Creates only open/unassigned missing occurrences. No automatic caregiver assignment,
+  cross-plan conflict detection, local timezone/DST scheduling or billing calculation.
+
 ## 5. Documentation & Compliance (Phase 2)
 
 | Method | Path | Description |

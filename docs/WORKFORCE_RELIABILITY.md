@@ -480,3 +480,61 @@ links did not wrap. Shared action-row wrapping is now corrected and browser asse
 require viewport containment. The digest case view remains lengthy on mobile. Later
 run 48368972509 identified two response-model type conversion errors; converted UUID
 and nested schema explicitly. Final combined verification remains required.
+
+
+## Association safety holds and recurring workforce visit review
+
+Evidence checkpoint 2e38801 (48369549434) verified 603 API tests and all ten technical
+jobs, including legacy integrity gate and viewport containment. Artifact 16317961242
+contains 61 real screenshots. Both inspected history views measured 390 px, fixing
+the earlier 438 px overflow. Migration sign-off was the sole failed gate.
+
+Safety hold: any authorized workforce writer can document concern about a recorded
+visit association (original intake or subsequently confirmed), including a closed
+report. Source then visit lock immediately serializes the hold with reconciliation.
+A different owner/admin or clinical supervisor must resolve the hold. They can uphold
+the original link or permanently withdraw it from review eligibility. Exact same-actor
+replays return original receipt. A pending hold blocks source closure, new correction
+creation, replacement, endorsement, reconciliation and current impact handoff.
+Rejection of an individual proposal remains allowed; its decision is immutable.
+Upholding re-enables the original link but requires fresh visit reconciliation and
+handoff because audit event count changes the token. A withdrawal retains original
+report, association and proposal history while excluding that report's candidate
+from reconciliation. If no active sources remain, reconciliation fails closed.
+Other independently eligible sources may be selected only on a fresh snapshot.
+No reassignment/reopening of withdrawn reports; further investigation requires a
+separate documented report. This applies to staff-assisted recovery, not automatic
+EVV or offline assignment-dispute attribution. The hold reviewer may be the original
+association reviewer, but not the hold requester; future operational policy may
+require a third actor. Missing historical visit prevents hold/decision until separately
+investigated; no silent bypass. No accepted EVV, payer, payroll or external mutations.
+
+Safety checkpoint 4eeb896 (48382728338) passed 605 backend tests and the post-closure
+real browser hold journey; Ruff issues corrected later. Artifact 16324453763 contains
+65 screenshots; four hold captures inspected. Mobile history fits; mobile report
+review exceeded 3300 px vertically. Later revision moves active/withdrawn safety
+panel to the top, labels original confirmation as historical and distinguishes
+withdrawn proposal history. Final visual validation required.
+
+Workforce rota review: existing care plans persist anchored RRULEs and the visits
+generated from them. New read-only preview classifies each planned occurrence as
+new, existing, cancelled (preserved), duration changed (preserved), or conflict.
+Overlaps are checked within the selected plan, including active visits spanning
+the window start and collisions between missing recurrence occurrences. Cancelled
+rows are not regenerated. Existing duration differences are shown without mutation.
+The expansion uses existing bounds (500 proposed visits, 100000 scanned occurrences)
+and a 2000 existing-row bound; overflow fails closed. Preview token covers plan
+metadata, recurrence, window, duration, service-code configuration and relevant
+existing visit IDs/times/status/version. Plan lock serializes generation; preview
+recomputed under it, stale confirmation rejected, only missing nonconflicting
+visits inserted as open/unfilled. Web route requires explicit token and acknowledgement.
+Legacy direct API without token remains compatible but overlap guards still apply.
+No cross-plan client conflict check, recurring caregiver assignment template, DST/
+local-time rule handling or schedule-edit/replacement policy added. UTC convention
+preserved. This is a plan-scoped review, not evidence of eligibility or billable time.
+Bilingual dedicated client rota page includes grouped occurrences, status counts,
+refresh and confirmation. Synthetic browser exercises existing duration mismatch,
+cancelled occurrence, one new visit, regenerated no-op, and actual database invariance.
+New regression tests cover tenant isolation, stale and racing confirmations, no
+mutation of existing records, missing occurrence overlaps and existing overlaps.
+No new migrations, deployment or release approval. Combined verification required.
