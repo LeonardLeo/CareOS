@@ -123,3 +123,35 @@ async def submit(
     )
     await session.flush()
     return receipt
+
+
+async def read_case(
+    session: AsyncSession, *, principal: Principal, exception_id: uuid.UUID
+) -> tuple[ComplianceException, AuditLog]:
+    if principal.role not in {
+        Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor
+    }:
+        raise PermissionDeniedError("Offline evidence review is not permitted")
+    case = await session.get(ComplianceException, exception_id)
+    if case is None or case.agency_id != principal.agency_id or case.rule_key != RULE:
+        raise NotFoundError("Offline evidence case not found")
+    entry = (
+        await session.execute(
+            select(AuditLog).where(
+                AuditLog.entity_type == "offline_evv_submission",
+                AuditLog.entity_id == case.entity_id,
+                AuditLog.action == AuditAction.evv_offline_submitted.value,
+            )
+        )
+    ).scalar_one_or_none()
+    if entry is None:
+        raise NotFoundError("Offline evidence receipt not found")
+    await record_audit(
+        session,
+        principal=principal,
+        agency_id=principal.agency_id,
+        action=AuditAction.evv_offline_viewed,
+        entity_type="offline_evv_submission",
+        entity_id=case.entity_id,
+    )
+    return case, entry
