@@ -38,6 +38,8 @@ export interface OutboxAction {
   clientLocalUuid: string;
   kind: ActionKind;
   visitId: string;
+  /** Assignment generation from the capture-time schedule, absent in legacy records. */
+  assignmentEpoch?: number;
   /** When the caregiver actually acted — never when the request was eventually sent. */
   timestamp: string;
   captureMethod: CaptureMethod;
@@ -131,6 +133,8 @@ export function isEscalated(action: OutboxAction): boolean {
 export interface QueueRequest {
   kind: ActionKind;
   visitId: string;
+  /** Assignment generation from the capture-time schedule, absent in legacy records. */
+  assignmentEpoch?: number;
   timestamp: string;
   captureMethod: CaptureMethod;
   geo: GeoPoint | null;
@@ -166,6 +170,7 @@ export class Outbox {
       ...(owner ? { owner } : {}),
       kind: request.kind,
       visitId: request.visitId,
+      ...(request.assignmentEpoch === undefined ? {} : { assignmentEpoch: request.assignmentEpoch }),
       timestamp: request.timestamp,
       captureMethod: request.captureMethod,
       geo: request.geo,

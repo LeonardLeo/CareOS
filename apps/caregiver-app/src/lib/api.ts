@@ -61,6 +61,7 @@ export interface MyVisit {
   clock_out_time: string | null;
   /** Older offline caches do not contain a revision. Refresh before confirming. */
   updated_at?: string;
+  assignment_epoch?: number;
 }
 
 interface RequestOptions {
@@ -154,6 +155,7 @@ export class HttpOutboxTransport implements OutboxTransport {
       timestamp: action.timestamp,
       client_local_uuid: action.clientLocalUuid,
     };
+    if (action.assignmentEpoch !== undefined) body.assignment_epoch = action.assignmentEpoch;
     if (action.geo) body.geo = { lat: action.geo.lat, lng: action.geo.lng };
     // Only clock-in carries the capture method; clock-out inherits the record's.
     if (action.kind === "clock_in") body.capture_method = action.captureMethod;

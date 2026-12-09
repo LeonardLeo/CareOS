@@ -84,3 +84,24 @@ Verified predecessor: run 48204032900 passed 10/11 CI jobs, including all techni
 ## Next verification
 
 Inspect the updated full-stack screenshots and latest test results. Validate the latest offline dispute and scoped-storage revision, design assignment-epoch and assisted recovery policy, design outbound notifications and escalation policies for unacknowledged assignments, reconcile unsynchronized EVV after reassignment, consider caregiver self-service and recurrence, and review retention, workload and timezone policy with an authorized operator. No production deployment is authorized by this document.
+
+
+## Assignment epoch candidate
+
+The verified predecessor run 48208066334 passed all ten technical jobs; the independent
+migration gate is still failed. This revision derives a generation from the immutable
+tenant-scoped replacement history (initial generation zero). The schedule projects that
+generation in the same SQL statement as the visit. Device records retain it at capture,
+including across asynchronous location lookup and reconnect. The server checks it under
+the existing visit lock before creating or completing EVV. An old or missing generation
+after a recorded replacement is denied normal caregiver EVV and can enter review;
+current-generation evidence remains on the normal route. Older clients before any known
+replacement are compatible; unversioned clients after replacement must refresh/upgrade
+or seek review. Prior idempotency fingerprints without an epoch are preserved.
+
+No migration is added in this round. The counter depends on complete, append-only
+assignment audit history and all replacement writers using the locked assignment service.
+It is not an authorization token or proof of actual capture time. Historical changes
+outside that history cannot be reconstructed. Review remains unverified and never writes
+accepted EVV or payment state. Candidate tests must pass before this is considered verified;
+measure schedule-query cost at representative tenant sizes and test the browser upgrade path.

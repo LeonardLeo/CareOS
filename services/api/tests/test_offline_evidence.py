@@ -193,3 +193,111 @@ async def test_former_caregiver_receipt_and_review_are_separate_from_evv(
     assert response.json()["resolved_at"] is not None
     response = await client.post(path + "/offline-evidence", headers=caregiver, json=evidence)
     assert response.status_code == 202 and response.json() == receipt
+
+
+async def test_restored_caregiver_old_capture_is_review_only(
+    client, tenant_a: TenantFixture
+) -> None:
+    _, plan = await make_client_with_plan(tenant_a, service_code=None)
+    start = datetime.now(UTC) + timedelta(days=1)
+    async with tenant_session(tenant_a.agency_id) as session:
+        replacement = Caregiver(
+            agency_id=tenant_a.agency_id,
+            legal_name="Synthetic Cover",
+            employment_status=EmploymentStatus.active,
+            exclusion_check_status=ExclusionCheckStatus.cleared,
+        )
+        session.add(replacement)
+        await session.flush()
+        visit = ScheduledVisit(
+            agency_id=tenant_a.agency_id,
+            care_plan_id=plan,
+            caregiver_id=tenant_a.caregiver_id,
+            scheduled_start=start,
+            scheduled_end=start + timedelta(hours=1),
+            status=VisitStatus.assigned,
+        )
+        session.add(visit)
+        await session.flush()
+        visit_id, replacement_id = visit.id, replacement.id
+
+    path = f"/v1/visits/{visit_id}"
+    caregiver = tenant_a.headers(Role.caregiver)
+    scheduler = tenant_a.headers(Role.scheduler)
+
+    async def epoch() -> int:
+        response = await client.get("/v1/my-visits", headers=caregiver)
+        assert response.status_code == 200, response.text
+        return next(v["assignment_epoch"] for v in response.json() if v["id"] == str(visit_id))
+
+    assert await epoch() == 0
+    for old, new in (
+        (tenant_a.caregiver_id, replacement_id),
+        (replacement_id, tenant_a.caregiver_id),
+    ):
+        response = await client.post(
+            path + "/assign",
+            headers=scheduler,
+            json={
+                "caregiver_id": str(new),
+                "expected_caregiver_id": str(old),
+                "replacement_reason": "Synthetic replacement and restoration",
+            },
+        )
+        assert response.status_code == 200, response.text
+    assert await epoch() == 2
+
+    timestamp = datetime.now(UTC).isoformat()
+    for kind in ("clock_in", "clock_out"):
+        key = f"stale-restored-{kind}"
+        payload = {"timestamp": timestamp, "client_local_uuid": key, "assignment_epoch": 0}
+        response = await client.post(
+            path + "/" + kind.replace("_", "-"),
+            headers={**caregiver, "Idempotency-Key": key},
+            json=payload,
+        )
+        assert response.status_code == 403, response.text
+        evidence = {**payload, "kind": kind, "capture_method": "manual_exception"}
+        response = await client.post(path + "/offline-evidence", headers=caregiver, json=evidence)
+        assert response.status_code == 202, response.text
+        replay = await client.post(path + "/offline-evidence", headers=caregiver, json=evidence)
+        assert replay.status_code == 202 and replay.json() == response.json()
+
+    async with tenant_session(tenant_a.agency_id) as session:
+        current = await session.get(ScheduledVisit, visit_id)
+        assert current is not None and current.status == VisitStatus.assigned
+        assert (
+            await session.execute(
+                select(EVVRecord).where(EVVRecord.scheduled_visit_id == visit_id)
+            )
+        ).scalar_one_or_none() is None
+
+    response = await client.post(
+        path + "/clock-in",
+        headers={**caregiver, "Idempotency-Key": "legacy-restored"},
+        json={"timestamp": timestamp, "client_local_uuid": "legacy-restored"},
+    )
+    assert response.status_code == 403
+    response = await client.post(
+        path + "/offline-evidence",
+        headers=caregiver,
+        json={
+            "kind": "clock_in",
+            "timestamp": timestamp,
+            "capture_method": "manual_exception",
+            "client_local_uuid": "current-not-disputed",
+            "assignment_epoch": 2,
+        },
+    )
+    assert response.status_code == 409
+    response = await client.post(
+        path + "/clock-in",
+        headers={**caregiver, "Idempotency-Key": "fresh-restored"},
+        json={
+            "timestamp": timestamp,
+            "client_local_uuid": "fresh-restored",
+            "assignment_epoch": 2,
+        },
+    )
+    assert response.status_code == 201, response.text
+    assert await epoch() == 2

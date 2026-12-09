@@ -290,12 +290,14 @@ class ClockInRequest(BaseModel):
     #: recognised as the same clock-in rather than a second one
     #: (`05_API_Specification.md` Section 4).
     client_local_uuid: str | None = None
+    assignment_epoch: int | None = Field(default=None, ge=0)
 
 
 class ClockOutRequest(BaseModel):
     timestamp: datetime
     geo: GeoPoint | None = None
     client_local_uuid: str | None = None
+    assignment_epoch: int | None = Field(default=None, ge=0)
 
 
 class OfflineEvidenceRequest(BaseModel):
@@ -306,6 +308,7 @@ class OfflineEvidenceRequest(BaseModel):
     geo: GeoPoint | None = None
     exception_reason: str | None = Field(default=None, max_length=500)
     client_local_uuid: str = Field(min_length=1, max_length=128)
+    assignment_epoch: int | None = Field(default=None, ge=0)
 
 
 class OfflineEvidenceReview(BaseModel):
@@ -376,6 +379,7 @@ class MyVisitOut(BaseModel):
     clock_in_time: datetime | None
     clock_out_time: datetime | None
     updated_at: datetime
+    assignment_epoch: int
 
 
 class ComplianceFindingOut(BaseModel):

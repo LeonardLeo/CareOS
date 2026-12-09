@@ -36,6 +36,7 @@ from careos.modules.agency.models import Role
 from careos.modules.compliance_rules import engine as rules_engine
 from careos.modules.credentialing.models import Caregiver
 from careos.modules.scheduling import exceptions_service, matching, offline_review, risk
+from careos.modules.scheduling.assignment_epoch import assignment_epoch_expression
 from careos.modules.scheduling import service as scheduling_service
 from careos.modules.scheduling.models import (
     CaptureMethod,
@@ -242,7 +243,7 @@ async def my_visits(
     rows = (
         (
             await session.execute(
-                select(ScheduledVisit, CarePlan, Client, EVVRecord)
+                select(ScheduledVisit, CarePlan, Client, EVVRecord, assignment_epoch_expression())
                 .join(CarePlan, CarePlan.id == ScheduledVisit.care_plan_id)
                 .join(Client, Client.id == CarePlan.client_id)
                 .outerjoin(EVVRecord, EVVRecord.scheduled_visit_id == ScheduledVisit.id)
@@ -274,8 +275,9 @@ async def my_visits(
             clock_in_time=evv.clock_in_time if evv else None,
             clock_out_time=evv.clock_out_time if evv else None,
             updated_at=visit.updated_at,
+            assignment_epoch=epoch,
         )
-        for visit, care_plan, client, evv in rows
+        for visit, care_plan, client, evv, epoch in rows
     ]
 
     # One audit row for the request rather than one per visit. The event being recorded is
@@ -480,7 +482,12 @@ async def clock_in(
         principal=principal,
         key=idempotency_key,
         endpoint="visits.clock_in",
-        payload={"visit_id": str(visit_id), **payload.model_dump(mode="json")},
+        payload={
+            "visit_id": str(visit_id),
+            **payload.model_dump(
+                mode="json", exclude={"assignment_epoch"} if payload.assignment_epoch is None else set()
+            ),
+        },
     )
     if outcome.is_replay:
         return schemas.EVVStatusOut.model_validate(outcome.replayed_body)
@@ -495,6 +502,7 @@ async def clock_in(
         lat=payload.geo.lat if payload.geo else None,
         lng=payload.geo.lng if payload.geo else None,
         client_local_uuid=payload.client_local_uuid,
+        assignment_epoch=payload.assignment_epoch,
     )
     await _maybe_raise_volume_anomaly(request, session, principal=principal, visit=visit)
 
@@ -526,7 +534,12 @@ async def clock_out(
         principal=principal,
         key=idempotency_key,
         endpoint="visits.clock_out",
-        payload={"visit_id": str(visit_id), **payload.model_dump(mode="json")},
+        payload={
+            "visit_id": str(visit_id),
+            **payload.model_dump(
+                mode="json", exclude={"assignment_epoch"} if payload.assignment_epoch is None else set()
+            ),
+        },
     )
     if outcome.is_replay:
         return schemas.ClockOutResponse.model_validate(outcome.replayed_body)
@@ -540,6 +553,7 @@ async def clock_out(
         lat=payload.geo.lat if payload.geo else None,
         lng=payload.geo.lng if payload.geo else None,
         client_local_uuid=payload.client_local_uuid,
+        assignment_epoch=payload.assignment_epoch,
     )
     await _maybe_raise_volume_anomaly(request, session, principal=principal, visit=visit)
 
@@ -581,7 +595,9 @@ async def submit_offline_evidence(
         session,
         principal=principal,
         visit_id=visit_id,
-        evidence=payload.model_dump(mode="json"),
+        evidence=payload.model_dump(
+            mode="json", exclude={"assignment_epoch"} if payload.assignment_epoch is None else set()
+        ),
         timestamp=payload.timestamp,
     )
     return schemas.OfflineEvidenceReceipt(receipt_id=receipt)

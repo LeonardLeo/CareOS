@@ -39,6 +39,7 @@ from careos.modules.credentialing.models import (
     ExclusionCheckStatus,
 )
 from careos.modules.reference.models import PayerServiceCodeRef
+from careos.modules.scheduling.assignment_epoch import require_current_epoch
 from careos.modules.scheduling.availability import availability_for
 from careos.modules.scheduling.models import (
     CaptureMethod,
@@ -546,6 +547,7 @@ async def clock_in(
     lat: float | None = None,
     lng: float | None = None,
     client_local_uuid: str | None = None,
+    assignment_epoch: int | None = None,
 ) -> EVVRecord:
     """Record a clock-in, creating the visit's EVV record.
 
@@ -556,6 +558,9 @@ async def clock_in(
     with the visit surface as compliance exceptions afterwards, not as a blocked clock-in.
     """
     visit = await _lock_visit(session, visit=visit, principal=principal)
+    await require_current_epoch(
+        session, visit=visit, principal=principal, captured_epoch=assignment_epoch
+    )
     if visit.caregiver_id is None:
         raise ConflictError("Cannot clock in to a visit with no assigned caregiver")
 
@@ -612,6 +617,7 @@ async def clock_out(
     lat: float | None = None,
     lng: float | None = None,
     client_local_uuid: str | None = None,
+    assignment_epoch: int | None = None,
 ) -> EVVRecord:
     """Record a clock-out and mark the visit complete.
 
@@ -620,6 +626,9 @@ async def clock_out(
     :func:`transmit_evv_record`, which the queue worker drives.
     """
     visit = await _lock_visit(session, visit=visit, principal=principal)
+    await require_current_epoch(
+        session, visit=visit, principal=principal, captured_epoch=assignment_epoch
+    )
     record = (
         await session.execute(select(EVVRecord).where(EVVRecord.scheduled_visit_id == visit.id))
     ).scalar_one_or_none()

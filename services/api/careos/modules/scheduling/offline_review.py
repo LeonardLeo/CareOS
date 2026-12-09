@@ -15,6 +15,7 @@ from careos.core.idempotency import hash_request
 from careos.core.security import Principal
 from careos.modules.agency.models import Role
 from careos.modules.audit.models import AuditLog
+from careos.modules.scheduling.assignment_epoch import current_epoch
 from careos.modules.scheduling.models import ComplianceException, ScheduledVisit
 
 RULE = "evv.offline_assignment_dispute"
@@ -66,13 +67,20 @@ async def submit(
             raise ConflictError("Offline submission reference already used")
         return receipt
 
-    # The current assignment is not a fallback route for normal clock actions.
-    if visit.caregiver_id == principal.caregiver_id:
+    # A restored caregiver may still hold evidence from an older assignment. A current
+    # assignment without any replacement is not a fallback route for normal clock actions.
+    is_current = visit.caregiver_id == principal.caregiver_id
+    epoch = await current_epoch(session, visit)
+    captured_epoch = evidence.get("assignment_epoch")
+    if is_current and (
+        epoch == 0 or (captured_epoch is not None and captured_epoch >= epoch)
+    ):
         raise ConflictError("Use the normal clock endpoint for a current assignment")
     previous_assignment = (
         await session.execute(
             select(AuditLog.id)
             .where(
+                AuditLog.agency_id == principal.agency_id,
                 AuditLog.entity_type == "scheduled_visit",
                 AuditLog.entity_id == visit_id,
                 AuditLog.action == AuditAction.visit_assigned.value,
@@ -81,7 +89,7 @@ async def submit(
             .limit(1)
         )
     ).scalar_one_or_none()
-    if previous_assignment is None:
+    if previous_assignment is None and not is_current:
         raise PermissionDeniedError("Offline evidence submission is not permitted")
     if timestamp > datetime.now(UTC) + timedelta(minutes=5):
         raise ConflictError("Capture timestamp is in the future")
@@ -100,7 +108,10 @@ async def submit(
             "visit_id": str(visit_id),
             "caregiver_id": caregiver_id,
             "evidence": evidence,
-            "previous_assignment_audit_id": str(previous_assignment),
+            "previous_assignment_audit_id": (
+                str(previous_assignment) if previous_assignment is not None else None
+            ),
+            "current_assignment_epoch": epoch,
         },
     )
     session.add(
@@ -110,7 +121,7 @@ async def submit(
             severity="critical",
             entity_type="offline_evv_submission",
             entity_id=receipt,
-            message="Former caregiver submitted offline evidence. Review before accepting care.",
+            message="Caregiver submitted disputed offline evidence. Review before accepting care.",
             details={
                 "visit_id": str(visit_id),
                 "submitted_by_caregiver_id": caregiver_id,

@@ -43,7 +43,9 @@ export function Visit({
   const [busy, setBusy] = useState(false);
   const [justQueued, setJustQueued] = useState<OutboxAction | null>(null);
 
-  const queuedForThisVisit = sync.pending.filter((a) => a.visitId === visit.id);
+  const queuedForThisVisit = sync.pending.filter((a) =>
+    a.visitId === visit.id && !a.reviewOnly && (a.assignmentEpoch ?? 0) === (visit.assignment_epoch ?? 0),
+  );
   const queuedKinds = new Set(queuedForThisVisit.map((a) => a.kind));
   const submittedForReview = sync.reviewReceipts.some((a) => a.clientLocalUuid === justQueued?.clientLocalUuid);
 
@@ -64,6 +66,7 @@ export function Visit({
         kind,
         captureOwner,
         visitId: visit.id,
+        assignmentEpoch: visit.assignment_epoch,
         timestamp: at,
         captureMethod: location.captureMethod,
         geo: location.geo,
