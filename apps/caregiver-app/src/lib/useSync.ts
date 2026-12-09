@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HttpOutboxTransport } from "./api";
 import { Outbox, type OutboxAction, type QueueRequest, delayBefore, isEscalated } from "./outbox";
-import { readToken } from "./session";
+import { queueOwner, readToken } from "./session";
 import { IndexedDbOutboxStorage } from "./storage";
 
 const POLL_INTERVAL_MS = 20_000;
@@ -29,6 +29,8 @@ export interface SyncState {
   pending: OutboxAction[];
   escalated: OutboxAction[];
   syncing: boolean;
+  reviewReceipts: OutboxAction[];
+  unlinkedEvidence: boolean;
 }
 
 export interface SyncApi extends SyncState {
@@ -42,10 +44,12 @@ export function useSync(onAccepted?: () => void): SyncApi {
   );
   const [pending, setPending] = useState<OutboxAction[]>([]);
   const [syncing, setSyncing] = useState(false);
+  const [reviewReceipts, setReviewReceipts] = useState<OutboxAction[]>([]);
+  const [unlinkedEvidence, setUnlinkedEvidence] = useState(false);
 
   const outboxRef = useRef<Outbox | null>(null);
   if (outboxRef.current === null) {
-    outboxRef.current = new Outbox(new IndexedDbOutboxStorage(), new HttpOutboxTransport(readToken));
+    outboxRef.current = new Outbox(new IndexedDbOutboxStorage(), new HttpOutboxTransport(readToken), undefined, undefined, queueOwner);
   }
   const outbox = outboxRef.current;
 
@@ -55,7 +59,12 @@ export function useSync(onAccepted?: () => void): SyncApi {
   onAcceptedRef.current = onAccepted;
 
   const refresh = useCallback(async () => {
-    setPending(await outbox.pending());
+    const owner = queueOwner();
+    const [actions, receipts, unlinked] = await Promise.all([outbox.pending(), outbox.reviewReceipts(), outbox.hasUnlinkedEvidence()]);
+    if (owner !== queueOwner()) return;
+    setPending(actions);
+    setReviewReceipts(receipts);
+    setUnlinkedEvidence(unlinked);
   }, [outbox]);
 
   const flushNow = useCallback(async () => {
@@ -121,8 +130,10 @@ export function useSync(onAccepted?: () => void): SyncApi {
 
   return {
     online,
-    pending,
-    escalated: pending.filter(isEscalated),
+    pending: pending.filter((a) => a.owner === queueOwner()),
+    escalated: pending.filter((a) => a.owner === queueOwner() && isEscalated(a)),
+    reviewReceipts: reviewReceipts.filter((a) => a.owner === queueOwner()),
+    unlinkedEvidence,
     syncing,
     queue,
     flushNow,
