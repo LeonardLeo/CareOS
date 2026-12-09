@@ -5,7 +5,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import select
 
+from careos.core.audit import AuditAction
 from careos.db.session import tenant_session
+from careos.modules.audit.models import AuditLog
 from careos.modules.credentialing.models import Caregiver
 from careos.modules.scheduling import exceptions_service
 from careos.modules.scheduling.models import ComplianceException, ScheduledVisit, VisitStatus
@@ -89,6 +91,20 @@ async def test_worker_raises_refreshes_and_clears_current_conditions(
         assert visit is not None and visit.status == VisitStatus.confirmed
         assert future is not None and future.status == VisitStatus.assigned
         assert await session.get(ScheduledVisit, other) is None
+        entries = list(
+            (
+                await session.execute(
+                    select(AuditLog).where(
+                        AuditLog.action.in_(
+                            (AuditAction.workforce_alert_raised, AuditAction.workforce_alert_resolved)
+                        )
+                    )
+                )
+            ).scalars().all()
+        )
+        assert len(entries) == 4
+        assert all(e.actor_user_id is None for e in entries)
+        assert all(e.after_state["source"] == "workforce_monitor" for e in entries)
 
 
 async def test_past_unconfirmed_visit_is_not_silently_resolved(tenant_a: TenantFixture) -> None:
