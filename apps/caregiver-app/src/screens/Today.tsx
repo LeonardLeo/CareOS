@@ -24,7 +24,10 @@ function stateOf(
   visit: MyVisit,
   queued: OutboxAction[],
 ): "queued" | "done" | "active" | "upcoming" {
-  if (queued.some((a) => a.visitId === visit.id && !a.reviewOnly && (a.assignmentEpoch ?? 0) === (visit.assignment_epoch ?? 0))) return "queued";
+  if (queued.some((a) =>
+    a.visitId === visit.id && !a.reviewOnly
+    && (a.assignmentEpoch ?? 0) === (visit.assignment_epoch ?? 0),
+  )) return "queued";
   if (visit.clock_out_time) return "done";
   if (visit.clock_in_time) return "active";
   return "upcoming";

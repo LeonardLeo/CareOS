@@ -174,7 +174,7 @@ export class HttpOutboxTransport implements OutboxTransport {
         }
         return { status: "accepted", reviewReceipt: receipt.receipt_id };
       } catch (error) {
-        if (error instanceof ApiError && [403, 404, 422].includes(error.status)) {
+        if (error instanceof ApiError && [403, 404, 409, 422].includes(error.status)) {
           return { status: "rejected", message: "Evidence not received. Contact the office." };
         }
         return { status: "unreachable", message: "Review receipt not confirmed. Evidence retained." };

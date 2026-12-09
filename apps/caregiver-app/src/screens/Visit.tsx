@@ -48,6 +48,15 @@ export function Visit({
   );
   const queuedKinds = new Set(queuedForThisVisit.map((a) => a.kind));
   const submittedForReview = sync.reviewReceipts.some((a) => a.clientLocalUuid === justQueued?.clientLocalUuid);
+  const lastPending = sync.pending.find((a) => a.clientLocalUuid === justQueued?.clientLocalUuid);
+  const lastEscalated = sync.escalated.some((a) => a.clientLocalUuid === justQueued?.clientLocalUuid);
+  const awaitingReview = Boolean(lastPending && (
+    lastPending.reviewOnly || (lastPending.assignmentEpoch ?? 0) !== (visit.assignment_epoch ?? 0)
+  ));
+  const lastActionLabel = submittedForReview ? t("evidenceReviewTitle")
+    : lastEscalated ? t("needsHelp")
+    : awaitingReview ? t("evidenceReviewPending")
+    : lastPending ? t("willSync") : t("synced");
 
   // Server state, then anything queued on top of it. A clock-in sitting in the outbox counts
   // as clocked in from the caregiver's point of view — telling them otherwise would invite a
@@ -117,11 +126,11 @@ export function Visit({
               is the part that depends on it still being queued. */}
           {justQueued && (
             <div
-              className={`note ${queuedForThisVisit.length > 0 ? "note--queued" : "note--done"}`}
+              className={`note ${lastEscalated ? "note--danger" : lastPending || submittedForReview ? "note--queued" : "note--done"}`}
               role="status"
             >
               <div className="note__title">
-                {submittedForReview ? t("evidenceReviewTitle") : queuedForThisVisit.length > 0 ? t("willSync") : t("synced")}
+                {lastActionLabel}
               </div>
               {justQueued.exceptionReason ? (
                 <>
