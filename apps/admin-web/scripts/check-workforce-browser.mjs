@@ -54,8 +54,8 @@ try {
   await page.goto(base + "/availability?caregiver=" + caregiver);
   await heading("Availability");
   await page.getByText("No availability recorded", { exact: true }).waitFor();
-  await page.getByLabel("Start (UTC)", { exact: true }).fill(process.env.WORKFORCE_START);
-  await page.getByLabel("End (UTC)", { exact: true }).fill(process.env.WORKFORCE_END);
+  await page.locator("#start").fill(process.env.WORKFORCE_START);
+  await page.locator("#end").fill(process.env.WORKFORCE_END);
   await page.locator("#available").selectOption("false");
   await page.getByRole("button", { name: "Add interval", exact: true }).click();
   await page.getByText("Availability updated. Existing assignments were not changed.").waitFor();
@@ -111,6 +111,32 @@ try {
 
   await page.goto(base + "/scheduling");
   await page.getByRole("heading", { name: "Awaiting caregiver confirmation" }).waitFor();
+  const night = page.locator(`[data-visit-id="${process.env.WORKFORCE_NIGHT}"]`);
+  const carry = page.locator(`[data-visit-id="${process.env.WORKFORCE_CARRY}"]`);
+  const simultaneous = page.locator(`[data-visit-id="${process.env.WORKFORCE_SIMULTANEOUS}"]`);
+  assert.equal(await night.count(), 2, "Overnight visit must span two days");
+  assert.equal(await carry.count(), 1, "Carry-in from prior day must remain visible");
+  assert.equal(await simultaneous.count(), 2, "Concurrent overnight visit must span two days");
+  const marks = await night.evaluateAll((elements) => elements.map((el) => ({
+    left: parseFloat(el.style.left),
+    width: parseFloat(el.style.width),
+    top: parseFloat(el.style.top),
+    date: el.closest("[data-date]").dataset.date,
+  })));
+  assert.ok(Math.abs(marks[0].left - 23 / 24 * 100) < .01);
+  assert.ok(Math.abs(marks[0].width - 1 / 24 * 100) < .01);
+  assert.equal(marks[1].left, 0);
+  assert.ok(Math.abs(marks[1].width - 3 / 24 * 100) < .01);
+  assert.notEqual(marks[0].top, await simultaneous.first().evaluate(el => parseFloat(el.style.top)));
+  await page.screenshot({ path: output + "/timeline-mobile.png", fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await fit();
+  await night.first().focus();
+  await page.getByRole("tooltip").waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.getByRole("tooltip").count(), 0);
+  await page.screenshot({ path: output + "/timeline-desktop.png", fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
   const pending = page.getByRole("listitem").filter({ hasText: "Avery Chen" });
   await pending.waitFor();
   const reviewLink = pending.getByRole("link", { name: "Review assignment" });
@@ -154,6 +180,38 @@ try {
   await fit();
   await page.screenshot({ path: output + "/workforce-alert-cleared-mobile.png", fullPage: true });
 
+  await page.goto(base + "/availability?caregiver=" + caregiver);
+  await heading("Availability");
+  const series = page.locator('form').filter({ has: page.locator("#series-first") });
+  const save = series.getByRole("button", { name: "Save weekly intervals" });
+  assert.ok(await save.isDisabled());
+  await series.locator("#series-first").fill(process.env.WORKFORCE_SERIES_FIRST);
+  await series.locator("#series-last").fill(process.env.WORKFORCE_SERIES_LAST);
+  await series.locator(`input[name="weekday"][value="${process.env.WORKFORCE_SERIES_WEEKDAY}"]`).check();
+  await series.locator("#series-start").fill("22:00");
+  await series.locator("#series-end").fill("02:00");
+  await series.getByText("Intervals to add: 2", { exact: true }).waitFor();
+  assert.ok(await save.isEnabled());
+  await fit();
+  await page.screenshot({ path: output + "/weekly-pattern-mobile.png", fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await fit();
+  await page.screenshot({ path: output + "/weekly-pattern-desktop.png", fullPage: true });
+  await save.click();
+  await page.getByText("Availability updated. Existing assignments were not changed.").waitFor();
+  assert.equal(await page.getByRole("cell", { name: "Available", exact: true }).count(), 2);
+  assert.equal(await page.getByRole("cell", { name: "Unavailable", exact: true }).count(), 1);
+  // Repeating the same pattern must not overwrite or duplicate existing windows.
+  await series.locator("#series-first").fill(process.env.WORKFORCE_SERIES_FIRST);
+  await series.locator("#series-last").fill(process.env.WORKFORCE_SERIES_LAST);
+  await series.locator(`input[name="weekday"][value="${process.env.WORKFORCE_SERIES_WEEKDAY}"]`).check();
+  await series.locator("#series-start").fill("22:00");
+  await series.locator("#series-end").fill("02:00");
+  await series.getByText(/This pattern overlaps recorded availability/).waitFor();
+  assert.ok(await save.isDisabled());
+  await page.screenshot({ path: output + "/weekly-pattern-conflict.png", fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+
   await context.addCookies([{ name: "careos_locale", value: "es", url: base }]);
   await page.goto(base + "/availability?caregiver=" + caregiver);
   await heading("Disponibilidad");
@@ -161,7 +219,7 @@ try {
   await fit();
   await page.screenshot({ path: output + "/availability-spanish-mobile.png", fullPage: true });
   assert.deepEqual(errors, []);
-  console.log("Workforce browser checks passed; fourteen screenshots captured.");
+  console.log("Workforce browser checks passed; nineteen screenshots captured.");
 } catch (error) {
   console.error("Browser failed at", new URL(page.url()).pathname);
   await page.screenshot({ path: output + "/failure.png", fullPage: true });
