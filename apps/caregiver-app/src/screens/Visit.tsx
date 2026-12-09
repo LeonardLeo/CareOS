@@ -44,6 +44,7 @@ export function Visit({
 
   const queuedForThisVisit = sync.pending.filter((a) => a.visitId === visit.id);
   const queuedKinds = new Set(queuedForThisVisit.map((a) => a.kind));
+  const submittedForReview = sync.reviewReceipts.some((a) => a.clientLocalUuid === justQueued?.clientLocalUuid);
 
   // Server state, then anything queued on top of it. A clock-in sitting in the outbox counts
   // as clocked in from the caregiver's point of view — telling them otherwise would invite a
@@ -113,7 +114,7 @@ export function Visit({
               role="status"
             >
               <div className="note__title">
-                {queuedForThisVisit.length > 0 ? t("willSync") : t("synced")}
+                {submittedForReview ? t("evidenceReviewTitle") : queuedForThisVisit.length > 0 ? t("willSync") : t("synced")}
               </div>
               {justQueued.exceptionReason ? (
                 <>
