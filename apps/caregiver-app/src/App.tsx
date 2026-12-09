@@ -64,6 +64,11 @@ export function App() {
   // completed visit stops showing as pending.
   const sync = useSync(() => void load());
 
+  const flush = sync.flushNow;
+  useEffect(() => {
+    if (signedIn) void flush();
+  }, [signedIn, flush]);
+
   useEffect(() => {
     if (!signedIn) return;
     let cancelled = false;
