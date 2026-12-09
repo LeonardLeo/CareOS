@@ -2,6 +2,7 @@ import { useState } from "react";
 import { AssignmentConfirmation } from "@/components/AssignmentConfirmation";
 import type { MyVisit } from "@/lib/api";
 import { captureLocation } from "@/lib/geo";
+import { queueOwner } from "@/lib/session";
 import type { Translator } from "@/lib/i18n";
 import type { OutboxAction } from "@/lib/outbox";
 import type { SyncApi } from "@/lib/useSync";
@@ -56,9 +57,12 @@ export function Visit({
     setBusy(true);
     try {
       const at = new Date().toISOString();
+      const captureOwner = queueOwner();
+      if (!captureOwner) return;
       const location = await captureLocation();
       const action = await sync.queue({
         kind,
+        captureOwner,
         visitId: visit.id,
         timestamp: at,
         captureMethod: location.captureMethod,
