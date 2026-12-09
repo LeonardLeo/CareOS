@@ -890,7 +890,9 @@ async def supersede_correction(
     return schemas.CorrectionReceipt(case_id=next_id)
 
 
-@router.get("/visits/{visit_id}/correction-reconciliation", response_model=schemas.ReconciliationView)
+@router.get(
+    "/visits/{visit_id}/correction-reconciliation", response_model=schemas.ReconciliationView
+)
 async def read_reconciliation(
     visit_id: uuid.UUID,
     principal: Principal = Depends(

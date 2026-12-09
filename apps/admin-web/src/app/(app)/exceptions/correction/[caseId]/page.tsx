@@ -49,6 +49,7 @@ export default async function CorrectionCasePage({ params }: { params: Promise<{
           {item.previous_case_id && <Link className="button button--secondary" href={`/exceptions/correction/${item.previous_case_id}`}>{t("correctionPrevious")}</Link>}
           {item.superseded_by_case_id && <Link className="button button--secondary" href={`/exceptions/correction/${item.superseded_by_case_id}`}>{t("correctionReplacement")}</Link>}
           <Link className="button button--secondary" href={`/exceptions/correction?status=all&reference=${item.source_case_id}`}>{t("correctionSourceHistory")}</Link>
+          <Link className="button button--secondary" href={`/exceptions/reconciliation/${baseline.visit_id}`}>{t("reconciliationTitle")}</Link>
         </div>
         {item.supersession_reason && <p style={{whiteSpace:"pre-wrap", overflowWrap:"anywhere"}}>{t("correctionSupersessionReason")}: {item.supersession_reason}</p>}
       </Card>

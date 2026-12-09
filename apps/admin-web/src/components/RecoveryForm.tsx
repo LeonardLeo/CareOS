@@ -8,7 +8,7 @@ export function RecoveryForm({ action, errorMessage, busyMessage, children, dest
   errorMessage: string;
   busyMessage: string;
   children: ReactNode;
-  destination?: "recovery" | "correction";
+  destination?: "recovery" | "correction" | "reconciliation";
 }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -26,7 +26,9 @@ export function RecoveryForm({ action, errorMessage, busyMessage, children, dest
       const target = new URL(response.url);
       const expected = destination === "correction"
         ? /^\/exceptions\/correction\/[a-f0-9-]{36}$/i
-        : /^\/exceptions\/recovery\/[a-f0-9-]{36}$/i;
+        : destination === "reconciliation"
+          ? /^\/exceptions\/reconciliation\/[a-f0-9-]{36}$/i
+          : /^\/exceptions\/recovery\/[a-f0-9-]{36}$/i;
       // Do not discard the current draft on an error or authentication redirect.
       if (!response.ok || target.origin !== window.location.origin ||
           !expected.test(target.pathname) ||

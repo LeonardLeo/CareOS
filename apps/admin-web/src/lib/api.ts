@@ -487,6 +487,45 @@ export interface CorrectionSummary {
   created_at: string;
   resolved_at: string | null;
 }
+export interface ReconciliationSource {
+  source_case_id: string;
+  source_kind: "recovery" | "dispute";
+  closed: boolean;
+  disposition: RecoveryDisposition | null;
+  correction_case_id: string | null;
+  correction_revision: number | null;
+  review_status: CorrectionStatus | null;
+  proposed_clock_in: string | null;
+  proposed_clock_out: string | null;
+  baseline_current: boolean | null;
+  requested_by_user_id: string | null;
+}
+export interface ReconciliationDecision {
+  request_reference: string;
+  snapshot_token: string;
+  outcome: "selected_for_external_review" | "no_candidate_selected";
+  selected_case_id: string | null;
+  rationale: string;
+  review_only_acknowledged: true;
+}
+export interface ReconciliationView {
+  visit_id: string;
+  baseline: CorrectionCase["baseline"];
+  snapshot_token: string;
+  sources: ReconciliationSource[];
+  distinct_candidate_times: number;
+  blockers: string[];
+  eligible_case_ids: string[];
+  latest_decision: {
+    decision_id: string;
+    sequence: number;
+    recorded_by_user_id: string;
+    recorded_at: string;
+    decision: ReconciliationDecision;
+    current: boolean;
+  } | null;
+  applied: false;
+}
 export interface CorrectionCase {
   case_id: string;
   source_case_id: string;
@@ -710,6 +749,12 @@ export const api = {
   },
   supersedeCorrection: (token: string, id: string, body: { proposal: CorrectionProposal; supersession_reason: string }) =>
     apiFetch<{ case_id: string }>(`/v1/correction-cases/${id}/supersede`, {
+      token, method: "POST", body,
+    }),
+  reconciliation: (token: string, visitId: string) =>
+    apiFetch<ReconciliationView>(`/v1/visits/${visitId}/correction-reconciliation`, { token }),
+  recordReconciliation: (token: string, visitId: string, body: ReconciliationDecision) =>
+    apiFetch<{ decision_id: string }>(`/v1/visits/${visitId}/correction-reconciliation`, {
       token, method: "POST", body,
     }),
   correctionCase: (token: string, id: string) =>
