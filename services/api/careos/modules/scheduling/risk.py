@@ -17,9 +17,7 @@ async def assignment_failure(
         await service.assert_assignable(session, caregiver=caregiver, visit=visit)
     except ComplianceGateError as exc:
         return str(exc)
-    overlap = await service.find_overlapping_visit(
-        session, caregiver_id=caregiver.id, visit=visit
-    )
+    overlap = await service.find_overlapping_visit(session, caregiver_id=caregiver.id, visit=visit)
     if overlap is not None:
         return "Caregiver is assigned to an overlapping visit"
     return None
