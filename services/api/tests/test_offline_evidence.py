@@ -9,7 +9,12 @@ from careos.db.session import tenant_session
 from careos.modules.agency.models import Role
 from careos.modules.audit.models import AuditLog
 from careos.modules.credentialing.models import Caregiver, EmploymentStatus, ExclusionCheckStatus
-from careos.modules.scheduling.models import ComplianceException, EVVRecord, ScheduledVisit, VisitStatus
+from careos.modules.scheduling.models import (
+    ComplianceException,
+    EVVRecord,
+    ScheduledVisit,
+    VisitStatus,
+)
 from tests.conftest import TenantFixture, make_client_with_plan
 
 
@@ -132,7 +137,9 @@ async def test_former_caregiver_receipt_and_review_are_separate_from_evv(
         audit = list(
             (
                 await session.execute(
-                    select(AuditLog).where(AuditLog.action == AuditAction.evv_offline_submitted.value)
+                    select(AuditLog).where(
+                        AuditLog.action == AuditAction.evv_offline_submitted.value
+                    )
                 )
             )
             .scalars()
@@ -140,7 +147,9 @@ async def test_former_caregiver_receipt_and_review_are_separate_from_evv(
         )
         assert len(audit) == 2
         assert all(row.actor_user_id == tenant_a.owner_id for row in audit)
-        assert all(row.after_state["evidence"]["capture_method"] == "manual_exception" for row in audit)
+        assert all(
+            row.after_state["evidence"]["capture_method"] == "manual_exception" for row in audit
+        )
         cases = list(
             (
                 await session.execute(
@@ -156,10 +165,31 @@ async def test_former_caregiver_receipt_and_review_are_separate_from_evv(
         case_id = cases[0].id
         assert all(case.details["evidence_status"] == "unverified" for case in cases)
 
+    review = f"/v1/compliance-exceptions/{case_id}/offline-evidence"
+    response = await client.get(review, headers=caregiver)
+    assert response.status_code == 403
+    response = await client.get(review, headers=tenant_b.headers(Role.scheduler))
+    assert response.status_code == 404
+    response = await client.get(review, headers=tenant_a.headers(Role.auditor))
+    assert response.status_code == 200, response.text
+    assert response.json()["caregiver_id"] == str(tenant_a.caregiver_id)
+    assert response.json()["evidence"]["exception_reason"] == "Synthetic offline capture"
+    async with tenant_session(tenant_a.agency_id) as session:
+        viewed = (
+            await session.execute(
+                select(AuditLog).where(AuditLog.action == AuditAction.evv_offline_viewed.value)
+            )
+        ).scalar_one()
+        assert viewed.is_phi_access is True
+
     resolve = f"/v1/compliance-exceptions/{case_id}/resolve"
     response = await client.post(resolve, headers=scheduler, json={"note": "   "})
     assert response.status_code == 409
     response = await client.post(resolve, headers=scheduler, json={"note": "Reviewed with office"})
     assert response.status_code == 200
+    response = await client.get(review, headers=scheduler)
+    assert response.status_code == 200
+    assert response.json()["resolution_note"] == "Reviewed with office"
+    assert response.json()["resolved_at"] is not None
     response = await client.post(path + "/offline-evidence", headers=caregiver, json=evidence)
     assert response.status_code == 202 and response.json() == receipt
