@@ -98,7 +98,9 @@ async def test_reconciliation_competing_proposals_and_invalidation(
     assert set(ready["eligible_case_ids"]) == {first, second}
     assert ready["applied"] is False
     for role in (Role.scheduler, Role.auditor, Role.billing_rcm, Role.caregiver):
-        denied = await client.post(url, headers=tenant_a.headers(role), json=_decision(ready, first))
+        denied = await client.post(
+            url, headers=tenant_a.headers(role), json=_decision(ready, first)
+        )
         assert denied.status_code == 403
     self_review = await client.post(url, headers=owner, json=_decision(ready, first))
     assert self_review.status_code == 403
@@ -142,6 +144,30 @@ async def test_reconciliation_competing_proposals_and_invalidation(
     assert final["latest_decision"]["sequence"] == 2
     assert final["latest_decision"]["current"]
     assert final["latest_decision"]["decision"]["outcome"] == "no_candidate_selected"
+    history = await client.get(
+        url + "/history", headers=tenant_a.headers(Role.auditor), params={"limit": 1}
+    )
+    assert history.status_code == 200, history.text
+    assert history.json()["items"][0]["sequence"] == 2
+    assert history.json()["next_before_sequence"] == 2
+    page2 = await client.get(
+        url + "/history", headers=owner, params={"limit": 1, "before_sequence": 2}
+    )
+    assert page2.json()["items"][0]["sequence"] == 1
+    assert page2.json()["next_before_sequence"] is None
+    assert "snapshot" not in page2.json()["items"][0]
+    assert "rationale" not in page2.json()["items"][0]
+    old_id = accepted.json()["decision_id"]
+    historical = await client.get(url + "/history/" + old_id, headers=owner)
+    assert historical.status_code == 200, historical.text
+    assert historical.json()["snapshot"]["snapshot_token"] == ready["snapshot_token"]
+    assert historical.json()["snapshot"]["sources"] == ready["sources"]
+    assert historical.json()["decision"] == data
+    assert historical.json()["applied"] is False
+    foreign_history = await client.get(url + "/history/" + old_id, headers=tenant_b.headers())
+    assert foreign_history.status_code == 404
+    wrong_id = await client.get(url + "/history/" + str(uuid.uuid4()), headers=owner)
+    assert wrong_id.status_code == 404
     assert await evv_snapshot(tenant_a, evv) == before
     async with tenant_session(tenant_a.agency_id) as session:
         result = await session.execute(

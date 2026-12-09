@@ -10,12 +10,12 @@ from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from careos.core.audit import AuditAction, record_audit
-from careos.core.errors import ConflictError, PermissionDeniedError
+from careos.core.errors import ConflictError, NotFoundError, PermissionDeniedError
 from careos.core.idempotency import hash_request
 from careos.core.security import Principal
 from careos.modules.audit.models import AuditLog
 from careos.modules.scheduling import correction_review, offline_recovery, offline_review
-from careos.modules.scheduling.models import ComplianceException
+from careos.modules.scheduling.models import ComplianceException, ScheduledVisit
 
 ENTITY = "evv_visit_reconciliation"
 MAX_SOURCES = 100
@@ -36,6 +36,8 @@ async def _snapshot(
     # All linked intake, source closure, correction creation/replacement and decision
     # paths serialize on this visit. Do not take source locks after the visit lock.
     baseline, fingerprint = await correction_review._baseline(session, principal, visit_id)
+    visit = await session.get(ScheduledVisit, visit_id)
+    assert visit is not None
     ref = str(visit_id)
     result = await session.execute(
         select(ComplianceException, AuditLog)
@@ -128,7 +130,12 @@ async def _snapshot(
                     AuditAction.evv_correction_decided,
                 )
                 state = requested.after_state if requested else None
-                if requested is None or not state or state["baseline"]["visit_id"] != ref:
+                if (
+                    requested is None
+                    or requested.actor_user_id is None
+                    or not state
+                    or state["baseline"]["visit_id"] != ref
+                ):
                     blockers.add("inconsistent_revision")
                 else:
                     status = case.details["review_status"]
@@ -171,6 +178,7 @@ async def _snapshot(
         {
             "visit_id": ref,
             "baseline_fingerprint": fingerprint,
+            "visit_updated_at": visit.updated_at.isoformat(),
             "sources": sources,
             "provenance": audit_refs,
             "blockers": sorted(blockers),
@@ -264,8 +272,20 @@ async def record(
     ):
         raise ConflictError("Select an eligible current endorsed proposal")
     latest = await _latest(session, principal, visit_id)
-    last = latest.after_state or {} if latest else {}
-    if last.get("decision", {}).get("snapshot_token") == view["snapshot_token"]:
+    last = (latest.after_state or {}) if latest else {}
+    # Never issue two decisions over the same evidence snapshot, even after later
+    # snapshots. This is not authorization to execute, and history cannot be erased.
+    already_decided = (
+        await session.execute(
+            _records(principal, visit_id)
+            .where(
+                AuditLog.after_state["decision"]["snapshot_token"].as_string()
+                == view["snapshot_token"]
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if already_decided is not None:
         raise ConflictError("A decision already exists for this snapshot")
     entry = await record_audit(
         session,
@@ -282,3 +302,95 @@ async def record(
         },
     )
     return entry.id
+
+
+async def _require_visit(
+    session: AsyncSession, principal: Principal, visit_id: uuid.UUID
+) -> None:
+    if principal.role not in correction_review.READERS:
+        raise PermissionDeniedError("Visit reconciliation history is not permitted")
+    found = (
+        await session.execute(
+            select(ScheduledVisit.id).where(
+                ScheduledVisit.id == visit_id, ScheduledVisit.agency_id == principal.agency_id
+            )
+        )
+    ).scalar_one_or_none()
+    if found is None:
+        raise NotFoundError("Visit not found")
+
+
+def _summary(entry: AuditLog) -> dict[str, Any]:
+    state = entry.after_state or {}
+    decision = state["decision"]
+    return {
+        "decision_id": str(entry.id),
+        "sequence": state["sequence"],
+        "recorded_by_user_id": str(entry.actor_user_id),
+        "recorded_at": entry.occurred_at,
+        "outcome": decision["outcome"],
+        "selected_case_id": decision["selected_case_id"],
+    }
+
+
+async def history(
+    session: AsyncSession,
+    *,
+    principal: Principal,
+    visit_id: uuid.UUID,
+    before_sequence: int | None,
+    limit: int,
+) -> dict[str, Any]:
+    """Immutable sequence cursor; new records cannot shift an older page."""
+    await _require_visit(session, principal, visit_id)
+    query = _records(principal, visit_id)
+    if before_sequence is not None:
+        query = query.where(AuditLog.after_state["sequence"].as_integer() < before_sequence)
+    entries = list(
+        (
+            await session.execute(
+                query.order_by(AuditLog.after_state["sequence"].as_integer().desc()).limit(limit + 1)
+            )
+        ).scalars()
+    )
+    items = [_summary(entry) for entry in entries[:limit]]
+    await record_audit(
+        session,
+        principal=principal,
+        agency_id=principal.agency_id,
+        action=AuditAction.evv_reconciliation_history_viewed,
+        entity_type=ENTITY,
+        entity_id=visit_id,
+        after_state={"returned": len(items), "history_page": True},
+    )
+    return {
+        "items": items,
+        "next_before_sequence": items[-1]["sequence"] if len(entries) > limit else None,
+    }
+
+
+async def historical_record(
+    session: AsyncSession, *, principal: Principal, visit_id: uuid.UUID, decision_id: uuid.UUID
+) -> dict[str, Any]:
+    await _require_visit(session, principal, visit_id)
+    entry = (
+        await session.execute(_records(principal, visit_id).where(AuditLog.id == decision_id))
+    ).scalar_one_or_none()
+    if entry is None:
+        raise NotFoundError("Reconciliation decision not found")
+    state = entry.after_state or {}
+    await record_audit(
+        session,
+        principal=principal,
+        agency_id=principal.agency_id,
+        action=AuditAction.evv_reconciliation_history_viewed,
+        entity_type=ENTITY,
+        entity_id=visit_id,
+        after_state={"decision_id": str(decision_id)},
+    )
+    return {
+        **_summary(entry),
+        "decision": state["decision"],
+        "snapshot": state["snapshot"],
+        "applied": False,
+    }

@@ -550,7 +550,7 @@ class ReconciliationRecord(BaseModel):
     current: bool
 
 
-class ReconciliationView(BaseModel):
+class ReconciliationSnapshot(BaseModel):
     visit_id: uuid.UUID
     baseline: CorrectionBaseline
     snapshot_token: str
@@ -558,7 +558,30 @@ class ReconciliationView(BaseModel):
     distinct_candidate_times: int
     blockers: list[str]
     eligible_case_ids: list[uuid.UUID]
+    applied: Literal[False] = False
+
+
+class ReconciliationView(ReconciliationSnapshot):
     latest_decision: ReconciliationRecord | None
+
+
+class ReconciliationHistorySummary(BaseModel):
+    decision_id: uuid.UUID
+    sequence: int
+    recorded_by_user_id: uuid.UUID
+    recorded_at: datetime
+    outcome: Literal["selected_for_external_review", "no_candidate_selected"]
+    selected_case_id: uuid.UUID | None
+
+
+class ReconciliationHistoryPage(BaseModel):
+    items: list[ReconciliationHistorySummary]
+    next_before_sequence: int | None
+
+
+class ReconciliationHistoricalRecord(ReconciliationHistorySummary):
+    decision: ReconciliationDecision
+    snapshot: ReconciliationSnapshot
     applied: Literal[False] = False
 
 

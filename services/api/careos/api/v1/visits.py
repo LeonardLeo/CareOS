@@ -921,6 +921,47 @@ async def record_reconciliation(
     return schemas.ReconciliationReceipt(decision_id=decision_id)
 
 
+@router.get(
+    "/visits/{visit_id}/correction-reconciliation/history",
+    response_model=schemas.ReconciliationHistoryPage,
+)
+async def reconciliation_history(
+    visit_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+    before_sequence: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> schemas.ReconciliationHistoryPage:
+    result = await reconciliation.history(
+        session,
+        principal=principal,
+        visit_id=visit_id,
+        before_sequence=before_sequence,
+        limit=limit,
+    )
+    return schemas.ReconciliationHistoryPage.model_validate(result)
+
+
+@router.get(
+    "/visits/{visit_id}/correction-reconciliation/history/{decision_id}",
+    response_model=schemas.ReconciliationHistoricalRecord,
+)
+async def reconciliation_historical_record(
+    visit_id: uuid.UUID,
+    decision_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.ReconciliationHistoricalRecord:
+    result = await reconciliation.historical_record(
+        session, principal=principal, visit_id=visit_id, decision_id=decision_id
+    )
+    return schemas.ReconciliationHistoricalRecord.model_validate(result)
+
+
 @router.get("/correction-cases/{case_id}", response_model=schemas.CorrectionCase)
 async def read_correction(
     case_id: uuid.UUID,
