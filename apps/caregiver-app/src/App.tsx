@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ConnectionBar } from "@/components/ConnectionBar";
 import { ApiError, type MyVisit, api } from "@/lib/api";
 import { type Locale, detectLocale, storeLocale, translatorFor } from "@/lib/i18n";
-import { endSession, isExpired, readToken } from "@/lib/session";
+import { endSession, isExpired, queueOwner, readToken } from "@/lib/session";
 import { cacheSchedule, readCachedSchedule } from "@/lib/storage";
 import { useSync } from "@/lib/useSync";
 import { Login } from "@/screens/Login";
@@ -36,13 +36,16 @@ export function App() {
 
   const load = useCallback(async () => {
     const token = readToken();
-    if (!token) return;
+    const owner = queueOwner(token);
+    if (!token || !owner) return;
     try {
       const fresh = await api.myVisits(token);
+      if (owner !== queueOwner()) return;
       setVisits(fresh);
       setCachedAt(null);
-      await cacheSchedule(fresh);
+      await cacheSchedule(fresh, owner);
     } catch (error) {
+      if (owner !== queueOwner()) return;
       if (error instanceof ApiError && error.status === 401) {
         // Cached PHI goes with the session, per the remote-wipe requirement in
         // `08_Security_Architecture.md` Section 6. The outbox deliberately survives.
@@ -52,8 +55,8 @@ export function App() {
         return;
       }
       // Any other failure is treated as "no network right now", which is the common case.
-      const cached = await readCachedSchedule<MyVisit[]>();
-      if (cached) {
+      const cached = await readCachedSchedule<MyVisit[]>(owner);
+      if (cached && owner === queueOwner()) {
         setVisits(cached.payload);
         setCachedAt(cached.cachedAt);
       }
@@ -72,9 +75,11 @@ export function App() {
   useEffect(() => {
     if (!signedIn) return;
     let cancelled = false;
+    const owner = queueOwner();
+    if (!owner) return;
     void (async () => {
-      const cached = await readCachedSchedule<MyVisit[]>();
-      if (cached && !cancelled) {
+      const cached = await readCachedSchedule<MyVisit[]>(owner);
+      if (cached && !cancelled && owner === queueOwner()) {
         setVisits(cached.payload);
         setCachedAt(cached.cachedAt);
       }
