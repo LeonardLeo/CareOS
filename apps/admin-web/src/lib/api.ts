@@ -399,6 +399,23 @@ export interface ComplianceException {
   resolved_at: string | null;
 }
 
+export interface OfflineEvidenceReview {
+  receipt_id: string;
+  visit_id: string;
+  caregiver_id: string;
+  submitted_at: string;
+  evidence: {
+    kind: "clock_in" | "clock_out";
+    timestamp: string;
+    capture_method: string;
+    geo: { lat: number; lng: number } | null;
+    exception_reason: string | null;
+    client_local_uuid: string;
+  };
+  resolved_at: string | null;
+  resolution_note: string | null;
+}
+
 export interface ExceptionSummary {
   total_open: number;
   by_severity: Record<string, number>;
@@ -555,6 +572,9 @@ export const api = {
       `/v1/compliance-exceptions?include_resolved=${includeResolved}`,
       { token },
     ),
+
+  offlineEvidence: (token: string, id: string) =>
+    apiFetch<OfflineEvidenceReview>(`/v1/compliance-exceptions/${id}/offline-evidence`, { token }),
 
   exceptionSummary: (token: string) =>
     apiFetch<ExceptionSummary>("/v1/compliance-exceptions/summary", { token }),
