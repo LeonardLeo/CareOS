@@ -111,6 +111,8 @@ class AuditAction(enum.StrEnum):
 
     compliance_exception_raised = "compliance_exception.raised"
     compliance_exception_resolved = "compliance_exception.resolved"
+    workforce_alert_raised = "workforce.alert_raised"
+    workforce_alert_resolved = "workforce.alert_resolved"
 
 
 #: Actions that constitute access to another person's PHI and are therefore recorded even
@@ -133,8 +135,8 @@ async def record_audit(
 ) -> AuditLog:
     """Append one audit row to the caller's open transaction.
 
-    `principal` may be None only for pre-authentication events such as a failed login,
-    where there is no established actor to attribute the action to.
+    `principal` may be None for pre-authentication events or explicitly attributed
+    system-worker actions. Worker actions must identify their source in after_state.
     """
     entry = AuditLog(
         agency_id=agency_id,
