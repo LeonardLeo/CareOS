@@ -302,7 +302,17 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                     )
                 ).scalar_one()
                 source_id = correction_source.id
+                open_source_id = (
+                    await session.execute(
+                        select(ComplianceException.id).where(
+                            ComplianceException.rule_key == dispute_rule,
+                            ComplianceException.resolved_at.is_(None),
+                            ComplianceException.details["visit_id"].as_string() == str(dispute_id),
+                        )
+                    )
+                ).scalar_one()
             env["CORRECTION_SOURCE"] = str(source_id)
+            env["RECONCILIATION_OPEN_SOURCE"] = str(open_source_id)
             correction_browser = await asyncio.create_subprocess_exec(
                 "node", "scripts/check-correction-review-browser.mjs", cwd=WEB, env=env
             )
@@ -320,14 +330,27 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                     .scalars()
                     .all()
                 )
-                assert len(corrections) == 2
-                old, current = sorted(corrections, key=lambda row: row.details["revision"])
+                assert len(corrections) == 3
+                original_chain = [row for row in corrections if row.entity_id == source_id]
+                old, current = sorted(original_chain, key=lambda row: row.details["revision"])
                 assert old.details["review_status"] == "superseded"
                 assert old.details["superseded_by_case_id"] == str(current.id)
                 assert current.details["previous_case_id"] == str(old.id)
                 assert current.resolved_by_user_id == reviewer_id
                 assert current.details["review_status"] == "endorsed_for_external_review"
                 assert old.entity_id == current.entity_id == source_id
+                reconciled = (
+                    await session.execute(
+                        select(AuditLog).where(
+                            AuditLog.action == AuditAction.evv_reconciliation_recorded.value,
+                            AuditLog.entity_id == dispute_id,
+                        )
+                    )
+                ).scalar_one()
+                assert reconciled.actor_user_id == reviewer_id
+                assert reconciled.after_state is not None
+                assert reconciled.after_state["applied"] is False
+                assert reconciled.after_state["snapshot"]["distinct_candidate_times"] == 2
                 visit = await session.get(ScheduledVisit, dispute_id)
                 assert visit is not None and visit.status == VisitStatus.assigned
                 assert visit.caregiver_id == original_id

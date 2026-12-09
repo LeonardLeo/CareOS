@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { chromium } from "playwright";
 
 const base = "http://127.0.0.1:3100";
@@ -81,8 +82,51 @@ try {
   await independent.getByRole("button", { name: "Record independent decision" }).click();
   await independent.getByText("New independent review recorded.", { exact: true }).waitFor();
   await screenshot(independent, "replacement-decision");
+  await independent.getByRole("link", { name: "Visit evidence reconciliation" }).click();
+  await independent.getByText("Evidence investigation remains open", { exact: true }).first().waitFor();
+  const reconciliationUrl = independent.url();
+  await screenshot(independent, "reconciliation-blocked");
+
+  const apiBase = "http://127.0.0.1:8100/v1";
+  const headers = { Authorization: "Bearer " + process.env.WORKFORCE_BROWSER_SESSION };
+  const reviewerHeaders = { Authorization: "Bearer " + process.env.CORRECTION_REVIEWER_SESSION };
+  const secondSource = process.env.RECONCILIATION_OPEN_SOURCE;
+  const close = await requester.request.post(apiBase + "/compliance-exceptions/" + secondSource + "/resolve", {
+    headers, data: { note: "Reviewed second synthetic capture." },
+  });
+  assert.equal(close.status(), 200, await close.text());
+  const second = await requester.request.post(apiBase + "/compliance-exceptions/" + secondSource + "/correction", {
+    headers, data: {
+      request_reference: randomUUID(),
+      proposed_clock_in: new Date(start.getTime() - 600000).toISOString(),
+      proposed_clock_out: end.toISOString(),
+      reason: "Synthetic alternative proposed time.",
+      review_only_acknowledged: true,
+    },
+  });
+  assert.equal(second.status(), 201, await second.text());
+  const secondId = (await second.json()).case_id;
+  const reviewed = await reviewer.request.post(apiBase + "/correction-cases/" + secondId + "/decision", {
+    headers: reviewerHeaders, data: {
+      outcome: "endorsed_for_external_review", note: "Synthetic alternate proposal review.",
+      review_only_acknowledged: true,
+    },
+  });
+  assert.equal(reviewed.status(), 200, await reviewed.text());
+  await independent.goto(reconciliationUrl);
+  await independent.getByText("Proposed times differ.", { exact: false }).waitFor();
+  await independent.getByText("No outstanding snapshot blockers", { exact: true }).waitFor();
+  await screenshot(independent, "reconciliation-mobile");
+  await independent.setViewportSize({ width: 1440, height: 960 });
+  await screenshot(independent, "reconciliation-desktop");
+  await independent.getByLabel("Select an endorsed candidate").selectOption(secondId);
+  await independent.getByLabel("Reconciliation rationale (required)").fill("Synthetic comparison reviewed; select the second proposal for separate external review only.");
+  await independent.getByLabel("I confirm I reviewed the linked sources. This decision is not authorization to execute a correction.").check();
+  await independent.getByRole("button", { name: "Record reconciliation decision" }).click();
+  await independent.getByText("Decision matches current snapshot", { exact: true }).waitFor();
+  await screenshot(independent, "reconciliation-decision");
   assert.deepEqual(errors, []);
-  console.log("Independent correction review and revision browser journey passed.");
+  console.log("Independent correction review, revision and reconciliation browser journey passed.");
 } catch (error) {
   await screenshot(page, "requester-failure");
   await screenshot(independent, "reviewer-failure");
