@@ -538,3 +538,61 @@ cancelled occurrence, one new visit, regenerated no-op, and actual database inva
 New regression tests cover tenant isolation, stale and racing confirmations, no
 mutation of existing records, missing occurrence overlaps and existing overlaps.
 No new migrations, deployment or release approval. Combined verification required.
+
+
+## Recurring caregiver preferences and explicitly reviewed assignment batches
+
+Prior rota-generation checkpoint d4852cb (48385390862): 607 backend tests and all
+ten technical jobs passed; corrected same-origin redirect and actual creation/no-op
+regeneration verified. Artifact 16326951610 (68 screenshots), inspected rota desktop,
+mobile, regenerated and top-of-report safety hold. No migration approval.
+
+Current increment persists one preferred caregiver per UTC weekday, with a bounded
+effective date range and rationale, as immutable care_plan_rota configuration events.
+Each replacement has a monotonically increasing version and expected_version guard,
+tenant-checked caregiver IDs and exact same-actor request replay. Empty rules retire
+preferences; no existing assignment changes. This deliberately uses the existing
+append-only audit store rather than a new table/migration. Index/query performance,
+retention policy for operational configuration and a future dedicated projection need
+design review before production scale. No scheduled background assignment job.
+Templates express preference, not confirmed availability or clinical eligibility.
+
+Review operates on up to 100 persisted visits within a 31-day UTC window. Only future
+open/unassigned visits without recorded EVV, inside plan/template dates, with a
+preferred caregiver, confirmed availability, passed existing credential/exclusion/
+employment gates, and no overlapping caregiver or batch conflict are eligible.
+Same-client overlaps on other care plans are held for manual review, because
+simultaneous care can be legitimate; ordinary manual assignment policy is unchanged.
+Generation and batch application share plan->client locks; application locks visits
+in ID order, then caregivers in ID order, before rechecking current evidence. Credential
+additions serialize on caregiver lock. The snapshot binds template, visit state,
+caregiver version, credential eligibility evidence and cross-plan collisions. Exact
+same-actor replay returns original receipt; competing stale previews fail closed.
+Eligible rows are assigned through existing service.assign_caregiver in a single
+transaction, with individual assignment audit events and one immutable batch snapshot.
+Skipped rows are not modified. Assignment is not caregiver confirmation or accepted EVV.
+No arbitrary bulk editing/replacement, no travel feasibility or overtime/pay calculation,
+no local-time or DST rules. Simultaneous changes through unsupported direct database
+writes are outside the application lock contract.
+
+Read-only template/version and batch history use bounded exclusive sequence cursors
+and PHI-audited reads. Batch detail retains the original review snapshot, requested
+window, actor, exact applied IDs and skipped count, not current status. No new migrations.
+UI has explicit confirmation, retained mounted drafts on failure, English/Spanish
+labels, weekday summaries, exception groups and separate historical views.
+
+Checkpoint 7ed2907 (48407533092) verified 610 backend tests and all ten technical jobs.
+Independent migration approval remains outstanding. Intermediate 94259e2 run 48407323402
+also verified 610 tests and full recurring-assignment browser; artifact 16336700607
+(72 screenshots), inspected four recurring assignment screens. Desktop editor/readable
+review and 390px mobile containment verified; history was too long (2568px) and
+success notice incorrectly warning-coloured. Later changes separate histories from
+live review, collapse saved weekly summary, use appropriate success notice, and expose
+batch receipt. Combined validation of these last changes remains required.
+
+Release blocker discovered: the admin-web npm install log in job 148670236152
+explicitly reports Next.js 15.1.6 security vulnerability and six audit vulnerabilities
+(five high, one critical). Existing dependency/secret scan passed, so it does not
+establish that JS dependencies are safe. Upgrade with regenerated lockfile and run
+full regression/security audit before operational release. No dependency change or
+claim of remediation in this increment.

@@ -301,6 +301,36 @@ These are administrative controls, not evidence-file custody or identity verific
   Creates only open/unassigned missing occurrences. No automatic caregiver assignment,
   cross-plan conflict detection, local timezone/DST scheduling or billing calculation.
 
+### Recurring caregiver preferences and assignment batches (Phase 1)
+
+- `GET /care-plans/{care_plan_id}/rota-template` — current saved template or null,
+  owner/admin, scheduler, clinical supervisor, auditor.
+- `POST /care-plans/{care_plan_id}/rota-template` — owner/admin or scheduler;
+  request_reference UUID, expected_version (0 for initial), effective_start/end,
+  up to seven distinct weekday rules (Monday=0, UTC), tenant caregiver_id, rationale.
+  Empty rules disable future batch suggestions. Dates must be within care plan;
+  maximum 367 inclusive days. Version guard and same-actor retry.
+- `GET /care-plans/{care_plan_id}/rota-template/history` — audited history,
+  before_version exclusive cursor and limit 1–100.
+- `GET /care-plans/{care_plan_id}/rota-assignment-preview` — window_start/end,
+  max 31 days/100 persisted visits, classified items, counts and snapshot_token.
+  Requires current template; no assignment changes. Unknown availability, compliance
+  failure, caregiver booking conflict, same-client cross-plan overlap, competing
+  candidates and protected existing records remain excluded.
+- `POST /care-plans/{care_plan_id}/rota-assignment-apply` — owner/admin or scheduler;
+  request_reference, snapshot_token, window_start/end, acknowledge_unfilled_exceptions:true.
+  Revalidates under locks and applies only eligible visits atomically using the ordinary
+  assignment service. 201 batch_id, template_version, assigned_visit_ids, skipped_count.
+  Exact same-actor replay returns original receipt. Stale/no-eligible review rejected.
+- `GET /care-plans/{care_plan_id}/rota-assignment-batches` — read-only audited
+  history, before_sequence exclusive cursor, limit 1–100.
+- `GET /care-plans/{care_plan_id}/rota-assignment-batches/{batch_id}` — exact
+  historical batch receipt and immutable review snapshot, not current schedule.
+
+No automatic assignments on template save or visit generation, no replacement,
+confirmation, accepted EVV, payroll or vendor action. UTC only; same-client
+cross-plan overlaps require manual review in batch mode, not a universal care policy.
+
 ## 5. Documentation & Compliance (Phase 2)
 
 | Method | Path | Description |

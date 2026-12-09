@@ -644,6 +644,18 @@ Existing care-plan RRULE and concrete visit persistence are used; recurring care
 assignment templates, local-time/DST policy and bulk rota editing remain incomplete.
 No new migrations or production releases. See WORKFORCE_RELIABILITY.md.
 
+### Recurring caregiver assignment checkpoint (9 December 2026)
+
+Rota generation d4852cb verified 607 tests and ten technical jobs. Recurring
+preferences and batch assignment 7ed2907 verified 610 backend tests and ten technical
+jobs, including cross-plan collision and complete browser journey. Later batch
+receipt/history and mobile refinement candidate awaits final verification. No new
+migration. Explicit application only; no automation, replacement, EVV or financial
+mutation. The existing admin-web Next.js 15.1.6 install reports a critical security
+vulnerability and five high npm audit vulnerabilities; this is an independent
+release blocker despite the dependency/secret scan succeeding. Upgrade and fresh
+security/functional regression required. See WORKFORCE_RELIABILITY.md.
+
 ### Highest-value engineering
 
 | # | Item | Note |
