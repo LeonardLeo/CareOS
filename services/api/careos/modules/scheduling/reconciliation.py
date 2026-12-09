@@ -302,9 +302,7 @@ async def record(
     return entry.id
 
 
-async def _require_visit(
-    session: AsyncSession, principal: Principal, visit_id: uuid.UUID
-) -> None:
+async def _require_visit(session: AsyncSession, principal: Principal, visit_id: uuid.UUID) -> None:
     if principal.role not in correction_review.READERS:
         raise PermissionDeniedError("Visit reconciliation history is not permitted")
     found = (

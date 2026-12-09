@@ -352,3 +352,11 @@ EVV invariance. Extended real browser regression for two distinct sources with c
 time pairs, open-source blocking, independent reconciliation and historical inspection.
 Latest combined CI is required. Intermediate lint issues were corrected; do not claim
 new reconciliation visual verification until actual browser artifacts are available.
+
+Intermediate reconciliation run 48359307844 (270ae92) passed its expanded real browser
+journey (25.16 s); artifact 16311829609 contains 48 screenshots. Inspected blocked,
+desktop, mobile and recorded reconciliation views. The conflict notice in that build
+was green; the subsequent InfoNote change corrects the misleading success signal.
+History-specific screenshots and final combined regressions remain outstanding.
+The subsequent lint run 48360350769 passed Ruff lint but requested one function
+signature formatting change, now applied.
