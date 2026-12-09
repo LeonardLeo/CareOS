@@ -530,3 +530,70 @@ describe("honouring the server's retry timing", () => {
     expect(delayBefore(legacy)).toBe(backoffFor(2));
   });
 });
+
+
+describe("account isolation and offline review receipts", () => {
+  const capture = { kind: "clock_in" as const, visitId: "visit-1", timestamp: "2026-07-29T09:00:00Z", captureMethod: "mobile_gps" as const, geo: { lat: 40.7, lng: -74 } };
+
+  it("never automatically sends another account's or legacy evidence", async () => {
+    let owner: string | null = "agency:a:caregiver-a";
+    const storage = new MemoryStorage();
+    const transport = new ScriptedTransport();
+    const unscoped = new Outbox(storage, transport, now, uuid);
+    const legacy = await unscoped.queue(capture);
+    const scoped = new Outbox(storage, transport, now, uuid, () => owner);
+    const original = await scoped.queue(capture);
+    owner = "agency:b:caregiver-b";
+    const second = await scoped.queue(capture);
+    expect((await scoped.pending()).map(a => a.clientLocalUuid)).toEqual([second.clientLocalUuid]);
+    await scoped.flush();
+    expect(transport.sent.map(a => a.clientLocalUuid)).toEqual([second.clientLocalUuid]);
+    expect(await scoped.hasUnlinkedEvidence()).toBe(true);
+    owner = null;
+    expect(await scoped.pending()).toEqual([]);
+    await expect(scoped.queue(capture)).rejects.toThrow();
+    owner = original.owner!;
+    await scoped.flush();
+    expect(transport.sent.map(a => a.clientLocalUuid)).toEqual([second.clientLocalUuid, original.clientLocalUuid]);
+    expect(storage.rows.get(legacy.clientLocalUuid)?.syncedAt).toBeNull();
+  });
+
+  it("preserves capture-time identity across asynchronous location lookup", async () => {
+    let owner = "account-a";
+    const storage = new MemoryStorage();
+    const transport = new ScriptedTransport();
+    const scoped = new Outbox(storage, transport, now, uuid, () => owner);
+    const capturedOwner = owner;
+    owner = "account-b";
+    const action = await scoped.queue({ ...capture, captureOwner: capturedOwner });
+    expect(action.owner).toBe("account-a");
+    await scoped.flush();
+    expect(transport.sent).toHaveLength(0);
+    owner = capturedOwner;
+    await scoped.flush();
+    expect(transport.sent).toHaveLength(1);
+  });
+
+  it("persists review-only routing before delivery and after a lost response", async () => {
+    const storage = new MemoryStorage();
+    const transport = new ScriptedTransport([
+      { status: "review_required" },
+      { status: "unreachable", message: "response lost" },
+      { status: "accepted", reviewReceipt: "review-ref-1" },
+    ]);
+    const scoped = new Outbox(storage, transport, now, uuid, () => "account-a");
+    const action = await scoped.queue(capture);
+    expect((await scoped.flush()).deferred).toBe(1);
+    expect(storage.rows.get(action.clientLocalUuid)?.reviewOnly).toBe(true);
+    const reloaded = new Outbox(storage, transport, now, uuid, () => "account-a");
+    expect((await reloaded.flush()).accepted).toBe(1);
+    expect(transport.sent.map(a => Boolean(a.reviewOnly))).toEqual([false, true, true]);
+    const receipts = await reloaded.reviewReceipts();
+    expect(receipts[0]?.reviewReceipt).toBe("review-ref-1");
+    expect(receipts[0]?.geo).toBeNull();
+    expect(await reloaded.pending()).toEqual([]);
+    clock = new Date("2026-07-30T09:00:00Z");
+    expect(await reloaded.pruneSynced()).toBe(0);
+    expect(await reloaded.reviewReceipts()).toHaveLength(1);
+  });
+});
