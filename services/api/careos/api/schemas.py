@@ -252,6 +252,87 @@ class GenerateVisitsRequest(BaseModel):
         return value
 
 
+class RotaTemplateRule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    weekday: int = Field(ge=0, le=6, strict=True)
+    caregiver_id: uuid.UUID
+
+
+class RotaTemplateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    request_reference: uuid.UUID
+    expected_version: int = Field(ge=0)
+    effective_start: date
+    effective_end: date
+    rules: list[RotaTemplateRule] = Field(max_length=7)
+    rationale: str = Field(min_length=1, max_length=1000)
+
+    @model_validator(mode="after")
+    def validate_template(self) -> RotaTemplateRequest:
+        if self.effective_end < self.effective_start:
+            raise ValueError("Template end must not precede start")
+        if (self.effective_end - self.effective_start).days > 366:
+            raise ValueError("Template validity cannot exceed 367 days")
+        if len({rule.weekday for rule in self.rules}) != len(self.rules):
+            raise ValueError("Each weekday may have only one preferred caregiver")
+        self.rules.sort(key=lambda rule: rule.weekday)
+        return self
+
+
+class RotaTemplateOut(BaseModel):
+    version: int
+    template_id: uuid.UUID
+    template: RotaTemplateRequest
+    recorded_at: datetime
+    recorded_by_user_id: uuid.UUID
+
+
+class RotaTemplateHistory(BaseModel):
+    items: list[RotaTemplateOut]
+    next_before_version: int | None
+
+
+class RotaAssignmentItem(BaseModel):
+    visit_id: uuid.UUID
+    start: datetime
+    end: datetime
+    caregiver_id: uuid.UUID | None
+    state: Literal[
+        "eligible", "preserved", "outside_template", "no_rule", "past",
+        "unknown_availability", "unavailable", "compliance_blocked",
+        "overlapping_visit", "batch_overlap", "missing_caregiver", "recorded_evv",
+    ]
+    reason: str | None = None
+    conflicting_visit_id: uuid.UUID | None = None
+
+
+class RotaAssignmentPreview(BaseModel):
+    care_plan_id: uuid.UUID
+    template_version: int
+    window_start: date
+    window_end: date
+    snapshot_token: str
+    items: list[RotaAssignmentItem]
+    counts: dict[str, int]
+    timezone: Literal["UTC"]
+
+
+class RotaAssignmentApply(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_reference: uuid.UUID
+    snapshot_token: str = Field(pattern=r"^[a-f0-9]{64}$")
+    window_start: date
+    window_end: date
+    acknowledge_unfilled_exceptions: Literal[True]
+
+
+class RotaAssignmentReceipt(BaseModel):
+    batch_id: uuid.UUID
+    template_version: int
+    assigned_visit_ids: list[uuid.UUID]
+    skipped_count: int
+
+
 class GenerationPreviewItem(BaseModel):
     start: datetime
     end: datetime
