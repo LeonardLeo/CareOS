@@ -933,6 +933,8 @@ async def read_offline_recovery_case(
     state = entry.after_state or {}
     events, truncated = await offline_recovery.history(session, principal=principal, case=case)
     assert entry.actor_user_id is not None
+    effective = await offline_recovery.effective_visit(session, principal, case, entry)
+    association = await recovery_association.read(session, principal, case)
     return schemas.OfflineRecoveryCase(
         case_id=case.id,
         report=schemas.OfflineRecoveryRequest.model_validate(state["report"]),
@@ -944,8 +946,10 @@ async def read_offline_recovery_case(
         events=[_recovery_event_out(event) for event in events],
         events_truncated=truncated,
         correction_case_id=case.details.get("correction_case_id"),
-        effective_visit_id=await offline_recovery.effective_visit(session, principal, case, entry),
-        association=await recovery_association.read(session, principal, case),
+        effective_visit_id=uuid.UUID(effective) if effective else None,
+        association=(
+            schemas.RecoveryAssociationOut.model_validate(association) if association else None
+        ),
     )
 
 
