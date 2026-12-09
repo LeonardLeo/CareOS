@@ -40,6 +40,7 @@ from careos.modules.credentialing.models import Caregiver
 from careos.modules.scheduling import (
     assignment_epoch,
     correction_review,
+    reconciliation,
     exceptions_service,
     matching,
     offline_recovery,
@@ -887,6 +888,35 @@ async def supersede_correction(
         session, principal=principal, case_id=case_id, payload=payload.model_dump(mode="json")
     )
     return schemas.CorrectionReceipt(case_id=next_id)
+
+
+@router.get("/visits/{visit_id}/correction-reconciliation", response_model=schemas.ReconciliationView)
+async def read_reconciliation(
+    visit_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.ReconciliationView:
+    result = await reconciliation.read(session, principal=principal, visit_id=visit_id)
+    return schemas.ReconciliationView.model_validate(result)
+
+
+@router.post(
+    "/visits/{visit_id}/correction-reconciliation",
+    response_model=schemas.ReconciliationReceipt,
+    status_code=201,
+)
+async def record_reconciliation(
+    visit_id: uuid.UUID,
+    payload: schemas.ReconciliationDecision,
+    principal: Principal = Depends(requires(Role.owner_admin, Role.clinical_supervisor)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.ReconciliationReceipt:
+    decision_id = await reconciliation.record(
+        session, principal=principal, visit_id=visit_id, payload=payload.model_dump(mode="json")
+    )
+    return schemas.ReconciliationReceipt(decision_id=decision_id)
 
 
 @router.get("/correction-cases/{case_id}", response_model=schemas.CorrectionCase)

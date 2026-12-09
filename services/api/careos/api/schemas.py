@@ -511,6 +511,61 @@ class CorrectionReceipt(BaseModel):
     case_id: uuid.UUID
 
 
+class ReconciliationSource(BaseModel):
+    source_case_id: uuid.UUID
+    source_kind: Literal["recovery", "dispute"]
+    closed: bool
+    disposition: RecoveryDisposition | None
+    correction_case_id: uuid.UUID | None
+    correction_revision: int | None
+    review_status: CorrectionStatus | None
+    proposed_clock_in: datetime | None
+    proposed_clock_out: datetime | None
+    baseline_current: bool | None
+    requested_by_user_id: uuid.UUID | None
+
+
+class ReconciliationDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    request_reference: uuid.UUID
+    snapshot_token: str = Field(pattern=r"^[a-f0-9]{64}$")
+    outcome: Literal["selected_for_external_review", "no_candidate_selected"]
+    selected_case_id: uuid.UUID | None = None
+    rationale: str = Field(min_length=1, max_length=2000)
+    review_only_acknowledged: Literal[True]
+
+    @model_validator(mode="after")
+    def selection_required(self) -> ReconciliationDecision:
+        if (self.outcome == "selected_for_external_review") != (self.selected_case_id is not None):
+            raise ValueError("Selection outcome must match the selected case")
+        return self
+
+
+class ReconciliationRecord(BaseModel):
+    decision_id: uuid.UUID
+    sequence: int
+    recorded_by_user_id: uuid.UUID
+    recorded_at: datetime
+    decision: ReconciliationDecision
+    current: bool
+
+
+class ReconciliationView(BaseModel):
+    visit_id: uuid.UUID
+    baseline: CorrectionBaseline
+    snapshot_token: str
+    sources: list[ReconciliationSource]
+    distinct_candidate_times: int
+    blockers: list[str]
+    eligible_case_ids: list[uuid.UUID]
+    latest_decision: ReconciliationRecord | None
+    applied: Literal[False] = False
+
+
+class ReconciliationReceipt(BaseModel):
+    decision_id: uuid.UUID
+
+
 class EVVStatusOut(ORMModel):
     id: uuid.UUID
     scheduled_visit_id: uuid.UUID
