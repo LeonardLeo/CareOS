@@ -147,6 +147,30 @@ receive files, verify digests or authenticate provenance. Read roles include aud
 mutation roles remain owner/admin, scheduler and clinical supervisor. No accepted EVV,
 payment or vendor transmission changes are performed.
 
+### Independent EVV correction proposal review
+
+- `POST /compliance-exceptions/{source_id}/correction` — create a proposal from a closed
+  disputed-evidence case or closed recovery report referred for correction. Source must
+  have an immutable linked visit. Required UUID `request_reference`, timezone-aware
+  `proposed_clock_in` and `proposed_clock_out`, nonblank `reason` (1–1000 characters),
+  and `review_only_acknowledged: true`. Returns HTTP 201 with `case_id`. One proposal
+  per source; identical same-actor replay returns the original case. Unknown fields
+  (including visit or caregiver identity) are rejected.
+- `GET /correction-cases/{case_id}` — PHI-audited read of immutable proposal, source
+  link, recorded baseline, requester, and independent decision if present.
+  `applied` is always false. Raw EVV fields and internal fingerprint are not exposed.
+- `POST /correction-cases/{case_id}/decision` — a different owner/admin or clinical
+  supervisor records `outcome` (endorsed_for_external_review or rejected),
+  nonblank `note` (1–1000 characters) and `review_only_acknowledged: true`.
+  Endorsement requires the original baseline to remain unchanged; stale proposals
+  can be rejected. Identical same-actor retry is safe; competing decisions conflict.
+  Generic exception closure cannot substitute for independent review.
+
+Creation roles: owner/admin, scheduler, clinical supervisor. Read roles also include
+auditor. This is not authorization to execute a correction, change caregiver identity,
+accept EVV, modify claims or pay, or send an aggregator record. Actual correction
+execution requires a separate approved process. No new migration.
+
 ## 5. Documentation & Compliance (Phase 2)
 
 | Method | Path | Description |

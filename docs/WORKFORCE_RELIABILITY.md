@@ -212,3 +212,49 @@ unchanged EVV record set. Intermediate CI found lint issues, old closure fixture
 a disposition, and a browser navigation race; later changes address these findings.
 Final combined CI and visual inspection of the new screens are required before acceptance.
 No new migrations, production deployment, compliance approval or release authorization.
+
+
+## Independent EVV correction proposal review
+
+Recovery-history checkpoint 48345635647 (5fa4f91) passed 587 backend tests and nine
+technical jobs including the expanded real browser journey. Ruff format check failed
+on three formatting differences in one test file; those were addressed subsequently.
+Migration approval remains outstanding. Artifact 16306447656 contains 35 screenshots.
+Four recovery screenshots (history, custody log, closed report and mobile intake) were
+visually inspected; desktop forms are lengthy but contextual fields and closed state
+are visible. This does not establish the visual quality of the newer correction screens.
+
+The new correction-review workflow is deliberately a proposal/independent review, not
+an EVV write path. An authorized agency owner, scheduler or clinical supervisor can
+request a time-only proposal from a closed disputed-evidence case or a closed recovery
+case with referred_for_correction disposition and an independently linked visit. The
+visit association comes from the immutable source report. Unknown links are rejected;
+caller-supplied visit or caregiver identity is forbidden. One proposal per source is
+permitted, with same-actor exact retry replay. Proposed timestamps must be timezone-aware,
+ordered, nonfuture (five-minute tolerance) and differ from an existing complete EVV pair.
+
+The service locks the source case and visit, then the EVV row, and captures an immutable
+baseline of assignment generation, scheduled times, caregiver, visit status, accepted
+clock times, and transmission status. A server-only fingerprint includes all EVV columns
+and care-plan identity; raw coordinates, vendor payloads and fingerprints are not returned
+by the correction API. The source case links to the proposal. Independent review is
+restricted to a different owner/admin or clinical supervisor. The reviewer can endorse
+for external review only or reject, with a rationale and explicit review-only confirmation.
+Endorsement fails if the visit or EVV baseline changed; rejection remains possible. The
+case lock serializes decisions and same-actor identical retries return the original result.
+Generic exception resolution cannot close a correction review. Request/decision audit
+records are append-only; reads are PHI-audited. No identity re-attribution, EVV mutation,
+claim generation, payroll change, aggregator transmission or verified provenance is implied.
+
+The bilingual request and review screens show the original source link, baseline, proposed
+times, and separately attributed decision. Staff must inspect source evidence and any
+assignment conflict separately. Form drafts persist only while mounted. API regressions
+exercise role/tenant isolation, duplicate proposals, self-review, stale baselines,
+concurrent decisions and acknowledged EVV invariance. The browser suite includes two
+separate staff accounts and a restored-assignment source, with planned desktop/mobile
+captures. Final combined CI and visual inspection are still required; earlier intermediate
+runs found a form syntax issue and Ruff formatting failures, corrected in later commits.
+No database migration or deployment is added. Remaining: full correction history/search,
+controlled superseding/reopening, independently verified custody, approved actual
+correction execution with payer/aggregator-specific rules and payment reconciliation,
+representative concurrency/load testing, retention controls and independent release approval.

@@ -1,5 +1,6 @@
 """Correction review is independently attributable and never applies a correction."""
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -252,3 +253,51 @@ async def test_stale_baseline_and_unlinked_source_cannot_be_endorsed(
     rejected = await client.post(path, headers=reviewer, json={**decision, "outcome": "rejected"})
     assert rejected.status_code == 200, rejected.text
     assert await evv_snapshot(tenant_a, evv_id) == after_change
+
+
+async def test_concurrent_proposals_and_decisions_are_serialized(
+    client, tenant_a: TenantFixture
+) -> None:
+    headers = tenant_a.headers(Role.scheduler)
+    reviewer_a = await make_reviewer(tenant_a)
+    reviewer_b = await make_reviewer(tenant_a)
+    review_headers = [
+        {"Authorization": f"Bearer {tenant_a.token(Role.clinical_supervisor, reviewer)}"}
+        for reviewer in (reviewer_a, reviewer_b)
+    ]
+    visit_id, evv_id, start = await make_completed_visit(tenant_a)
+    before = await evv_snapshot(tenant_a, evv_id)
+    source_id = await make_source(client, headers, visit_id)
+    await close_source(client, headers, source_id)
+    path = f"/v1/compliance-exceptions/{source_id}/correction"
+    body = proposal(start)
+    first, second = await asyncio.gather(
+        client.post(path, headers=headers, json=body),
+        client.post(path, headers=headers, json=body),
+    )
+    assert first.status_code == second.status_code == 201
+    assert first.json() == second.json()
+    case_id = first.json()["case_id"]
+    path = f"/v1/correction-cases/{case_id}/decision"
+    decision = {
+        "outcome": "endorsed_for_external_review",
+        "note": "Independent assessment.",
+        "review_only_acknowledged": True,
+    }
+    endorse, reject = await asyncio.gather(
+        client.post(path, headers=review_headers[0], json=decision),
+        client.post(path, headers=review_headers[1], json={**decision, "outcome": "rejected"}),
+    )
+    assert sorted([endorse.status_code, reject.status_code]) == [200, 409]
+    async with tenant_session(tenant_a.agency_id) as session:
+        cases = await session.execute(
+            select(ComplianceException).where(
+                ComplianceException.rule_key == "evv.correction_review_required"
+            )
+        )
+        assert len(cases.scalars().all()) == 1
+        entries = await session.execute(
+            select(AuditLog).where(AuditLog.action == AuditAction.evv_correction_decided.value)
+        )
+        assert len(entries.scalars().all()) == 1
+    assert await evv_snapshot(tenant_a, evv_id) == before
