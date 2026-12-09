@@ -13,6 +13,7 @@
  * who decided this was handled, and the audit log answers that.
  */
 
+import Link from "next/link";
 import { Card, EmptyState, ErrorNote, SeverityBadge, formatDateTime } from "@/components/ui";
 import { StatTile } from "@/components/charts";
 import { ApiError, api } from "@/lib/api";
@@ -91,6 +92,7 @@ export default async function ExceptionsPage({
           <StatTile label={t("info")} value={summary.by_severity["info"] ?? 0} />
         </div>
 
+        {summary.total_open > exceptions.length && <p className="muted small">{t("queueLimited", { shown: exceptions.length, total: summary.total_open })}</p>}
         <Card
           title={t("queue")}
           subtitle={t("queueSubtitle")}
@@ -107,7 +109,7 @@ export default async function ExceptionsPage({
                   <div className="suggestion__head">
                     <div>
                       <div className="suggestion__name">
-                        {RULE_LABEL[exception.rule_key] ?? exception.rule_key}
+                        {exception.rule_key === "workforce.assignment_ineligible" ? t("workforceRiskLabel") : exception.rule_key === "workforce.confirmation_due" ? t("workforceConfirmationLabel") : RULE_LABEL[exception.rule_key] ?? exception.rule_key}
                       </div>
                       <div className="suggestion__meta">
                         Raised {formatDateTime(exception.created_at)} · {exception.entity_type}
@@ -122,14 +124,19 @@ export default async function ExceptionsPage({
                     {exception.message}
                   </p>
 
+                  {exception.rule_key.startsWith("workforce.") && (
+                    <div className="stack" style={{ marginTop: "var(--space-3)" }}>
+                      <p className="muted small">{t("workforceReviewNotice")}</p>
+                      <Link className="button button--secondary button--small" href={`/assignment-risks/${exception.entity_id}`}>{t("workforceOpenVisit")}</Link>
+                    </div>
+                  )}
                   <div className="suggestion__actions">
-                    <form method="post" action="/api/exceptions/resolve" className="row">
+                    <form method="post" action="/api/exceptions/resolve" className="exception-actions">
                       <input type="hidden" name="exception_id" value={exception.id} />
                       <input
                         className="field__input"
                         name="note"
                         placeholder={t("whatWasDone")}
-                        style={{ minWidth: "18rem" }}
                         aria-label={t("resolutionNote")}
                       />
                       <button className="button button--secondary button--small" type="submit">
