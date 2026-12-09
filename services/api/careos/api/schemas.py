@@ -344,6 +344,22 @@ class RotaAssignmentReceipt(BaseModel):
     skipped_count: int
 
 
+class RotaBatchSummary(RotaAssignmentReceipt):
+    sequence: int
+    recorded_at: datetime
+    recorded_by_user_id: uuid.UUID
+
+
+class RotaBatchHistory(BaseModel):
+    items: list[RotaBatchSummary]
+    next_before_sequence: int | None
+
+
+class RotaBatchDetail(RotaBatchSummary):
+    snapshot: RotaAssignmentPreview
+    request: RotaAssignmentApply
+
+
 class GenerationPreviewItem(BaseModel):
     start: datetime
     end: datetime

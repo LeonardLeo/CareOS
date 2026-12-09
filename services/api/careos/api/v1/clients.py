@@ -276,6 +276,41 @@ async def apply_rota_assignment(
     return schemas.RotaAssignmentReceipt.model_validate(result)
 
 
+@router.get(
+    "/care-plans/{care_plan_id}/rota-assignment-batches",
+    response_model=schemas.RotaBatchHistory,
+)
+async def rota_assignment_batches(
+    care_plan_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+    before_sequence: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> schemas.RotaBatchHistory:
+    result = await rota_assignment.batch_history(
+        session, principal, care_plan_id, before_sequence, limit
+    )
+    return schemas.RotaBatchHistory.model_validate(result)
+
+
+@router.get(
+    "/care-plans/{care_plan_id}/rota-assignment-batches/{batch_id}",
+    response_model=schemas.RotaBatchDetail,
+)
+async def rota_assignment_batch(
+    care_plan_id: uuid.UUID,
+    batch_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.RotaBatchDetail:
+    result = await rota_assignment.batch_detail(session, principal, care_plan_id, batch_id)
+    return schemas.RotaBatchDetail.model_validate(result)
+
+
 @router.get("/clients/{client_id}/care-plans", response_model=list[schemas.CarePlanOut])
 async def list_care_plans(
     client_id: uuid.UUID,

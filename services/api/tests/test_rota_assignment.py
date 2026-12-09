@@ -135,6 +135,20 @@ async def test_template_versions_and_safe_assignment_exceptions(
     assert a.json() == b.json()
     assert len(a.json()["assigned_visit_ids"]) == 1
     assert a.json()["skipped_count"] == 4
+    batch_id = a.json()["batch_id"]
+    batches = root + "/rota-assignment-batches"
+    ledger = await client.get(batches, headers=tenant_a.headers(Role.auditor))
+    assert ledger.status_code == 200, ledger.text
+    assert ledger.json()["items"][0]["batch_id"] == batch_id
+    assert ledger.json()["items"][0]["sequence"] == 1
+    receipt = await client.get(f"{batches}/{batch_id}", headers=owner)
+    assert receipt.status_code == 200, receipt.text
+    assert receipt.json()["snapshot"] == fresh
+    assert receipt.json()["request"] == body
+    foreign = await client.get(f"{batches}/{batch_id}", headers=tenant_b.headers())
+    assert foreign.status_code == 404
+    wrong = f"/v1/care-plans/{other_plan}/rota-assignment-batches/{batch_id}"
+    assert (await client.get(wrong, headers=owner)).status_code == 404
     assert (await client.post(apply_url, headers=owner, json=_apply(fresh))).status_code == 409
     async with tenant_session(tenant_a.agency_id) as session:
         rows = (
@@ -163,6 +177,8 @@ async def test_template_versions_and_safe_assignment_exceptions(
     assert (await client.post(url, headers=owner, json=retire)).status_code == 201
     final = (await client.get(preview_url, headers=owner, params=params)).json()
     assert final["counts"] == {"preserved": 2, "no_rule": 3}
+    historical = await client.get(f"{batches}/{batch_id}", headers=owner)
+    assert historical.json() == receipt.json()
 
 
 async def test_batch_conflicts_and_changed_availability_fail_closed(

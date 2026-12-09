@@ -19,7 +19,7 @@ const states={
 } as const;
 export default async function RecurringAssignments({params,searchParams}:{
   params:Promise<{id:string}>;
-  searchParams:Promise<{plan?:string;window_start?:string;window_end?:string;version?:string;assigned?:string;before?:string;history?:string}>;
+  searchParams:Promise<{plan?:string;window_start?:string;window_end?:string;version?:string;assigned?:string;before?:string;history?:string;batch?:string}>;
 }) {
   const session=await getSession();
   if(!session) return null;
@@ -42,6 +42,30 @@ export default async function RecurringAssignments({params,searchParams}:{
     const query=new URLSearchParams({plan:plan.id,window_start:start,window_end:end});
     const here=root+"?"+query;
     const historical=q.history==="1"?await api.rotaTemplateHistory(session.token,plan.id,q.before):null;
+    const batches=q.history==="batches"?await api.rotaAssignmentBatches(session.token,plan.id,q.before):null;
+    const receipt=q.history==="batches"&&q.batch?await api.rotaAssignmentBatch(session.token,plan.id,q.batch):null;
+    if(historical||batches){
+      return <>
+        <header className="page-header"><div><h1 className="page-title">{t(historical?"assignmentTemplateHistory":"assignmentBatchHistory")}</h1><p className="page-subtitle">{client.legal_name}</p></div><Link className="button button--secondary" href={here}>{t("assignmentBatchBack")}</Link></header>
+        <div className="suggestion__actions"><Link className="button button--secondary" href={here+"&history=1"} aria-current={historical?"page":undefined}>{t("assignmentTemplateHistory")}</Link><Link className="button button--secondary" href={here+"&history=batches"} aria-current={batches?"page":undefined}>{t("assignmentBatchHistory")}</Link></div>
+        {historical&&<Card title={t("assignmentTemplateHistory")}>
+          {historical.items.map(item=><div className="suggestion" key={item.template_id}>
+            <div className="suggestion__head"><strong>{t("assignmentTemplateVersion")} {item.version}</strong><span className="small muted">{fmt(item.recorded_at)}</span></div>
+            <p className="small muted">{item.template.effective_start} – {item.template.effective_end}</p>
+            <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{item.template.rationale}</p>
+            <p className="small muted" style={{overflowWrap:"anywhere"}}>{item.recorded_by_user_id}</p>
+            <dl className="assignment-summary">{item.template.rules.map(rule=><div key={rule.weekday}><dt>{t(weekdays[rule.weekday] ?? "assignmentTemplateNoRule")}</dt><dd>{name(rule.caregiver_id)}</dd></div>)}</dl>
+          </div>)}
+          <div className="suggestion__actions">{q.before&&<Link className="button button--secondary" href={here+"&history=1"}>{t("reconciliationNewestDecisions")}</Link>}{historical.next_before_version&&<Link className="button button--secondary" href={here+"&history=1&before="+historical.next_before_version}>{t("reconciliationEarlierDecisions")}</Link>}</div>
+        </Card>}
+        {batches&&<Card title={t("assignmentBatchHistory")}>
+          {!batches.items.length&&<p>{t("assignmentBatchNone")}</p>}
+          {batches.items.map(item=><div className="suggestion" key={item.batch_id}><div className="suggestion__head"><strong>#{item.sequence} · {t("assignmentTemplateVersion")} {item.template_version}</strong><span className="small muted">{fmt(item.recorded_at)}</span></div><p>{t("assignmentTemplateApplied")}: {item.assigned_visit_ids.length} · {t("assignmentTemplateSkipped")}: {item.skipped_count}</p><Link href={here+"&history=batches&batch="+item.batch_id}>{t("assignmentBatchOpen")}</Link></div>)}
+          <div className="suggestion__actions">{q.before&&<Link className="button button--secondary" href={here+"&history=batches"}>{t("reconciliationNewestDecisions")}</Link>}{batches.next_before_sequence&&<Link className="button button--secondary" href={here+"&history=batches&before="+batches.next_before_sequence}>{t("reconciliationEarlierDecisions")}</Link>}</div>
+        </Card>}
+        {receipt&&<Card title={t("assignmentBatchReceipt")}><p className="small muted">{t("assignmentBatchHistorical")}</p><p>{t("assignmentBatchRecorded")} #{receipt.sequence} · {fmt(receipt.recorded_at)}</p><p className="small muted" style={{overflowWrap:"anywhere"}}>{receipt.recorded_by_user_id}</p><div className="rota-occurrences">{receipt.snapshot.items.map(item=><div className="rota-occurrence" key={item.visit_id}><div><strong>{fmt(item.start)}</strong><p className="small muted">{fmt(item.end)}</p></div><SeverityBadge severity={item.state==="eligible"||item.state==="preserved"?"neutral":"warning"}>{t(states[item.state])}</SeverityBadge><p className="small">{t("assignmentTemplatePreferred")}: {name(item.caregiver_id)}</p>{item.actual_caregiver_id&&<p className="small">{t("assignmentTemplateActual")}: {name(item.actual_caregiver_id)}</p>}{item.reason&&<p className="small muted">{item.reason}</p>}</div>)}</div></Card>}
+      </>;
+    }
     let preview=null,error="";
     if(current) {
       try {preview=await api.rotaAssignmentPreview(session.token,plan.id,start,end);}
@@ -56,12 +80,13 @@ export default async function RecurringAssignments({params,searchParams}:{
         <div><h1 className="page-title">{t("assignmentTemplateTitle")}</h1><p className="page-subtitle">{client.legal_name} · {t("assignmentTemplateIntro")}</p></div>
         <Link className="button button--secondary" href={`/clients/${id}/rota?${query}`}>{t("assignmentTemplateBack")}</Link>
       </header>
-      {q.version&&/^\d+$/.test(q.version)&&<InfoNote title={t("assignmentTemplateSaved")} detail={t("assignmentTemplateVersion")+" "+q.version}/>}
-      {q.assigned&&/^\d+$/.test(q.assigned)&&<InfoNote title={t("assignmentTemplateApplied")+": "+q.assigned}/>}
+      {q.version&&/^\d+$/.test(q.version)&&<div role="status" className="notice"><SeverityBadge severity="good">{t("assignmentTemplateSaved")}</SeverityBadge><span>{t("assignmentTemplateVersion")} {q.version}</span></div>}
+      {q.assigned&&/^\d+$/.test(q.assigned)&&<div role="status" className="notice"><span>{t("assignmentTemplateApplied")}: {q.assigned}</span>{q.batch&&<Link href={here+"&history=batches&batch="+encodeURIComponent(q.batch)}>{t("assignmentBatchOpen")}</Link>}</div>}
       <Card title={t("assignmentTemplateEdit")}>
         <div className="suggestion__actions">
           <SeverityBadge severity="neutral">{current?t("assignmentTemplateVersion")+" "+current.version:t("assignmentTemplateNone")}</SeverityBadge>
           {current&&<Link className="button button--secondary" href={here+"&history=1"}>{t("assignmentTemplateHistory")}</Link>}
+          {current&&<Link className="button button--secondary" href={here+"&history=batches"}>{t("assignmentBatchHistory")}</Link>}
         </div>
         <p className="small muted">{t("assignmentTemplateHistoryNotice")}</p>
         {canWrite?<details className="stack" open={!current}>
@@ -82,19 +107,10 @@ export default async function RecurringAssignments({params,searchParams}:{
             <button className="button" type="submit">{t("assignmentTemplateSave")}</button>
           </RecoveryForm>
         </details>:<p className="small muted">{t("rotaReadOnly")}</p>}
-        {current&&<div className="rota-weekly-summary">
+        {current&&<details className="stack"><summary>{t("assignmentTemplateSummary")} · {current.template.effective_start} – {current.template.effective_end}</summary><div className="rota-weekly-summary">
           {weekdays.map((day,index)=><div key={day}><span className="small muted">{t(day)}</span><strong>{name(preference.get(index)??null)}</strong></div>)}
-        </div>}
+        </div></details>}
       </Card>
-      {historical&&<Card title={t("assignmentTemplateHistory")}>
-        {historical.items.map(item=><div className="suggestion" key={item.template_id}>
-          <div className="suggestion__head"><strong>{t("assignmentTemplateVersion")} {item.version}</strong><span className="small muted">{fmt(item.recorded_at)}</span></div>
-          <p className="small muted">{item.template.effective_start} – {item.template.effective_end}</p>
-          <p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{item.template.rationale}</p>
-          <dl className="assignment-summary">{item.template.rules.map(rule=><div key={rule.weekday}><dt>{t(weekdays[rule.weekday] ?? "assignmentTemplateNoRule")}</dt><dd>{name(rule.caregiver_id)}</dd></div>)}</dl>
-        </div>)}
-        <div className="suggestion__actions">{q.before&&<Link className="button button--secondary" href={here+"&history=1"}>{t("reconciliationNewestDecisions")}</Link>}{historical.next_before_version&&<Link className="button button--secondary" href={here+"&history=1&before="+historical.next_before_version}>{t("reconciliationEarlierDecisions")}</Link>}</div>
-      </Card>}
       {current&&<Card title={t("assignmentTemplateReview")}>
         <p className="small muted">{t("assignmentTemplateScope")}</p>
         <p className="small muted">{t("assignmentTemplateWindowLimit")}</p>

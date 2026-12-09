@@ -496,6 +496,62 @@ def _receipt(entry: AuditLog) -> dict[str, Any]:
     }
 
 
+def _batch_summary(entry: AuditLog) -> dict[str, Any]:
+    state = entry.after_state or {}
+    return {
+        **_receipt(entry),
+        "sequence": state["sequence"],
+        "recorded_at": entry.occurred_at,
+        "recorded_by_user_id": entry.actor_user_id,
+    }
+
+
+async def batch_history(
+    session: AsyncSession,
+    principal: Principal,
+    plan_id: uuid.UUID,
+    before_sequence: int | None,
+    limit: int,
+) -> dict[str, Any]:
+    _permit(principal, write=False)
+    await _plan(session, principal, plan_id, lock=False)
+    query = _events(principal, plan_id, AuditAction.rota_assignment_applied)
+    if before_sequence is not None:
+        query = query.where(AuditLog.after_state["sequence"].as_integer() < before_sequence)
+    entries = list(
+        (
+            await session.execute(
+                query.order_by(AuditLog.after_state["sequence"].as_integer().desc()).limit(limit + 1)
+            )
+        ).scalars()
+    )
+    items = [_batch_summary(entry) for entry in entries[:limit]]
+    await _read_audit(session, principal, plan_id, AuditAction.rota_assignment_history_viewed)
+    return {
+        "items": items,
+        "next_before_sequence": items[-1]["sequence"] if len(entries) > limit else None,
+    }
+
+
+async def batch_detail(
+    session: AsyncSession, principal: Principal, plan_id: uuid.UUID, batch_id: uuid.UUID
+) -> dict[str, Any]:
+    _permit(principal, write=False)
+    await _plan(session, principal, plan_id, lock=False)
+    entry = (
+        await session.execute(
+            _events(principal, plan_id, AuditAction.rota_assignment_applied).where(
+                AuditLog.id == batch_id
+            )
+        )
+    ).scalar_one_or_none()
+    if entry is None:
+        raise NotFoundError("Rota assignment batch not found")
+    state = entry.after_state or {}
+    await _read_audit(session, principal, plan_id, AuditAction.rota_assignment_history_viewed)
+    return {**_batch_summary(entry), "snapshot": state["snapshot"], "request": state["request"]}
+
+
 async def apply(
     session: AsyncSession, principal: Principal, plan_id: uuid.UUID, payload: dict[str, Any]
 ) -> dict[str, Any]:
@@ -535,6 +591,14 @@ async def apply(
         assigned.append(str(visit.id))
     if not assigned:
         raise ConflictError("No eligible unfilled visits to assign")
+    last = (
+        await session.execute(
+            _events(principal, plan_id, AuditAction.rota_assignment_applied)
+            .order_by(AuditLog.after_state["sequence"].as_integer().desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    sequence = (last.after_state or {}).get("sequence", 0) + 1 if last else 1
     entry = await record_audit(
         session,
         principal=principal,
@@ -544,6 +608,7 @@ async def apply(
         entity_id=plan_id,
         after_state={
             "request": payload,
+            "sequence": sequence,
             "template_version": view["template_version"],
             "assigned_visit_ids": assigned,
             "skipped_count": len(view["items"]) - len(assigned),

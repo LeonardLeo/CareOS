@@ -795,6 +795,14 @@ export interface RotaAssignmentReceipt {
   assigned_visit_ids:string[];
   skipped_count:number;
 }
+export interface RotaBatchSummary extends RotaAssignmentReceipt {
+  sequence:number;
+  recorded_at:string;
+  recorded_by_user_id:string;
+}
+export interface RotaBatchDetail extends RotaBatchSummary {
+  snapshot:RotaAssignmentPreview;
+}
 export interface CarePlan {
   id: string;
   client_id: string;
@@ -1095,6 +1103,10 @@ export const api = {
     apiFetch<RotaAssignmentPreview>(`/v1/care-plans/${id}/rota-assignment-preview?${new URLSearchParams({window_start:start,window_end:end})}`,{token}),
   applyRotaAssignment: (token:string,id:string,body:{request_reference:string;snapshot_token:string;window_start:string;window_end:string;acknowledge_unfilled_exceptions:true}) =>
     apiFetch<RotaAssignmentReceipt>(`/v1/care-plans/${id}/rota-assignment-apply`,{token,method:"POST",body}),
+  rotaAssignmentBatches: (token:string,id:string,before?:string) =>
+    apiFetch<{items:RotaBatchSummary[];next_before_sequence:number|null}>(`/v1/care-plans/${id}/rota-assignment-batches${before?"?before_sequence="+encodeURIComponent(before):""}`,{token}),
+  rotaAssignmentBatch: (token:string,id:string,batch:string) =>
+    apiFetch<RotaBatchDetail>(`/v1/care-plans/${id}/rota-assignment-batches/${batch}`,{token}),
   generationPreview: (token: string, carePlanId: string, start: string, end: string, duration: string) => {
     const query = new URLSearchParams({window_start:start,window_end:end,duration_minutes:duration});
     return apiFetch<GenerationPreview>(`/v1/care-plans/${carePlanId}/generation-preview?${query}`, {token});

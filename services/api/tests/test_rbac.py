@@ -136,6 +136,18 @@ EXPECTED_ACCESS: dict[str, list[str]] = {
         "owner_admin",
         "scheduler",
     ],
+    "GET /v1/care-plans/{care_plan_id}/rota-assignment-batches": [
+        "auditor",
+        "clinical_supervisor",
+        "owner_admin",
+        "scheduler",
+    ],
+    "GET /v1/care-plans/{care_plan_id}/rota-assignment-batches/{batch_id}": [
+        "auditor",
+        "clinical_supervisor",
+        "owner_admin",
+        "scheduler",
+    ],
     "GET /v1/care-plans/{care_plan_id}/rota-assignment-preview": [
         "auditor",
         "clinical_supervisor",

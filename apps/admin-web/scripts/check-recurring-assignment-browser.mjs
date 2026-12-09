@@ -34,8 +34,12 @@ try{
   await page.getByRole("button",{name:"Assign eligible visits (1)"}).click();
   await page.getByText("Eligible visits assigned: 1",{exact:true}).waitFor();
   assert.equal(await page.locator('[data-assignment-count="eligible"] strong').textContent(),"0");
+  await page.getByRole("link",{name:"Inspect batch receipt"}).click();
+  await page.getByRole("heading",{name:"Assignment batch receipt",exact:true}).waitFor();
+  await fit();await shot("batch-receipt-mobile");
   await page.getByRole("link",{name:"Preference version history"}).click();
-  await page.getByRole("heading",{name:"Preference version history",exact:true}).waitFor();
+  await page.getByRole("heading",{name:"Preference version history",level:1}).waitFor();
+  assert.equal(await page.locator("[data-assignment-count]").count(),0);
   await fit();await shot("history-mobile");
   assert.deepEqual(errors,[]);
 }catch(e){await shot("failure");throw e;}finally{await browser.close();}

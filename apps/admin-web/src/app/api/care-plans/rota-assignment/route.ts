@@ -18,6 +18,7 @@ export async function POST(request:Request) {
       window_start:query.get("window_start")??"",window_end:query.get("window_end")??"",acknowledge_unfilled_exceptions:true,
     });
     query.set("assigned",String(result.assigned_visit_ids.length));
+    query.set("batch",result.batch_id);
     return new NextResponse(null,{status:303,headers:{Location:`/clients/${id}/rota/assignments?${query}`}});
   }catch{return fail();}
 }
