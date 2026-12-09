@@ -252,7 +252,7 @@ export interface VisitSummary {
 }
 
 /** Fetch the entire bounded window, or fail instead of rendering a partial schedule. */
-export async function visitWindow(token: string, from: string, to: string): Promise<Visit[]> {
+export async function visitWindow(token: string, from: string, to: string, overlap = false): Promise<Visit[]> {
   const pageSize = 200;
   const maxPages = 50;
   const visits = new Map<string, Visit>();
@@ -261,6 +261,7 @@ export async function visitWindow(token: string, from: string, to: string): Prom
     const params = new URLSearchParams({
       date_from: from,
       date_to: to,
+      overlap_window: String(overlap),
       page: String(page),
       page_size: String(pageSize),
     });
