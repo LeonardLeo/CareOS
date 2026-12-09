@@ -34,6 +34,7 @@ export default async function CorrectionCasePage({ params }: { params: Promise<{
         <div><h1 className="page-title">{t("correctionTitle")}</h1><p className="page-subtitle">{t("correctionNotice")}</p></div>
         <Link href="/exceptions" className="button button--secondary">{t("offlineReviewBack")}</Link>
       </header>
+      <div style={{display:"grid", gridTemplateColumns:"repeat(auto-fit, minmax(min(100%, 360px), 1fr))", gap:"var(--space-4)", alignItems:"start"}}>
       <Card title={t("correctionBaseline")}>
         <dl className="assignment-summary">
           {fields.map(([label, value]) => <div key={label} style={{minWidth: 0, overflowWrap: "anywhere"}}><dt className="muted small">{label}</dt><dd>{value}</dd></div>)}
@@ -48,6 +49,7 @@ export default async function CorrectionCasePage({ params }: { params: Promise<{
         <p className="small muted">{t("correctionReason")}</p>
         <p style={{whiteSpace:"pre-wrap", overflowWrap:"anywhere"}}>{item.proposal.reason}</p>
       </Card>
+      </div>
       <Card title={t("correctionDecision")}>
         {item.decision ? <>
           <SeverityBadge severity="neutral">{t(item.decision.outcome === "rejected" ? "correctionReject" : "correctionEndorse")}</SeverityBadge>

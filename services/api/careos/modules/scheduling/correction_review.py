@@ -176,6 +176,15 @@ async def request(
     ):
         raise ConflictError("Proposed care times cannot be in the future")
     snapshot, fingerprint = await _baseline(session, principal, uuid.UUID(visit_ref))
+    if snapshot["clock_in_time"] and snapshot["clock_out_time"]:
+        same_in = datetime.fromisoformat(snapshot["clock_in_time"]) == datetime.fromisoformat(
+            payload["proposed_clock_in"]
+        )
+        same_out = datetime.fromisoformat(snapshot["clock_out_time"]) == datetime.fromisoformat(
+            payload["proposed_clock_out"]
+        )
+        if same_in and same_out:
+            raise ConflictError("Proposed times already match accepted EVV")
     case = ComplianceException(
         agency_id=principal.agency_id,
         rule_key=RULE,
@@ -219,9 +228,7 @@ async def read(
     )
     if requested is None:
         raise NotFoundError("Correction proposal not found")
-    decided = await _entry(
-        session, principal, case.entity_id, AuditAction.evv_correction_decided
-    )
+    decided = await _entry(session, principal, case.entity_id, AuditAction.evv_correction_decided)
     state = requested.after_state or {}
     await record_audit(
         session,
@@ -265,22 +272,19 @@ async def decide(
         raise NotFoundError("Correction proposal not found")
     if requested.actor_user_id == principal.user_id:
         raise PermissionDeniedError("A different staff member must review this proposal")
-    previous = await _entry(
-        session, principal, case.entity_id, AuditAction.evv_correction_decided
-    )
+    previous = await _entry(session, principal, case.entity_id, AuditAction.evv_correction_decided)
     if previous is not None:
-        if previous.actor_user_id == principal.user_id and (
-            previous.after_state or {}
-        ).get("decision") == payload:
+        if (
+            previous.actor_user_id == principal.user_id
+            and (previous.after_state or {}).get("decision") == payload
+        ):
             return
         raise ConflictError("Correction review already has a decision")
     if case.resolved_at is not None:
         raise ConflictError("Correction case has been closed")
     state = requested.after_state or {}
     if payload["outcome"] == "endorsed_for_external_review":
-        _, current = await _baseline(
-            session, principal, uuid.UUID(state["baseline"]["visit_id"])
-        )
+        _, current = await _baseline(session, principal, uuid.UUID(state["baseline"]["visit_id"]))
         if current != state["fingerprint"]:
             raise ConflictError("Visit or EVV changed since proposal; do not endorse stale review")
     case.resolved_at = datetime.now(UTC)

@@ -136,6 +136,12 @@ async def test_independent_correction_review_never_applies_evv(
         response = await client.post(path, headers=scheduler, json={**body, **changes})
         assert response.status_code == 422, response.text
 
+    no_change = await client.post(
+        path,
+        headers=scheduler,
+        json={**body, "proposed_clock_in": start.isoformat()},
+    )
+    assert no_change.status_code == 409
     created = await client.post(path, headers=scheduler, json=body)
     assert created.status_code == 201, created.text
     case_id = created.json()["case_id"]

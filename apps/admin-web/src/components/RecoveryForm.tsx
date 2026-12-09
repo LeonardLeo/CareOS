@@ -2,11 +2,7 @@
 
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 
-/**
- * Keep sensitive draft content only in the mounted form. No URL, local storage,
- * analytics or server-side draft. A retry after an uncertain response uses the
- * same office/event reference and exact input; full reload intentionally discards it.
- */
+/** Preserve the mounted draft and stable retry reference without persistent browser storage. */
 export function RecoveryForm({ action, errorMessage, busyMessage, children, destination = "recovery" }: {
   action: string;
   errorMessage: string;
@@ -22,46 +18,16 @@ export function RecoveryForm({ action, errorMessage, busyMessage, children, dest
     event.preventDefault();
     if (active.current) return;
     active.current = true;
-    const form = event.currentTarget;
-    const body = new FormData(form);
+    const body = new FormData(event.currentTarget);
     setBusy(true);
     setFailed(false);
     try {
       const response = await fetch(action, { method: "POST", body, credentials: "same-origin" });
       const target = new URL(response.url);
-      const expected = new RegExp(`^/exceptions/${destination}/[a-f0-9-]{36}"use client";
-
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
-
-/**
- * Keep sensitive draft content only in the mounted form. No URL, local storage,
- * analytics or server-side draft. A retry after an uncertain response uses the
- * same office/event reference and exact input; full reload intentionally discards it.
- */
-export function RecoveryForm({ action, errorMessage, busyMessage, children, destination = "recovery" }: {
-  action: string;
-  errorMessage: string;
-  busyMessage: string;
-  children: ReactNode;
-  destination?: "recovery" | "correction";
-}) {
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const active = useRef(false);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (active.current) return;
-    active.current = true;
-    const form = event.currentTarget;
-    const body = new FormData(form);
-    setBusy(true);
-    setFailed(false);
-    try {
-      const response = await fetch(action, { method: "POST", body, credentials: "same-origin" });
-, "i");
-      // Route handlers return 303 to the persisted case or an error page.
-      // Never discard the current draft on an error or authentication redirect.
+      const expected = destination === "correction"
+        ? /^\/exceptions\/correction\/[a-f0-9-]{36}$/i
+        : /^\/exceptions\/recovery\/[a-f0-9-]{36}$/i;
+      // Do not discard the current draft on an error or authentication redirect.
       if (!response.ok || target.origin !== window.location.origin ||
           !expected.test(target.pathname) ||
           target.searchParams.has("error") || target.searchParams.has("event_error")) {
