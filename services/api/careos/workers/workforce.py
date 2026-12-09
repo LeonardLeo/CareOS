@@ -32,9 +32,7 @@ class WorkforceRun:
     resolved: int = 0
 
 
-async def monitor_agency(
-    agency_id: uuid.UUID, *, now: datetime | None = None
-) -> WorkforceRun:
+async def monitor_agency(agency_id: uuid.UUID, *, now: datetime | None = None) -> WorkforceRun:
     """Inspect upcoming work and previously raised alerts, scoped by RLS.
 
     A confirmation reminder is due inside the configured lead time, or for assigned\n    visits whose start passed within the last day. This is an operational warning,\n    not a regulatory finding. Past unresolved alerts are retained
