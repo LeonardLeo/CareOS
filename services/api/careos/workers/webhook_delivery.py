@@ -78,7 +78,13 @@ async def _deliver_one(
     # Re-checked here, not only when the subscription was created. DNS is not a promise: a
     # name that resolved publicly then can resolve to 169.254.169.254 now, and the check that
     # matters is the one immediately before the connection.
-    if service.is_forbidden_target(subscription.url):
+    deadline = monotonic() + DELIVERY_TIMEOUT_SECONDS
+    try:
+        async with asyncio.timeout(DELIVERY_TIMEOUT_SECONDS):
+            forbidden = await asyncio.to_thread(service.is_forbidden_target, subscription.url)
+    except TimeoutError:
+        return False, None, "Target validation timed out"
+    if forbidden:
         return False, None, "URL resolves to a private or loopback address"
 
     body = service.canonical_body(delivery.payload)
@@ -94,9 +100,12 @@ async def _deliver_one(
     try:
         # A total deadline, not only httpx's per-read inactivity timeout.
         # Do not buffer an arbitrary receiver-controlled response body.
-        async with asyncio.timeout(DELIVERY_TIMEOUT_SECONDS):
+        async with asyncio.timeout(max(0, deadline - monotonic())):
             async with client.stream(
-                "POST", subscription.url, content=body, headers=headers,
+                "POST",
+                subscription.url,
+                content=body,
+                headers=headers,
                 timeout=DELIVERY_TIMEOUT_SECONDS,
             ) as response:
                 status = response.status_code

@@ -637,3 +637,114 @@ async def test_a_delivery_another_worker_holds_is_skipped_not_resent(
     finally:
         await holder.rollback()
         await holder.close()
+
+
+async def test_completed_delivery_survives_interrupted_later_attempt(
+    client, tenant_a: TenantFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from careos.workers import webhook_delivery
+
+    await _subscribe(client, tenant_a)
+    async with tenant_session(tenant_a.agency_id) as session:
+        for _ in range(2):
+            await service.enqueue(
+                session,
+                agency_id=tenant_a.agency_id,
+                event=WebhookEvent.evv_transmission_acknowledged,
+                payload={"evv_record_id": str(uuid.uuid4())},
+            )
+    attempted = []
+
+    async def interrupted(_client, delivery, _subscription):
+        attempted.append(delivery.id)
+        if len(attempted) == 2:
+            raise asyncio.CancelledError()
+        return True, 204, None
+
+    monkeypatch.setattr(webhook_delivery, "_deliver_one", interrupted)
+    with pytest.raises(asyncio.CancelledError):
+        await webhook_delivery.drain_agency(tenant_a.agency_id)
+    async with tenant_session(tenant_a.agency_id) as session:
+        first = await session.get(WebhookDelivery, attempted[0])
+        second = await session.get(WebhookDelivery, attempted[1])
+        assert first is not None and second is not None
+        assert first.status is DeliveryStatus.delivered
+        assert first.attempts == 1
+        assert second.status is DeliveryStatus.pending
+        assert second.attempts == 0
+
+    async def retry(_client, delivery, _subscription):
+        assert delivery.id == attempted[1]
+        return True, 204, None
+
+    monkeypatch.setattr(webhook_delivery, "_deliver_one", retry)
+    run = await webhook_delivery.drain_agency(tenant_a.agency_id)
+    assert run.delivered == 1
+
+
+async def test_receiver_response_body_is_not_buffered_or_logged(
+    tenant_a: TenantFixture,
+) -> None:
+    import httpx
+
+    from careos.workers import webhook_delivery
+
+    class NeverRead(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            raise AssertionError("Receiver body must not be read")
+            yield b""  # pragma: no cover
+
+    async def respond(request):
+        assert request.headers[service.DELIVERY_HEADER]
+        return httpx.Response(202, stream=NeverRead())
+
+    subscription = WebhookSubscription(
+        agency_id=tenant_a.agency_id,
+        url="https://receiver.example.test/hook",
+        signing_secret=service.generate_signing_secret(),
+    )
+    delivery = WebhookDelivery(
+        id=uuid.uuid4(),
+        agency_id=tenant_a.agency_id,
+        event=WebhookEvent.evv_transmission_acknowledged,
+        payload={"evv_record_id": str(uuid.uuid4())},
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        result = await webhook_delivery._deliver_one(http, delivery, subscription)
+        assert result == (True, 202, None)
+
+
+async def test_receiver_total_deadline_and_error_redaction(
+    tenant_a: TenantFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+
+    from careos.workers import webhook_delivery
+
+    subscription = WebhookSubscription(
+        agency_id=tenant_a.agency_id,
+        url="https://receiver.example.test/hook",
+        signing_secret=service.generate_signing_secret(),
+    )
+    delivery = WebhookDelivery(
+        id=uuid.uuid4(),
+        agency_id=tenant_a.agency_id,
+        event=WebhookEvent.evv_transmission_acknowledged,
+        payload={"evv_record_id": str(uuid.uuid4())},
+    )
+
+    async def slow(_request):
+        await asyncio.sleep(1)
+        return httpx.Response(200)
+
+    monkeypatch.setattr(webhook_delivery, "DELIVERY_TIMEOUT_SECONDS", 0.05)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(slow)) as http:
+        outcome = await webhook_delivery._deliver_one(http, delivery, subscription)
+    assert outcome == (False, None, "TimeoutError")
+
+    async def broken(request):
+        raise httpx.ConnectError("synthetic confidential URL fragment", request=request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(broken)) as http:
+        outcome = await webhook_delivery._deliver_one(http, delivery, subscription)
+    assert outcome == (False, None, "ConnectError")
