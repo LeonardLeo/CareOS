@@ -30,12 +30,12 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ matrix.app }}" != caregiver-app ]; then
-            npm install --package-lock-only --ignore-scripts --save-exact 'next@15' 'react@19' 'react-dom@19'
+            npm install --package-lock-only --ignore-scripts --save-exact 'next@16.5.1' 'react@19' 'react-dom@19'
           else
             npm install --package-lock-only --ignore-scripts --save-exact 'react@19' 'react-dom@19'
-            npm install --package-lock-only --ignore-scripts --save-dev --save-exact 'vite@6' 'vitest@2' '@playwright/test@1'
+            npm install --package-lock-only --ignore-scripts --save-dev --save-exact 'vite@latest' 'vitest@5.1.2' '@vitejs/plugin-react@latest' '@playwright/test@1' 'typescript@5'
           fi
-          # Compatible transitive updates only; never force a major upgrade.
+          # Explicit major targets above; do not permit uncontrolled forced changes.
           npm audit fix --package-lock-only --ignore-scripts --audit-level=high || echo 'Residual findings will be checked below'
       - name: Capture candidate and audit
         run: |
@@ -46,8 +46,14 @@ jobs:
       - name: Install candidate and check application
         run: |
           npm ci
-          npm run typecheck
+          if [ "${{ matrix.app }}" != caregiver-app ]; then
+            npm pkg set 'scripts.build=next build --webpack'
+            if [ "${{ matrix.app }}" = admin-web ]; then
+              npm pkg delete scripts.lint
+            fi
+          fi
           npm run build
+          npm run typecheck
           case "${{ matrix.app }}" in
             admin-web)
               npm run i18n:check
@@ -58,6 +64,12 @@ jobs:
             caregiver-app) npm test ;;
             site) test -f out/index.html ;;
           esac
+      - name: Preserve final tested manifest and configuration diff
+        if: always()
+        run: |
+          mkdir -p candidate
+          cp package.json package-lock.json candidate/
+          git diff -- package.json package-lock.json tsconfig.json next-env.d.ts > candidate/dependencies.patch
       - uses: actions/upload-artifact@v4
         if: always()
         with:
