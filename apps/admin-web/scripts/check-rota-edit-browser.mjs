@@ -24,6 +24,13 @@ try{
   await fit();await shot("selection");
   await page.getByRole("button",{name:"Review selected visits (1/50)"}).click();
   await page.getByRole("heading",{name:"Review exact changes"}).waitFor();
+  assert.equal(await page.getByRole("heading",{name:"Select visits to edit"}).count(),0);
+  await page.getByRole("button",{name:"Edit selection"}).click();
+  assert.equal(await open.getByRole("checkbox").isChecked(),true);
+  assert.equal(await open.getByLabel(/Shift by minutes/).inputValue(),"120");
+  assert.equal(await page.getByLabel("Reason for changes").inputValue(),"Synthetic browser rescheduling.");
+  await page.getByRole("button",{name:"Review selected visits (1/50)"}).click();
+  await page.getByRole("heading",{name:"Review exact changes"}).waitFor();
   await page.setViewportSize({width:390,height:844});
   await fit();await shot("review-mobile");
   await page.getByLabel(/I reviewed all changes/).check();

@@ -692,3 +692,14 @@ prototype is implemented separately from existing external digest observations.
 See SYNTHETIC_EVIDENCE_VAULT.md for exact controls, API, migration assessment
 and production restrictions. No real clinical upload/download, referral or
 accepted EVV effect is authorized. New tests and combined CI remain required.
+
+
+Visual inspection of artifact 16700617150 (run 49172905056) covered five
+actual bulk-edit screenshots: desktop selection, mobile move review and
+receipt, mobile caregiver replacement review and receipt. At 390 px the
+review documents measured 2007 and 2104 px in height; the duplication of
+selection controls above the reviewed changes was the primary usability
+issue. The next revision renders only the review once prepared, retaining
+the selection and reason in mounted state behind an Edit selection action.
+The new confirmation remains explicit and a revision clears the old preview.
+Fresh screenshots and regression verification are required for this change.

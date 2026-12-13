@@ -102,7 +102,7 @@ export function RotaEditWorkspace({plan,items,zone,locale,canWrite,receiptUrl,re
     finally{active.current=false;setBusy(false);}
   }
   return <>
-    <Card title={tr("Select visits to edit","Seleccione las visitas a editar")}>
+    {!preview&&!receipt&&<Card title={tr("Select visits to edit","Seleccione las visitas a editar")}>
       <p className="small muted">{replacementMode?tr("Replace caregivers on future assigned visits. Times remain unchanged, and the new caregiver must confirm. Confirmed availability and compliance checks are required.","Reemplace cuidadores en visitas futuras asignadas. Las horas no cambian y el nuevo cuidador debe confirmar. Se requieren disponibilidad confirmada y controles de cumplimiento."):tr("Only future unassigned visits may be changed. Moving a visit cancels the original and creates an unassigned replacement of the same duration. Offsets are elapsed minutes, not wall-clock arithmetic.","Solo se pueden cambiar visitas futuras sin asignar. Mover una visita cancela la original y crea otra sin asignar de igual duración. Los cambios son minutos transcurridos, no horas locales.")}</p>
       {!items.length&&<InfoNote title={tr("No persisted visits in this window.","No hay visitas guardadas en este período.")}/>}
       <fieldset disabled={locked||!canWrite} style={{border:0,padding:0,margin:0,minWidth:0}} className="stack">
@@ -137,10 +137,15 @@ export function RotaEditWorkspace({plan,items,zone,locale,canWrite,receiptUrl,re
         <button type="button" className="button" disabled={!count||!rationale.trim()||locked} onClick={review}>{tr("Review selected visits","Revisar visitas seleccionadas")} ({count}/50)</button>
       </fieldset>
       {!canWrite&&<InfoNote title={tr("Read-only access","Acceso de solo lectura")}/>}
-      {error&&<ErrorNote title={tr("Edit not completed","Cambio no completado")} detail={error}/>}
-      {busy&&<p role="status">{tr("Processing…","Procesando…")}</p>}
-    </Card>
+    </Card>}
+    {error&&<ErrorNote title={tr("Edit not completed","Cambio no completado")} detail={error}/>}
+    {busy&&<p role="status">{tr("Processing…","Procesando…")}</p>}
     {preview&&!receipt&&<Card title={tr("Review exact changes","Revise los cambios exactos")}>
+      <div className="stack">
+        <p className="small muted">{preview.items.length} {tr("selected visits","visitas seleccionadas")}</p>
+        <p>{tr("Reason for changes","Motivo de los cambios")}: {reviewed?.rationale}</p>
+        <button type="button" className="button button--secondary" disabled={busy} onClick={invalidate}>{tr("Edit selection","Editar selección")}</button>
+      </div>
       {preview.items.map(item=><div className="suggestion" key={item.visit_id}>
         <p>{show(item.start)} – {show(item.end)}</p>
         <strong>{item.replacement_caregiver_id?name(item.caregiver_id)+" → "+name(item.replacement_caregiver_id):item.replacement_start&&item.replacement_end?show(item.replacement_start)+" – "+show(item.replacement_end):tr("Cancel without replacement","Cancelar sin reemplazo")}</strong>
