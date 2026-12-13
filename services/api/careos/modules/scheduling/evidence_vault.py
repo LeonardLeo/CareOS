@@ -41,9 +41,7 @@ def key() -> bytes:
     ):
         raise NotFoundError("Synthetic evidence vault is disabled")
     try:
-        value = base64.b64decode(
-            os.environ.get("CAREOS_SYNTHETIC_EVIDENCE_KEY", ""), validate=True
-        )
+        value = base64.b64decode(os.environ.get("CAREOS_SYNTHETIC_EVIDENCE_KEY", ""), validate=True)
     except (ValueError, binascii.Error) as exc:
         raise ConflictError("Synthetic evidence key is not configured") from exc
     if len(value) != 32:

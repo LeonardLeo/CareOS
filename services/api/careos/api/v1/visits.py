@@ -842,9 +842,7 @@ async def verify_synthetic_evidence(
     principal: Principal = Depends(requires(Role.owner_admin, Role.clinical_supervisor)),
     session: AsyncSession = Depends(db_session),
 ) -> schemas.SyntheticEvidenceVerification:
-    result = await evidence_vault.verify(
-        session, principal, case_id, copy_id, evidence_vault.key()
-    )
+    result = await evidence_vault.verify(session, principal, case_id, copy_id, evidence_vault.key())
     return schemas.SyntheticEvidenceVerification.model_validate(result)
 
 
