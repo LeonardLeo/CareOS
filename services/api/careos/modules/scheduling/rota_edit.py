@@ -17,7 +17,7 @@ from careos.core.errors import ConflictError, NotFoundError, ValidationError
 from careos.core.idempotency import hash_request
 from careos.core.security import Principal
 from careos.modules.audit.models import AuditLog
-from careos.modules.scheduling import rota_assignment
+from careos.modules.scheduling import rota_assignment, service
 from careos.modules.scheduling.models import CarePlan, EVVRecord, ScheduledVisit, VisitStatus
 from careos.modules.scheduling.recurrence_time import plan_timezone, resolve_wall_time
 
@@ -152,6 +152,14 @@ async def _snapshot(
                 blocker = blocker or "outside_plan"
             if start == visit.scheduled_start:
                 blocker = blocker or "same_start"
+            if blocker is None and plan.visit_frequency_rule.get("rrule"):
+                occurrences = service._materialize_occurrences(
+                    plan.visit_frequency_rule,
+                    service.GenerationWindow(local_day, local_day),
+                    plan.effective_start,
+                )
+                if start in occurrences:
+                    blocker = "recurrence_slot"
             targets.append((visit.id, start, end))
         items.append(
             {
@@ -331,7 +339,27 @@ async def apply(
             },
         )
         replacements.append({"visit_id": str(visit.id), "replacement_visit_id": replacement_id})
-    state = {"request": payload, "snapshot": view, "changes": replacements}
+    last = (
+        await session.execute(
+            select(AuditLog)
+            .where(
+                AuditLog.agency_id == principal.agency_id,
+                AuditLog.entity_type == ENTITY,
+                AuditLog.entity_id == plan_id,
+                AuditLog.action == AuditAction.rota_edit_applied.value,
+            )
+            .order_by(AuditLog.after_state["sequence"].as_integer().desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    sequence = (last.after_state or {}).get("sequence", 0) + 1 if last else 1
+    state = {
+        "request": payload,
+        "snapshot": view,
+        "changes": replacements,
+        "sequence": sequence,
+        "actor_user_id": str(principal.user_id),
+    }
     entry = await record_audit(
         session,
         principal=principal,
@@ -342,3 +370,45 @@ async def apply(
         after_state=state,
     )
     return {"batch_id": str(entry.id), **state}
+
+
+async def history(
+    session: AsyncSession,
+    principal: Principal,
+    plan_id: uuid.UUID,
+    before_sequence: int | None,
+    limit: int,
+) -> dict[str, Any]:
+    rota_assignment._permit(principal, write=False)
+    await rota_assignment._plan(session, principal, plan_id, lock=False)
+    query = select(AuditLog).where(
+        AuditLog.agency_id == principal.agency_id,
+        AuditLog.entity_type == ENTITY,
+        AuditLog.entity_id == plan_id,
+        AuditLog.action == AuditAction.rota_edit_applied.value,
+    )
+    if before_sequence is not None:
+        query = query.where(AuditLog.after_state["sequence"].as_integer() < before_sequence)
+    entries = list(
+        (
+            await session.execute(
+                query.order_by(AuditLog.after_state["sequence"].as_integer().desc()).limit(
+                    limit + 1
+                )
+            )
+        ).scalars()
+    )
+    items = [
+        {
+            "batch_id": str(entry.id),
+            "sequence": (entry.after_state or {})["sequence"],
+            "recorded_at": entry.occurred_at,
+            "count": len((entry.after_state or {})["changes"]),
+        }
+        for entry in entries[:limit]
+    ]
+    await _audit_read(session, principal, plan_id)
+    return {
+        "items": items,
+        "next_before_sequence": items[-1]["sequence"] if len(entries) > limit else None,
+    }

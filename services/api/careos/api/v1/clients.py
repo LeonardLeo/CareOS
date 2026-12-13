@@ -314,7 +314,9 @@ async def rota_assignment_batch(
     return schemas.RotaBatchDetail.model_validate(result)
 
 
-@router.get("/care-plans/{care_plan_id}/rota-edit-candidates")
+@router.get(
+    "/care-plans/{care_plan_id}/rota-edit-candidates", response_model=schemas.RotaEditCandidates
+)
 async def rota_edit_candidates(
     care_plan_id: uuid.UUID,
     window_start: date,
@@ -327,7 +329,9 @@ async def rota_edit_candidates(
     return await rota_edit.candidates(session, principal, care_plan_id, window_start, window_end)
 
 
-@router.post("/care-plans/{care_plan_id}/rota-edit-preview")
+@router.post(
+    "/care-plans/{care_plan_id}/rota-edit-preview", response_model=schemas.RotaEditPreview
+)
 async def preview_rota_edit(
     care_plan_id: uuid.UUID,
     payload: schemas.RotaEditRequest,
@@ -341,7 +345,11 @@ async def preview_rota_edit(
     )
 
 
-@router.post("/care-plans/{care_plan_id}/rota-edit-apply", status_code=201)
+@router.post(
+    "/care-plans/{care_plan_id}/rota-edit-apply",
+    status_code=201,
+    response_model=schemas.RotaEditReceipt,
+)
 async def apply_rota_edit(
     care_plan_id: uuid.UUID,
     payload: schemas.RotaEditApply,
@@ -351,7 +359,23 @@ async def apply_rota_edit(
     return await rota_edit.apply(session, principal, care_plan_id, payload.model_dump(mode="json"))
 
 
-@router.get("/care-plans/{care_plan_id}/rota-edit-batches/{batch_id}")
+@router.get("/care-plans/{care_plan_id}/rota-edit-batches", response_model=schemas.RotaEditHistory)
+async def rota_edit_history(
+    care_plan_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+    before_sequence: int | None = Query(default=None, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+):
+    return await rota_edit.history(session, principal, care_plan_id, before_sequence, limit)
+
+
+@router.get(
+    "/care-plans/{care_plan_id}/rota-edit-batches/{batch_id}",
+    response_model=schemas.RotaEditReceipt,
+)
 async def rota_edit_receipt(
     care_plan_id: uuid.UUID,
     batch_id: uuid.UUID,

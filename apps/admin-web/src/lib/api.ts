@@ -803,6 +803,37 @@ export interface RotaBatchSummary extends RotaAssignmentReceipt {
 export interface RotaBatchDetail extends RotaBatchSummary {
   snapshot:RotaAssignmentPreview;
 }
+export interface RotaEditCandidate {
+  visit_id: string;
+  start: string;
+  end: string;
+  status: string;
+  updated_at: string;
+  caregiver_id: string | null;
+  blocked: string | null;
+}
+export interface RotaEditRequest {
+  edits: {visit_id:string;replacement_start:string|null}[];
+  rationale: string;
+}
+export interface RotaEditPreview {
+  snapshot_token: string;
+  timezone: string;
+  items: (RotaEditCandidate & {replacement_start:string|null;replacement_end:string|null})[];
+  can_apply: boolean;
+}
+export interface RotaEditReceipt {
+  batch_id: string;
+  sequence: number;
+  actor_user_id: string;
+  request: RotaEditRequest;
+  snapshot: RotaEditPreview;
+  changes: {visit_id:string;replacement_visit_id:string|null}[];
+}
+export interface RotaEditHistory {
+  items: {batch_id:string;sequence:number;recorded_at:string;count:number}[];
+  next_before_sequence: number|null;
+}
 export interface CarePlan {
   id: string;
   client_id: string;
@@ -1093,6 +1124,12 @@ export const api = {
   createCarePlan: (token: string, clientId: string, body: Record<string, unknown>) =>
     apiFetch<CarePlan>(`/v1/clients/${clientId}/care-plans`, { token, method: "POST", body }),
 
+  rotaEditCandidates: (token:string,id:string,start:string,end:string) =>
+    apiFetch<{timezone:string;items:RotaEditCandidate[]}>(`/v1/care-plans/${id}/rota-edit-candidates?${new URLSearchParams({window_start:start,window_end:end})}`,{token}),
+  rotaEditHistory: (token:string,id:string,before?:string) =>
+    apiFetch<RotaEditHistory>(`/v1/care-plans/${id}/rota-edit-batches${before?"?before_sequence="+encodeURIComponent(before):""}`,{token}),
+  rotaEditReceipt: (token:string,id:string,batch:string) =>
+    apiFetch<RotaEditReceipt>(`/v1/care-plans/${id}/rota-edit-batches/${batch}`,{token}),
   rotaTemplate: (token:string,id:string) =>
     apiFetch<RotaTemplate|null>(`/v1/care-plans/${id}/rota-template`,{token}),
   saveRotaTemplate: (token:string,id:string,body:RotaTemplateRequest) =>

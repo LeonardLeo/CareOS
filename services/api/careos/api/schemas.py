@@ -385,6 +385,59 @@ class RotaEditApply(RotaEditRequest):
     acknowledge_cancellation: Literal[True]
 
 
+class RotaEditCandidate(BaseModel):
+    visit_id: uuid.UUID
+    start: AwareDatetime
+    end: AwareDatetime
+    status: str
+    updated_at: AwareDatetime
+    caregiver_id: uuid.UUID | None
+    blocked: str | None
+
+
+class RotaEditCandidates(BaseModel):
+    timezone: str
+    items: list[RotaEditCandidate]
+
+
+class RotaEditPreviewItem(RotaEditCandidate):
+    replacement_start: AwareDatetime | None
+    replacement_end: AwareDatetime | None
+
+
+class RotaEditPreview(BaseModel):
+    snapshot_token: str
+    timezone: str
+    items: list[RotaEditPreviewItem]
+    can_apply: bool
+
+
+class RotaEditChange(BaseModel):
+    visit_id: uuid.UUID
+    replacement_visit_id: uuid.UUID | None
+
+
+class RotaEditReceipt(BaseModel):
+    batch_id: uuid.UUID
+    request: RotaEditApply
+    snapshot: RotaEditPreview
+    changes: list[RotaEditChange]
+    sequence: int
+    actor_user_id: uuid.UUID
+
+
+class RotaEditSummary(BaseModel):
+    batch_id: uuid.UUID
+    sequence: int
+    recorded_at: AwareDatetime
+    count: int
+
+
+class RotaEditHistory(BaseModel):
+    items: list[RotaEditSummary]
+    next_before_sequence: int | None
+
+
 class GenerationPreviewItem(BaseModel):
     start: datetime
     end: datetime
