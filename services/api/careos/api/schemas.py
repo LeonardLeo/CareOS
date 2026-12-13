@@ -1512,13 +1512,14 @@ class WebhookSubscriptionUpdate(BaseModel):
 
     @model_validator(mode="after")
     def reviewed_status_change(self) -> WebhookSubscriptionUpdate:
-        if self.expected_status is not None or self.expected_consecutive_failures is not None:
-            if (
-                self.status is None
-                or self.expected_status is None
-                or self.expected_consecutive_failures is None
-            ):
-                raise ValueError("Reviewed status changes require both expected state fields")
+        reviewed = self.expected_status is not None
+        reviewed = reviewed or self.expected_consecutive_failures is not None
+        if reviewed and (
+            self.status is None
+            or self.expected_status is None
+            or self.expected_consecutive_failures is None
+        ):
+            raise ValueError("Reviewed status changes require both expected state fields")
         return self
 
 

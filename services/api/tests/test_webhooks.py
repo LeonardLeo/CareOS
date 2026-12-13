@@ -299,9 +299,7 @@ def test_production_refuses_a_private_or_loopback_url(monkeypatch) -> None:
         monkeypatch.setattr(
             socket,
             "getaddrinfo",
-            lambda *args, **kwargs: [
-                (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 0))
-            ],
+            lambda *args, **kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 0))],
         )
         assert service.validate_subscription_url("https://receiver.example.com/hook")
     finally:
