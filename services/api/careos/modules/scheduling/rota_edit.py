@@ -54,9 +54,7 @@ def _blocked(visit: ScheduledVisit, evv: set[uuid.UUID], now: datetime) -> str |
     return None
 
 
-def _replacement_blocked(
-    visit: ScheduledVisit, evv: set[uuid.UUID], now: datetime
-) -> str | None:
+def _replacement_blocked(visit: ScheduledVisit, evv: set[uuid.UUID], now: datetime) -> str | None:
     if visit.id in evv:
         return "recorded_evv"
     if visit.status not in {VisitStatus.assigned, VisitStatus.confirmed}:
@@ -171,7 +169,10 @@ async def _snapshot(
         visit = visits[uuid.UUID(edit["visit_id"])]
         blocker = _blocked(visit, evv, now)
         raw = edit["replacement_start"]
-        start = datetime.fromisoformat(raw).astimezone(UTC) if raw else None
+        try:
+            start = datetime.fromisoformat(raw).astimezone(UTC) if raw else None
+        except (ValueError, OverflowError) as exc:
+            raise ValidationError("Replacement outside supported date range") from exc
         end = None
         if start is not None:
             if abs(start - visit.scheduled_start) > timedelta(days=31):
@@ -466,10 +467,8 @@ async def apply(
                 ],
             }
 
-        if (
-            previous.actor_user_id != principal.user_id
-            or without_nulls(recorded) != without_nulls(payload)
-        ):
+        same_request = without_nulls(recorded) == without_nulls(payload)
+        if previous.actor_user_id != principal.user_id or not same_request:
             raise ConflictError("Rota edit request reference already used")
         return {"batch_id": str(previous.id), **state}
     await rota_assignment._lock_client(session, principal, plan)
