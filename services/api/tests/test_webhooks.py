@@ -748,3 +748,153 @@ async def test_receiver_total_deadline_and_error_redaction(
     async with httpx.AsyncClient(transport=httpx.MockTransport(broken)) as http:
         outcome = await webhook_delivery._deliver_one(http, delivery, subscription)
     assert outcome == (False, None, "ConnectError")
+
+
+async def test_reviewed_requeue_preserves_identity_and_prior_attempts(
+    client, tenant_a: TenantFixture, tenant_b: TenantFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from careos.core.audit import AuditAction
+    from careos.modules.audit.models import AuditLog
+    from careos.workers import webhook_delivery
+
+    created = await _subscribe(client, tenant_a)
+    async with tenant_session(tenant_a.agency_id) as session:
+        queued = await service.enqueue(
+            session,
+            agency_id=tenant_a.agency_id,
+            event=WebhookEvent.evv_transmission_acknowledged,
+            payload={"evv_record_id": str(uuid.uuid4())},
+        )
+        delivery = queued[0]
+        await session.flush()
+        delivery_id = delivery.id
+        payload = dict(delivery.payload)
+        delivery.status = DeliveryStatus.abandoned
+        delivery.attempts = service.MAX_ATTEMPTS
+        delivery.next_attempt_at = None
+        last = datetime.now(UTC)
+        delivery.last_attempt_at = last
+        delivery.last_response_status = 503
+    base = f"/v1/webhooks/{created['id']}/deliveries"
+    url = f"{base}/{delivery_id}/requeue"
+    headers = tenant_a.headers()
+    request = {
+        "request_reference": str(uuid.uuid4()),
+        "expected_attempts": service.MAX_ATTEMPTS,
+        "expected_last_attempt_at": last.isoformat(),
+        "rationale": "Synthetic receiver repaired; deduplication confirmed.",
+        "duplicate_delivery_acknowledged": True,
+    }
+    filtered = await client.get(base, headers=headers, params={"status": "abandoned"})
+    assert filtered.status_code == 200 and len(filtered.json()) == 1
+    assert (await client.post(url, headers=tenant_b.headers(), json=request)).status_code == 404
+    denied = await client.post(url, headers=tenant_a.headers(Role.auditor), json=request)
+    assert denied.status_code == 403
+    stale = await client.post(url, headers=headers, json={**request, "expected_attempts": 99})
+    assert stale.status_code == 409
+    first, retry = await asyncio.gather(
+        client.post(url, headers=headers, json=request),
+        client.post(url, headers=headers, json=request),
+    )
+    assert first.status_code == retry.status_code == 201, first.text
+    assert first.json() == retry.json()
+    assert first.json()["delivery_id"] == str(delivery_id)
+    assert first.json()["previous_attempts"] == service.MAX_ATTEMPTS
+    async with tenant_session(tenant_a.agency_id) as session:
+        delivery = await session.get(WebhookDelivery, delivery_id)
+        assert delivery is not None
+        assert delivery.payload == payload and delivery.attempts == 0
+        assert delivery.status is DeliveryStatus.pending
+        audit = (
+            await session.execute(
+                select(AuditLog).where(AuditLog.action == AuditAction.webhook_delivery_requeued.value)
+            )
+        ).scalar_one()
+        assert audit.before_state["attempts"] == service.MAX_ATTEMPTS
+        assert audit.before_state["last_response_status"] == 503
+
+    async def deliver(_client, row, _subscription):
+        assert row.id == delivery_id and row.payload == payload
+        return True, 204, None
+
+    monkeypatch.setattr(webhook_delivery, "_deliver_one", deliver)
+    run = await webhook_delivery.drain_agency(tenant_a.agency_id)
+    assert run.delivered == 1
+    replay = await client.post(url, headers=headers, json=request)
+    assert replay.json() == first.json()
+    different = {**request, "request_reference": str(uuid.uuid4())}
+    assert (await client.post(url, headers=headers, json=different)).status_code == 409
+
+
+async def test_manual_recovery_requires_active_subscription_and_recent_exhaustion(
+    client, tenant_a: TenantFixture
+) -> None:
+    created = await _subscribe(client, tenant_a)
+    async with tenant_session(tenant_a.agency_id) as session:
+        delivery = (
+            await service.enqueue(
+                session,
+                agency_id=tenant_a.agency_id,
+                event=WebhookEvent.evv_transmission_acknowledged,
+                payload={"evv_record_id": str(uuid.uuid4())},
+            )
+        )[0]
+        await session.flush()
+        delivery_id = delivery.id
+        delivery.status = DeliveryStatus.abandoned
+        delivery.attempts = service.MAX_ATTEMPTS
+        delivery.next_attempt_at = None
+        last = datetime.now(UTC)
+        delivery.last_attempt_at = last
+    base = f"/v1/webhooks/{created['id']}"
+    url = f"{base}/deliveries/{delivery_id}/requeue"
+    headers = tenant_a.headers()
+    request = {
+        "request_reference": str(uuid.uuid4()),
+        "expected_attempts": service.MAX_ATTEMPTS,
+        "expected_last_attempt_at": last.isoformat(),
+        "rationale": "Synthetic review.",
+        "duplicate_delivery_acknowledged": True,
+    }
+    paused = await client.patch(base, headers=headers, json={"status": "paused"})
+    assert paused.status_code == 200
+    assert (await client.post(url, headers=headers, json=request)).status_code == 409
+    resumed = await client.patch(base, headers=headers, json={"status": "active"})
+    assert resumed.status_code == 200
+    async with tenant_session(tenant_a.agency_id) as session:
+        delivery = await session.get(WebhookDelivery, delivery_id)
+        assert delivery is not None
+        delivery.created_at = last - timedelta(days=8)
+    assert (await client.post(url, headers=headers, json=request)).status_code == 409
+
+
+async def test_removing_event_subscription_stops_previously_queued_delivery(
+    client, tenant_a: TenantFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from careos.workers import webhook_delivery
+
+    created = await _subscribe(client, tenant_a)
+    async with tenant_session(tenant_a.agency_id) as session:
+        await service.enqueue(
+            session,
+            agency_id=tenant_a.agency_id,
+            event=WebhookEvent.evv_transmission_acknowledged,
+            payload={"evv_record_id": str(uuid.uuid4())},
+        )
+    changed = await client.patch(
+        f"/v1/webhooks/{created['id']}",
+        headers=tenant_a.headers(),
+        json={"events": [WebhookEvent.credential_expiring_soon.value]},
+    )
+    assert changed.status_code == 200
+
+    async def must_not_send(*args):
+        raise AssertionError("Removed event must not be delivered")
+
+    monkeypatch.setattr(webhook_delivery, "_deliver_one", must_not_send)
+    result = await webhook_delivery.drain_agency(tenant_a.agency_id)
+    assert result.attempted == 0 and result.abandoned == 1
+    async with tenant_session(tenant_a.agency_id) as session:
+        delivery = (await session.execute(select(WebhookDelivery))).scalars().one()
+        assert delivery.next_attempt_at is None
+        assert delivery.status is DeliveryStatus.abandoned

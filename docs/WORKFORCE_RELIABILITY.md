@@ -703,3 +703,35 @@ issue. The next revision renders only the review once prepared, retaining
 the selection and reason in mounted state behind an Edit selection action.
 The new confirmation remains explicit and a revision clears the old preview.
 Fresh screenshots and regression verification are required for this change.
+
+
+## Verified synthetic evidence and mobile review checkpoint
+
+Run 49173746210 completed 636 backend tests, tenant isolation, browser workflows,
+dependency/security scans and builds; two formatting diagnostics corrected
+subsequently. Migration approval remains outstanding. Artifact 16701636226
+confirmed review height reductions at 390px width: move 2007 to 1337px, caregiver
+replacement 2104 to 1327px. The new selection-edit round trip passed.
+
+## Webhook delivery reliability and recovery (candidate)
+
+The worker commits each delivery outcome independently and has a 90-second
+drain budget and 10-second total receiver deadline. It does not read response
+bodies, follow redirects or use implicit environment proxies. Exception text
+is not persisted. Subscription locking serializes disable/pause and delivery
+outcomes, and removed event subscriptions no longer receive queued events.
+At-least-once semantics remain: an interruption after remote acceptance but
+before local commit can still require receiver deduplication.
+DNS preflight is not connection pinning; production egress restrictions and
+independent SSRF review remain necessary.
+
+Owner/admin can explicitly requeue a recently exhausted delivery once, using
+expected attempt count/time, reason, and duplicate-risk acknowledgement. Same
+delivery ID and payload; previous attempt count and last HTTP status are retained
+in immutable audit. Requires an active subscribed destination and age <=7
+days. No inline network request, no automatic reactivation or replay of a
+delivered event. Exact same-actor retry returns the original receipt.
+
+Financial prototype remains offline and synthetic. See
+FINANCIAL_RECONCILIATION_LAB.md. No real billing model integration without
+the mandated certified coding/billing consultant review.

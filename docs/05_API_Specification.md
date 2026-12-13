@@ -425,3 +425,16 @@ The 90-day floor exists because agency operations depend on integration stabilit
 
 Clock-in and clock-out are legally time-sensitive and are never throttled. They are protected by
 abuse-detection heuristics instead, such as anomalous volume from a single device.
+
+
+### Reviewed webhook recovery
+
+`POST /webhooks/{subscription_id}/deliveries/{delivery_id}/requeue` —
+owner/admin only. Request: request_reference UUID, expected_attempts,
+expected_last_attempt_at, rationale, duplicate_delivery_acknowledged:true.
+Only an exhausted, abandoned delivery created within seven days on an active
+subscription still subscribed to its event may be requeued. One manual
+cycle per original delivery. Previous attempt metadata is audited, delivery
+ID and payload remain unchanged, and exact same-actor retry returns the
+immutable receipt. The worker attempts delivery separately; a queued receipt
+does not mean remote acceptance. Delivery list supports optional status filter.
