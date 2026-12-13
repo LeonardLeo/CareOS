@@ -169,8 +169,26 @@ test("reloading while offline still shows the day, from cache", async ({ page, c
   await signIn(page);
   await expect(page.getByText(seeded.clientName)).toBeVisible();
 
+  // A cold start is promised after the complete shell has installed. Check
+  // actual cache contents, not a sleep or a mocked response.
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  const assets = await page.evaluate(async () => {
+    const keys = (await caches.keys()).filter((key) => key.startsWith("careos-caregiver-shell-"));
+    const cache = await caches.open(keys[0]!);
+    return (await cache.keys()).map((request) => new URL(request.url).pathname);
+  });
+  expect(assets).toContain("/index.html");
+  expect(assets.some((path) => path.endsWith(".js"))).toBe(true);
+  expect(assets.some((path) => path.endsWith(".css"))).toBe(true);
+  // This unrelated cache must survive worker activation and must not be used
+  // to satisfy requests for paths outside the public shell.
+  await page.evaluate(async () => {
+    const unrelated = await caches.open("unrelated-app-test");
+    await unrelated.put("/not-in-shell", new Response("not a shell asset"));
+  });
   await context.setOffline(true);
-  await page.reload();
+  const response = await page.reload();
+  expect(response?.status()).toBe(200);
 
   // The service worker serves the shell and IndexedDB serves the schedule, so a cold start with
   // no signal opens onto a usable day rather than an error page.
