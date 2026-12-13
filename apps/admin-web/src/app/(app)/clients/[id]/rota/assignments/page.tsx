@@ -29,13 +29,14 @@ export default async function RecurringAssignments({params,searchParams}:{
   const today=new Date().toISOString().slice(0,10);
   const next=new Date(Date.now()+7*86400000).toISOString().slice(0,10);
   const start=q.window_start??today,end=q.window_end??next;
-  const time=new Intl.DateTimeFormat(locale==="es"?"es-ES":"en-GB",{dateStyle:"medium",timeStyle:"short",timeZone:"UTC"});
-  const fmt=(v:string)=>time.format(new Date(v))+" UTC";
   const canWrite=["owner_admin","scheduler"].includes(session.role);
   try {
     const [client,plans,caregivers]=await Promise.all([api.client(session.token,id),api.carePlans(session.token,id),api.caregivers(session.token)]);
     const plan=plans.find(p=>p.id===q.plan)??(!q.plan?plans[0]:undefined);
     if(!plan)return <ErrorNote title={t("rotaSelectPlan")}/>;
+    const zone=String(plan.visit_frequency_rule?.timezone??"UTC");
+    const time=new Intl.DateTimeFormat(locale==="es"?"es-ES":"en-GB",{year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:zone,timeZoneName:"short"});
+    const fmt=(v:string)=>time.format(new Date(v));
     const names=new Map(caregivers.map(c=>[c.id,c.legal_name]));
     const name=(value:string|null)=>value?(names.get(value)??value):t("assignmentTemplateBlank");
     const current=await api.rotaTemplate(session.token,plan.id);
@@ -77,7 +78,7 @@ export default async function RecurringAssignments({params,searchParams}:{
     const preference=new Map(current?.template.rules.map(r=>[r.weekday,r.caregiver_id])??[]);
     return <>
       <header className="page-header">
-        <div><h1 className="page-title">{t("assignmentTemplateTitle")}</h1><p className="page-subtitle">{client.legal_name} · {t("assignmentTemplateIntro")}</p></div>
+        <div><h1 className="page-title">{t("assignmentTemplateTitle")}</h1><p className="page-subtitle">{client.legal_name} · {t("assignmentTemplateIntro")} · {zone}</p></div>
         <Link className="button button--secondary" href={`/clients/${id}/rota?${query}`}>{t("assignmentTemplateBack")}</Link>
       </header>
       {q.version&&/^\d+$/.test(q.version)&&<div role="status" className="notice"><SeverityBadge severity="good">{t("assignmentTemplateSaved")}</SeverityBadge><span>{t("assignmentTemplateVersion")} {q.version}</span></div>}
@@ -96,8 +97,8 @@ export default async function RecurringAssignments({params,searchParams}:{
             <input type="hidden" name="request_reference" value={randomUUID()}/><input type="hidden" name="expected_version" value={current?.version??0}/>
             <input type="hidden" name="window_start" value={start}/><input type="hidden" name="window_end" value={end}/>
             <div className="rota-fields">
-              <div><label className="field__label" htmlFor="template-start">{t("from")} (UTC)</label><input className="field__input" name="effective_start" id="template-start" type="date" required defaultValue={savedStart} min={plan.effective_start} max={plan.effective_end??undefined}/></div>
-              <div><label className="field__label" htmlFor="template-end">{t("to")} (UTC)</label><input className="field__input" name="effective_end" id="template-end" type="date" required defaultValue={savedEnd} min={plan.effective_start} max={plan.effective_end??undefined}/></div>
+              <div><label className="field__label" htmlFor="template-start">{t("from")} ({zone})</label><input className="field__input" name="effective_start" id="template-start" type="date" required defaultValue={savedStart} min={plan.effective_start} max={plan.effective_end??undefined}/></div>
+              <div><label className="field__label" htmlFor="template-end">{t("to")} ({zone})</label><input className="field__input" name="effective_end" id="template-end" type="date" required defaultValue={savedEnd} min={plan.effective_start} max={plan.effective_end??undefined}/></div>
             </div>
             <div className="rota-weekly">
               {weekdays.map((day,index)=><div className="rota-weekday" key={day}><label className="field__label" htmlFor={"weekday-"+index}>{t(day)}</label><select id={"weekday-"+index} name={"weekday_"+index} className="field__input" defaultValue={preference.get(index)??""}><option value="">{t("assignmentTemplateBlank")}</option>{caregivers.map(c=><option key={c.id} value={c.id}>{c.legal_name} · {c.employment_status}</option>)}</select></div>)}

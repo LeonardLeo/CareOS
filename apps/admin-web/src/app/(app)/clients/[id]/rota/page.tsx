@@ -29,11 +29,12 @@ export default async function RotaReview({params,searchParams}:{
   const start = q.window_start ?? today;
   const end = q.window_end ?? next;
   const duration = q.duration_minutes ?? "60";
-  const time = new Intl.DateTimeFormat(locale==="es"?"es-ES":"en-GB",{dateStyle:"medium",timeStyle:"short",timeZone:"UTC"});
-  const fmt = (value:string) => time.format(new Date(value));
   try {
     const [client,plans] = await Promise.all([api.client(session.token,id),api.carePlans(session.token,id)]);
     const plan = plans.find(p=>p.id===q.plan) ?? (!q.plan?plans[0]:undefined);
+    const zone = String(plan?.visit_frequency_rule?.timezone ?? "UTC");
+    const time = new Intl.DateTimeFormat(locale==="es"?"es-ES":"en-GB",{year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:zone,timeZoneName:"short"});
+    const fmt = (value:string) => time.format(new Date(value));
     const canGenerate = ["owner_admin","scheduler"].includes(session.role);
     let preview = null;
     let error = "";
@@ -43,7 +44,7 @@ export default async function RotaReview({params,searchParams}:{
     }
     return <>
       <header className="page-header">
-        <div><h1 className="page-title">{t("rotaTitle")}</h1><p className="page-subtitle">{client.legal_name} · {t("rotaSubtitle")}</p></div>
+        <div><h1 className="page-title">{t("rotaTitle")}</h1><p className="page-subtitle">{client.legal_name} · {t("rotaSubtitle")} · {zone}</p></div>
         <div className="suggestion__actions">
           {plan && <Link className="button" href={`${root}/assignments?${new URLSearchParams({plan:plan.id,window_start:start,window_end:end})}`}>{t("assignmentTemplateLink")}</Link>}
           <Link className="button button--secondary" href={`/clients/${id}`}>{t("rotaBack")}</Link>
@@ -81,10 +82,10 @@ export default async function RotaReview({params,searchParams}:{
               <summary><span>{t(labels[state])}</span><strong>{entries.length}</strong></summary>
               <div className="rota-occurrences">
                 {entries.map(item=><div key={item.start} className="rota-occurrence">
-                  <div><strong>{fmt(item.start)}</strong><p className="small muted">{fmt(item.end)} UTC</p></div>
+                  <div><strong>{fmt(item.start)}</strong><p className="small muted">{fmt(item.end)}</p></div>
                   <SeverityBadge severity={state==="conflict"||state==="duration_changed"?"warning":"neutral"}>{t(labels[state])}</SeverityBadge>
                   {item.existing_status && <p className="small muted">{t("rotaRecordedStatus")}: {item.existing_status}</p>}
-                  {state==="duration_changed" && item.existing_end && <p className="small">{t("rotaRecordedEnd")}: {fmt(item.existing_end)} UTC</p>}
+                  {state==="duration_changed" && item.existing_end && <p className="small">{t("rotaRecordedEnd")}: {fmt(item.existing_end)}</p>}
                   {item.overlap_count>0 && <p className="small">{t("rotaOverlapCount")}: {item.overlap_count}</p>}
                   {item.planned_overlap && <p className="small">{t("rotaPlannedOverlap")}</p>}
                 </div>)}

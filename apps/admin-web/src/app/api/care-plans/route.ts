@@ -22,6 +22,7 @@ export async function POST(request: Request) {
     visit_frequency_rule: {
       rrule: String(form.get("rrule") ?? "FREQ=DAILY;COUNT=30"),
       start_hour: Number(form.get("start_hour") ?? 9),
+      timezone: String(form.get("timezone") ?? "UTC"),
     },
     effective_start: String(form.get("effective_start") ?? ""),
     default_service_type_code: String(form.get("service_code") ?? "").trim() || null,

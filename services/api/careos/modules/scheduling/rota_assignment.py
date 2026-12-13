@@ -35,6 +35,7 @@ from careos.modules.scheduling.models import (
     ScheduledVisit,
     VisitStatus,
 )
+from careos.modules.scheduling.recurrence_time import plan_timezone, resolve_wall_time
 
 ENTITY = "care_plan_rota"
 MAX_VISITS = 100
@@ -269,8 +270,9 @@ async def _snapshot(
     state = entry.after_state or {}
     template = state["template"]
     rules = {rule["weekday"]: uuid.UUID(rule["caregiver_id"]) for rule in template["rules"]}
-    first = datetime.combine(start, datetime.min.time(), UTC)
-    last = datetime.combine(end + timedelta(days=1), datetime.min.time(), UTC)
+    zone = plan_timezone(plan.visit_frequency_rule)
+    first = resolve_wall_time(datetime.combine(start, datetime.min.time()), zone)
+    last = resolve_wall_time(datetime.combine(end + timedelta(days=1), datetime.min.time()), zone)
     query = (
         select(ScheduledVisit)
         .where(
@@ -336,7 +338,7 @@ async def _snapshot(
     items: list[dict[str, Any]] = []
     candidates: dict[uuid.UUID, list[ScheduledVisit]] = {}
     for visit in sorted(visits, key=lambda v: (v.scheduled_start, v.id)):
-        day = visit.scheduled_start.astimezone(UTC).date()
+        day = visit.scheduled_start.astimezone(zone).date()
         caregiver_id = rules.get(day.weekday())
         row: dict[str, Any] = {
             "visit_id": str(visit.id),
@@ -424,6 +426,7 @@ async def _snapshot(
             "plan_updated_at": plan.updated_at.isoformat(),
             "template_id": str(entry.id),
             "window": [start.isoformat(), end.isoformat()],
+            "timezone": zone.key,
             "items": items,
             "visits": [
                 {
@@ -471,7 +474,7 @@ async def _snapshot(
         "snapshot_token": token,
         "items": items,
         "counts": counts,
-        "timezone": "UTC",
+        "timezone": zone.key,
     }
     return view, {visit.id: visit for visit in visits}, caregivers
 

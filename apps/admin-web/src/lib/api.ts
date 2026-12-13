@@ -761,7 +761,7 @@ export interface GenerationPreview {
   items: GenerationPreviewItem[];
   counts: Record<GenerationState, number>;
   blockers: string[];
-  timezone: "UTC";
+  timezone: string;
 }
 export interface RotaTemplateRequest {
   request_reference: string;
@@ -787,7 +787,7 @@ export interface RotaAssignmentPreview {
   snapshot_token:string;
   items:{visit_id:string;start:string;end:string;caregiver_id:string|null;actual_caregiver_id:string|null;state:RotaAssignmentState;reason:string|null;conflicting_visit_id:string|null}[];
   counts:Partial<Record<RotaAssignmentState,number>>;
-  timezone:"UTC";
+  timezone:string;
 }
 export interface RotaAssignmentReceipt {
   batch_id:string;

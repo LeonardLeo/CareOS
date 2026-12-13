@@ -101,6 +101,7 @@ async def create_care_plan(
     if client is None:
         raise NotFoundError("Client not found")
 
+    scheduling_service.plan_timezone(payload.visit_frequency_rule)
     care_plan = CarePlan(
         agency_id=principal.agency_id,
         client_id=client.id,

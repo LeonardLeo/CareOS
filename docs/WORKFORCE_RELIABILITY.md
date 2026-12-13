@@ -596,3 +596,25 @@ explicitly reports Next.js 15.1.6 security vulnerability and six audit vulnerabi
 establish that JS dependencies are safe. Upgrade with regenerated lockfile and run
 full regression/security audit before operational release. No dependency change or
 claim of remediation in this increment.
+
+
+## Local recurrence and cross-plan generation review (development candidate)
+
+New plans can explicitly select an IANA timezone; absent timezone retains UTC.
+Local recurrence uses the plan's calendar and wall-clock start, converts unique
+occurrences to UTC, and rejects DST gaps and folds within the requested window.
+Durations are elapsed minutes. Local mode accepts a single plan-anchored RRULE
+and requires a reviewed preview token. Existing visits are preserved. New
+occurrences overlapping other active plans for the same client are held for
+manual review, not automatically scheduled. Generation retains plan/client locks.
+
+Recurring preference weekdays and review windows use the same plan timezone.
+Persisted timestamps and availability evidence remain absolute instants.
+Credential service-date checks, availability editing, EVV display and the
+agency-wide schedule retain UTC; local compliance policy requires separate
+review. No payer/state compliance certification is implied.
+
+Migration assessment: MIGRATION_AVAILABILITY_REVIEW.md. Independent approval
+remains outstanding. Dependency promotion 17af80f passed mandatory audits with
+zero findings for all three applications, 610 backend tests, admin/public
+builds and workforce browser. Offline reload fixes 558d11b and 6397e37 await CI.

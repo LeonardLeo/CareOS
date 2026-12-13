@@ -165,6 +165,13 @@ export default async function ClientDetailPage({
                 </p>
               </div>
 
+              <div className="field">
+                <label className="field__label" htmlFor="timezone">{t("planTimezone")}</label>
+                <select className="field__input" id="timezone" name="timezone" defaultValue="UTC">
+                  {["UTC", "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "America/Phoenix", "America/Anchorage", "Pacific/Honolulu"].map(zone => <option key={zone} value={zone}>{zone}</option>)}
+                </select>
+                <p className="small muted">{t("planTimezoneHint")}</p>
+              </div>
               <button className="button" type="submit">
                 {t("createCarePlan")}
               </button>

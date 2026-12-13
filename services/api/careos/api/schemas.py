@@ -325,7 +325,7 @@ class RotaAssignmentPreview(BaseModel):
     snapshot_token: str
     items: list[RotaAssignmentItem]
     counts: dict[str, int]
-    timezone: Literal["UTC"]
+    timezone: str
 
 
 class RotaAssignmentApply(BaseModel):
@@ -381,7 +381,7 @@ class GenerationPreview(BaseModel):
     items: list[GenerationPreviewItem]
     counts: dict[str, int]
     blockers: list[str]
-    timezone: Literal["UTC"]
+    timezone: str
 
 
 # --- Visits & EVV ---------------------------------------------------------------------

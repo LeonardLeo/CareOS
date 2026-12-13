@@ -52,6 +52,7 @@ from careos.modules.scheduling.models import (
     TransmissionStatus,
     VisitStatus,
 )
+from careos.modules.scheduling.recurrence_time import plan_timezone, resolve_wall_time
 
 #: Payer types whose visits are publicly funded, and therefore subject to the OIG/GSA
 #: exclusion gate in PRD US-1.3.2.
@@ -203,6 +204,15 @@ def _materialize_occurrences(
             details={"expected": "visit_frequency_rule.rrule (an iCalendar RRULE string)"},
         )
 
+    zone = plan_timezone(rule)
+    local = zone.key != "UTC"
+    if local and (
+        not isinstance(rrule_text, str)
+        or "\n" in rrule_text
+        or "\r" in rrule_text
+        or not rrule_text.upper().removeprefix("RRULE:").startswith("FREQ=")
+    ):
+        raise ConflictError("Local recurrence requires one RRULE anchored to the care plan")
     if window.end < window.start:
         raise ValidationError("Visit generation window ends before it starts")
     if window.end < plan_start:
@@ -214,9 +224,13 @@ def _materialize_occurrences(
         clock = datetime.min.time().replace(hour=start_hour, minute=start_minute)
         # Anchor recurrence to the care plan, not to the requested generation window.
         # Otherwise COUNT and INTERVAL silently restart whenever the scheduler changes dates.
-        dtstart = datetime.combine(plan_start, clock, tzinfo=UTC)
-        window_start = datetime.combine(max(window.start, plan_start), datetime.min.time(), UTC)
-        window_end = datetime.combine(window.end, datetime.max.time(), UTC)
+        # Local recurrence is expanded in wall-clock time before conversion to UTC.
+        recurrence_zone = None if local else UTC
+        dtstart = datetime.combine(plan_start, clock, tzinfo=recurrence_zone)
+        window_start = datetime.combine(
+            max(window.start, plan_start), datetime.min.time(), recurrence_zone
+        )
+        window_end = datetime.combine(window.end, datetime.max.time(), recurrence_zone)
         recurrence = rrulestr(rrule_text, dtstart=dtstart)
         occurrences: list[datetime] = []
         for index, occurrence in enumerate(recurrence):
@@ -229,7 +243,9 @@ def _materialize_occurrences(
                     details={"limit": MAX_SCANNED_OCCURRENCES},
                 )
             if occurrence >= window_start:
-                occurrences.append(occurrence)
+                occurrences.append(
+                    resolve_wall_time(occurrence, zone) if local else occurrence
+                )
                 if len(occurrences) > MAX_GENERATED_VISITS:
                     raise ConflictError(
                         "Recurrence rule exceeds the visit limit for a single call",
@@ -241,7 +257,7 @@ def _materialize_occurrences(
             details={"rrule": rrule_text},
         ) from exc
 
-    return occurrences
+    return sorted(occurrences)
 
 
 async def _generation_preview(
@@ -265,8 +281,10 @@ async def _generation_preview(
         if effective.start <= effective.end
         else []
     )
+    zone = plan_timezone(care_plan.visit_frequency_rule)
     duration = timedelta(minutes=duration_minutes)
     existing: list[ScheduledVisit] = []
+    other_plan_visits: list[ScheduledVisit] = []
     if starts:
         existing = list(
             (
@@ -283,7 +301,27 @@ async def _generation_preview(
                 )
             ).scalars()
         )
-    if len(existing) > 2000:
+    if starts:
+        other_plan_visits = list(
+            (
+                await session.execute(
+                    select(ScheduledVisit)
+                    .join(CarePlan, CarePlan.id == ScheduledVisit.care_plan_id)
+                    .where(
+                        ScheduledVisit.agency_id == care_plan.agency_id,
+                        CarePlan.agency_id == care_plan.agency_id,
+                        CarePlan.client_id == client.id,
+                        CarePlan.id != care_plan.id,
+                        ScheduledVisit.status.notin_([VisitStatus.cancelled, VisitStatus.missed]),
+                        ScheduledVisit.scheduled_start < starts[-1] + duration,
+                        ScheduledVisit.scheduled_end > starts[0],
+                    )
+                    .order_by(ScheduledVisit.scheduled_start, ScheduledVisit.id)
+                    .limit(2001)
+                )
+            ).scalars()
+        )
+    if len(existing) > 2000 or len(other_plan_visits) > 2000:
         raise ConflictError("Generation review exceeds existing-visit limit; use a shorter window")
     by_start: dict[datetime, list[ScheduledVisit]] = {}
     for visit in existing:
@@ -306,6 +344,13 @@ async def _generation_preview(
             and visit.scheduled_start < end
             and visit.scheduled_end > start
         ]
+        # Simultaneous care can be legitimate. Hold new overlapping visits for review.
+        if not exact:
+            overlaps.extend(
+                str(visit.id)
+                for visit in other_plan_visits
+                if visit.scheduled_start < end and visit.scheduled_end > start
+            )
         # Detect collisions among not-yet-created recurrence occurrences too.
         planned_overlap = start in planned_conflicts
         if len(exact) > 1:
@@ -381,7 +426,7 @@ async def _generation_preview(
                     "status": visit.status.value,
                     "updated_at": visit.updated_at.isoformat(),
                 }
-                for visit in existing
+                for visit in [*existing, *other_plan_visits]
             ],
             "items": items,
             "blockers": blockers,
@@ -396,7 +441,7 @@ async def _generation_preview(
         "items": items,
         "counts": counts,
         "blockers": blockers,
-        "timezone": "UTC",
+        "timezone": zone.key,
     }
 
 
@@ -504,6 +549,8 @@ async def generate_visits(
             )
 
     preview = await _generation_preview(session, care_plan, client, window, duration_minutes)
+    if preview["timezone"] != "UTC" and preview_token is None:
+        raise ConflictError("Local-time visit generation requires a reviewed preview")
     if preview_token is not None and preview_token != preview["snapshot_token"]:
         raise ConflictError("Visit generation preview changed; review the current schedule again")
     if preview["blockers"]:
