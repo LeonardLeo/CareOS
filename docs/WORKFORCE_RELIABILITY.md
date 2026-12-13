@@ -754,3 +754,14 @@ clients may omit the new fields. Only explicitly selected delivery metadata
 is serialized into client controls, not legacy error strings or raw URLs.
 Browser tests now cover pause, activation, recovery, durable receipt,
 read-only auditor and Spanish localization. Verification is pending.
+
+
+The destination preflight now rejects malformed authority, user information,
+fragments and ambiguous URL syntax at registration and delivery. Production
+DNS failures, empty answers and any non-global or multicast address fail
+closed. Creation preflight runs off the async request loop under a deadline.
+New subscription audit records retain the host rather than raw URL; legacy
+audit records and raw API responses are not retroactively redacted. DNS
+re-resolution by the HTTP transport remains a deployment egress risk; these
+checks do not replace a verified outbound firewall or connection pinning.
+Synthetic DNS tests cover mixed public/private answers and lookup failure.

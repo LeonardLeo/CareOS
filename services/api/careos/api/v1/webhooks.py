@@ -7,8 +7,10 @@ that keeps data export off the auditor role.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
@@ -63,7 +65,11 @@ async def create_subscription(
     secret that leaks through every screenshot, proxy log, and cached response of that endpoint,
     and the recovery path for a lost one is cheap.
     """
-    service.validate_subscription_url(payload.url)
+    try:
+        async with asyncio.timeout(10):
+            await asyncio.to_thread(service.validate_subscription_url, payload.url)
+    except TimeoutError as exc:
+        raise ValidationError("Webhook destination validation timed out") from exc
     events = _validate_events(payload.events)
 
     subscription = WebhookSubscription(
@@ -84,8 +90,8 @@ async def create_subscription(
         action=AuditAction.webhook_subscription_created,
         entity_type="webhook_subscription",
         entity_id=subscription.id,
-        # The URL, not the secret. An audit log is read by more people than the response was.
-        after_state={"url": subscription.url, "events": events},
+        # Do not record URL query parameters or path tokens in the audit.
+        after_state={"destination_host": urlparse(subscription.url).hostname, "events": events},
     )
 
     return schemas.WebhookSubscriptionCreated(

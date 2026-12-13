@@ -11,6 +11,8 @@ const shot=name=>page.screenshot({path:"workforce-browser-artifacts/webhook-"+na
 try{
   await page.goto(root);
   await page.getByRole("heading",{name:"Notification delivery",level:1}).waitFor();
+  assert.ok(!(await page.content()).includes("synthetic-private-error-marker"));
+  assert.ok(!(await page.content()).includes("synthetic-browser-fixture-only"));
   const row=page.locator('[data-webhook-delivery="'+process.env.WEBHOOK_DELIVERY+'"]');
   const subscription=page.locator('[data-webhook-subscription="'+process.env.WEBHOOK_SUBSCRIPTION+'"]');
   await subscription.getByRole("button",{name:"Review pause"}).click();

@@ -192,22 +192,22 @@ def reconcile(
             payments[row.charge_reference] += amount
 
     charge_reviews = []
-    for reference, row in sorted(charge_map.items()):
+    for reference, charge in sorted(charge_map.items()):
         net = payments[reference]
         adjustment = adjustments[reference]
-        residual = row.cents - net - adjustment
+        residual = charge.cents - net - adjustment
         if residual:
             findings.add(Finding("nonzero_charge_residual", reference))
         if net < 0 or residual < 0:
             findings.add(Finding("negative_arithmetic_balance", reference))
-        charge_reviews.append(ChargeReview(reference, row.cents, net, adjustment, residual))
+        charge_reviews.append(ChargeReview(reference, charge.cents, net, adjustment, residual))
     deposit_reviews = []
-    for reference, row in sorted(deposit_map.items()):
+    for reference, deposit in sorted(deposit_map.items()):
         allocated = cash[reference]
-        difference = row.net_cents - allocated
+        difference = deposit.net_cents - allocated
         if difference:
             findings.add(Finding("cash_allocation_difference", reference))
-        deposit_reviews.append(DepositReview(reference, row.net_cents, allocated, difference))
+        deposit_reviews.append(DepositReview(reference, deposit.net_cents, allocated, difference))
 
     return Review(
         tuple(charge_reviews),

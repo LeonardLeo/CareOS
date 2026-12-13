@@ -600,6 +600,7 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                     attempts=6,
                     last_attempt_at=datetime.now(UTC),
                     last_response_status=503,
+                    last_error="synthetic-private-error-marker",
                 )
                 session.add(delivery)
                 await session.flush()

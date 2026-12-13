@@ -18,6 +18,7 @@ whatever the agency likes, including the cloud metadata endpoint.
 from __future__ import annotations
 
 import asyncio
+import socket
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -294,7 +295,14 @@ def test_production_refuses_a_private_or_loopback_url(monkeypatch) -> None:
         # And plain http is refused outright in production.
         with pytest.raises(ValidationError, match="https"):
             service.validate_subscription_url("http://receiver.example.com/hook")
-        # A public https URL is fine.
+        # Use a deterministic public DNS fixture instead of making a network request.
+        monkeypatch.setattr(
+            socket,
+            "getaddrinfo",
+            lambda *args, **kwargs: [
+                (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 0))
+            ],
+        )
         assert service.validate_subscription_url("https://receiver.example.com/hook")
     finally:
         monkeypatch.undo()
@@ -932,3 +940,70 @@ async def test_reviewed_status_update_detects_stale_state(
     )
     assert resume.status_code == 200
     assert resume.json()["status"] == "active"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://user:secret@receiver.example.test/hook",
+        "https://receiver.example.test/hook#fragment",
+        "https://receiver.example.test:99999/hook",
+        "https://receiver.example.test:0/hook",
+        "https://receiver.example.test/invalid path",
+        "https://receiver.example.test\\@other.example.test/hook",
+        "file:///tmp/synthetic",
+    ],
+)
+def test_ambiguous_webhook_destinations_are_rejected(url: str) -> None:
+    from careos.core.errors import ValidationError
+
+    with pytest.raises(ValidationError) as exc:
+        service.validate_subscription_url(url)
+    assert url not in str(exc.value)
+    assert service.is_forbidden_target(url)
+
+
+@pytest.mark.parametrize(
+    "addresses",
+    [
+        [],
+        ["8.8.8.8", "127.0.0.1"],
+        ["100.64.0.1"],
+        ["224.0.0.1"],
+        ["::ffff:127.0.0.1"],
+        ["fe80::1%eth0"],
+        ["ff02::1"],
+        ["not-an-address"],
+    ],
+)
+def test_dns_preflight_fails_closed_for_nonpublic_or_invalid_answers(
+    addresses, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 0)) for address in addresses
+        ],
+    )
+    assert service._is_private_host("synthetic.example.test")
+
+
+def test_dns_failure_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unresolved(*args, **kwargs):
+        raise socket.gaierror("synthetic lookup failure")
+
+    monkeypatch.setattr(socket, "getaddrinfo", unresolved)
+    assert service._is_private_host("synthetic.example.test")
+
+
+def test_dns_preflight_accepts_only_public_unicast(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 0)),
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2606:4700:4700::1111", 0)),
+        ],
+    )
+    assert not service._is_private_host("synthetic.example.test")
