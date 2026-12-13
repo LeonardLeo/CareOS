@@ -343,14 +343,18 @@ universal care policy.
   at most 31 days and 200 persisted visits; protection reasons and UTC instants.
 - `POST /care-plans/{care_plan_id}/rota-edit-preview` — 1–50 distinct visit IDs,
   optional offset-bearing replacement_start per visit and rationale. Null means
-  cancellation; a replacement preserves elapsed duration. Preview returns
+  cancellation; a time replacement preserves elapsed duration. In a separate
+  caregiver-replacement batch, use expected_caregiver_id and replacement_caregiver_id
+  instead of a replacement_start. Preview returns
   before/after instants, blockers and snapshot_token. No operational mutation.
 - `POST /care-plans/{care_plan_id}/rota-edit-apply` — owner/admin or scheduler,
   same reviewed edits/rationale plus request_reference UUID, snapshot_token and
-  acknowledge_cancellation:true. Atomic application under locks; stale or
-  blocked batches conflict. A move cancels its original and creates a new
-  unassigned visit. Assigned, started, EVV-linked, authorization-linked and
-  offline-reference visits are excluded. Same-actor exact retry returns receipt.
+  acknowledge_cancellation:true (or acknowledge_replacement:true for caregiver
+  changes). Atomic application under locks; stale or blocked batches conflict.
+  A move cancels its original and creates a new unassigned visit. Caregiver
+  replacements preserve visit identity/timing and require new confirmation.
+  Started, EVV-linked, authorization-linked and offline-reference visits are
+  excluded in both modes. Same-actor exact retry returns receipt.
 - `GET /care-plans/{care_plan_id}/rota-edit-batches` — audited history,
   before_sequence cursor and limit 1–100.
 - `GET /care-plans/{care_plan_id}/rota-edit-batches/{batch_id}` — immutable
@@ -359,7 +363,10 @@ universal care policy.
 Moves are limited to 31 days from the source and within care-plan effective
 dates. Persisted same-client overlaps and reserved recurrence starts are
 blocked. Future unmaterialized recurrence durations are not simulated.
-No assigned-visit changes, EVV changes or external financial effects.
+Caregiver replacements require confirmed availability, valid credentials and
+no overlap, including competing batch targets. Existing bookings are not assumed
+to be freed by another edit; swaps/cycles are excluded. Assigned visits cannot
+be cancelled or moved here. No EVV changes or external financial effects.
 
 ## 5. Documentation & Compliance (Phase 2)
 

@@ -1,8 +1,8 @@
-"""Reviewed cancellation and rescheduling of future unassigned visits.
+"""Reviewed edits of future visits, with a distinct caregiver replacement mode.
 
-A move cancels the original and creates a linked unassigned replacement. The
-original occurrence remains visible to recurrence generation and cannot be
-silently resurrected. No EVV, authorization or caregiver assignment is edited.
+Moves preserve the cancelled original. Caregiver replacements retain visit
+identity and timing, use the ordinary assignment gate, and require a new
+confirmation. EVV and protected references are never edited.
 """
 
 import uuid
@@ -13,11 +13,18 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from careos.core.audit import AuditAction, record_audit
-from careos.core.errors import ConflictError, NotFoundError, ValidationError
+from careos.core.errors import (
+    ComplianceGateError,
+    ConflictError,
+    NotFoundError,
+    ValidationError,
+)
 from careos.core.idempotency import hash_request
 from careos.core.security import Principal
 from careos.modules.audit.models import AuditLog
-from careos.modules.scheduling import rota_assignment, service
+from careos.modules.credentialing.models import Caregiver, Credential
+from careos.modules.scheduling import assignment_epoch, rota_assignment, service
+from careos.modules.scheduling.availability import availability_for
 from careos.modules.scheduling.models import CarePlan, EVVRecord, ScheduledVisit, VisitStatus
 from careos.modules.scheduling.recurrence_time import plan_timezone, resolve_wall_time
 
@@ -39,6 +46,22 @@ def _blocked(visit: ScheduledVisit, evv: set[uuid.UUID], now: datetime) -> str |
     if visit.id in evv:
         return "recorded_evv"
     if visit.status != VisitStatus.open or visit.caregiver_id is not None:
+        return "protected_status"
+    if visit.scheduled_start <= now:
+        return "past"
+    if visit.authorization_id is not None or visit.client_local_uuid is not None:
+        return "protected_reference"
+    return None
+
+
+def _replacement_blocked(
+    visit: ScheduledVisit, evv: set[uuid.UUID], now: datetime
+) -> str | None:
+    if visit.id in evv:
+        return "recorded_evv"
+    if visit.status not in {VisitStatus.assigned, VisitStatus.confirmed}:
+        return "protected_status"
+    if visit.caregiver_id is None:
         return "protected_status"
     if visit.scheduled_start <= now:
         return "past"
@@ -100,7 +123,14 @@ async def candidates(
     await _audit_read(session, principal, plan_id)
     return {
         "timezone": zone.key,
-        "items": [{**_row(row), "blocked": _blocked(row, evv, now)} for row in rows],
+        "items": [
+            {
+                **_row(row),
+                "blocked": _blocked(row, evv, now),
+                "replacement_blocked": _replacement_blocked(row, evv, now),
+            }
+            for row in rows
+        ],
     }
 
 
@@ -130,6 +160,8 @@ async def _snapshot(
         raise NotFoundError("Selected visit not found in this care plan")
     evv = await _evv_ids(session, ids)
     now = datetime.now(UTC)
+    if payload["edits"][0].get("replacement_caregiver_id"):
+        return await _replacement_snapshot(session, principal, plan, payload, visits, evv, lock=lock)
     zone = plan_timezone(plan.visit_frequency_rule)
     items = []
     targets: list[tuple[uuid.UUID, datetime, datetime]] = []
@@ -142,8 +174,11 @@ async def _snapshot(
         if start is not None:
             if abs(start - visit.scheduled_start) > timedelta(days=31):
                 raise ValidationError("Replacement must be within 31 days of the original")
-            end = start + (visit.scheduled_end - visit.scheduled_start)
-            local_day = start.astimezone(zone).date()
+            try:
+                end = start + (visit.scheduled_end - visit.scheduled_start)
+                local_day = start.astimezone(zone).date()
+            except OverflowError as exc:
+                raise ValidationError("Replacement outside supported date range") from exc
             if (
                 start <= now
                 or local_day < plan.effective_start
@@ -240,6 +275,132 @@ async def _snapshot(
     }, visits
 
 
+async def _replacement_snapshot(
+    session: AsyncSession,
+    principal: Principal,
+    plan: CarePlan,
+    payload: dict[str, Any],
+    visits: dict[uuid.UUID, ScheduledVisit],
+    evv: set[uuid.UUID],
+    *,
+    lock: bool,
+) -> tuple[dict[str, Any], dict[uuid.UUID, ScheduledVisit]]:
+    zone = plan_timezone(plan.visit_frequency_rule)
+    ids = {uuid.UUID(item["replacement_caregiver_id"]) for item in payload["edits"]}
+    query = (
+        select(Caregiver)
+        .where(Caregiver.agency_id == principal.agency_id, Caregiver.id.in_(ids))
+        .order_by(Caregiver.id)
+        .execution_options(populate_existing=True)
+    )
+    if lock:
+        query = query.with_for_update()
+    caregivers = {row.id: row for row in (await session.execute(query)).scalars()}
+    if set(caregivers) != ids:
+        raise NotFoundError("Replacement caregiver not found")
+    credentials = list(
+        (
+            await session.execute(
+                select(Credential)
+                .where(
+                    Credential.agency_id == principal.agency_id,
+                    Credential.caregiver_id.in_(ids),
+                )
+                .order_by(Credential.id)
+                .limit(2001)
+            )
+        ).scalars()
+    )
+    if len(credentials) > 2000:
+        raise ConflictError("Credential review exceeds supported bound")
+    now = datetime.now(UTC)
+    items: list[dict[str, Any]] = []
+    proposed: dict[uuid.UUID, list[ScheduledVisit]] = {}
+    for edit in payload["edits"]:
+        visit = visits[uuid.UUID(edit["visit_id"])]
+        target = caregivers[uuid.UUID(edit["replacement_caregiver_id"])]
+        blocked = _replacement_blocked(visit, evv, now)
+        if str(visit.caregiver_id) != edit["expected_caregiver_id"]:
+            blocked = blocked or "assignment_changed"
+        day = visit.scheduled_start.astimezone(zone).date()
+        if day < plan.effective_start or (plan.effective_end and day > plan.effective_end):
+            blocked = blocked or "outside_plan"
+        if not blocked:
+            availability = availability_for(target, visit)
+            if availability != "confirmed":
+                blocked = "unavailable" if availability == "unavailable" else "unknown_availability"
+        if not blocked:
+            try:
+                await service.assert_assignable(session, caregiver=target, visit=visit)
+            except ComplianceGateError:
+                blocked = "compliance_blocked"
+        if not blocked:
+            # Conservative: do not assume another proposed replacement frees a booking.
+            # This deliberately excludes swaps and cycles.
+            conflict = await service.find_overlapping_visit(
+                session, caregiver_id=target.id, visit=visit
+            )
+            if conflict is not None:
+                blocked = "overlap"
+            else:
+                proposed.setdefault(target.id, []).append(visit)
+        items.append(
+            {
+                **_row(visit),
+                "replacement_start": None,
+                "replacement_end": None,
+                "replacement_caregiver_id": str(target.id),
+                "assignment_epoch": await assignment_epoch.current_epoch(session, visit),
+                "blocked": blocked,
+            }
+        )
+    competing: set[uuid.UUID] = set()
+    for group in proposed.values():
+        ordered = sorted(group, key=lambda row: (row.scheduled_start, row.id))
+        for i, left in enumerate(ordered):
+            for right in ordered[i + 1 :]:
+                if right.scheduled_start >= left.scheduled_end:
+                    break
+                competing.update((left.id, right.id))
+    for item in items:
+        if uuid.UUID(item["visit_id"]) in competing:
+            item["blocked"] = "batch_overlap"
+    token = hash_request(
+        {
+            "plan": str(plan.id),
+            "revision": plan.updated_at.isoformat(),
+            "timezone": zone.key,
+            "request": payload,
+            "items": items,
+            "caregivers": [
+                {
+                    "id": str(row.id),
+                    "revision": row.updated_at.isoformat(),
+                    "availability": row.availability_windows,
+                }
+                for row in caregivers.values()
+            ],
+            "credentials": [
+                {
+                    "id": str(row.id),
+                    "caregiver_id": str(row.caregiver_id),
+                    "type": row.credential_type,
+                    "verification": row.verification_status.value,
+                    "issue": row.issue_date,
+                    "expiry": row.expiration_date,
+                }
+                for row in credentials
+            ],
+        }
+    )
+    return {
+        "snapshot_token": token,
+        "timezone": zone.key,
+        "items": items,
+        "can_apply": all(item["blocked"] is None for item in items),
+    }, visits
+
+
 async def preview(
     session: AsyncSession, principal: Principal, plan_id: uuid.UUID, payload: dict[str, Any]
 ) -> dict[str, Any]:
@@ -304,6 +465,26 @@ async def apply(
         visit = visits[uuid.UUID(item["visit_id"])]
         if visit.scheduled_start <= datetime.now(UTC):
             raise ConflictError("A selected visit has started; review again")
+        if item.get("replacement_caregiver_id"):
+            target = await session.get(Caregiver, uuid.UUID(item["replacement_caregiver_id"]))
+            if target is None:
+                raise NotFoundError("Replacement caregiver not found")
+            await service.assign_caregiver(
+                session,
+                principal=principal,
+                visit=visit,
+                caregiver=target,
+                expected_caregiver_id=uuid.UUID(item["caregiver_id"]),
+                replacement_reason=payload["rationale"],
+            )
+            replacements.append(
+                {
+                    "visit_id": str(visit.id),
+                    "replacement_visit_id": None,
+                    "replacement_caregiver_id": str(target.id),
+                }
+            )
+            continue
         visit.status = VisitStatus.cancelled
         replacement_id = None
         if item["replacement_start"]:
