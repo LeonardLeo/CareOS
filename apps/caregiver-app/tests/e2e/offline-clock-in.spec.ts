@@ -180,8 +180,7 @@ test("reloading while offline still shows the day, from cache", async ({ page, c
   expect(assets).toContain("/index.html");
   expect(assets.some((path) => path.endsWith(".js"))).toBe(true);
   expect(assets.some((path) => path.endsWith(".css"))).toBe(true);
-  // This unrelated cache must survive worker activation and must not be used
-  // to satisfy requests for paths outside the public shell.
+  // An unrelated cache must not be used to satisfy a non-shell request.
   await page.evaluate(async () => {
     const unrelated = await caches.open("unrelated-app-test");
     await unrelated.put("/not-in-shell", new Response("not a shell asset"));
@@ -189,6 +188,14 @@ test("reloading while offline still shows the day, from cache", async ({ page, c
   await context.setOffline(true);
   const response = await page.reload();
   expect(response?.status()).toBe(200);
+  const isolation = await page.evaluate(async () => {
+    const foreign = await caches.open("unrelated-app-test");
+    const preserved = Boolean(await foreign.match("/not-in-shell"));
+    const intercepted = await fetch("/not-in-shell").then(() => true, () => false);
+    const queryIntercepted = await fetch("/index.html?private=1").then(() => true, () => false);
+    return { preserved, intercepted, queryIntercepted };
+  });
+  expect(isolation).toEqual({ preserved: true, intercepted: false, queryIntercepted: false });
 
   // The service worker serves the shell and IndexedDB serves the schedule, so a cold start with
   // no signal opens onto a usable day rather than an error page.
