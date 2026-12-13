@@ -7,7 +7,8 @@ export async function POST(request:Request) {
   const error=(status:number,message:string)=>NextResponse.json({message},{status,headers});
   const session=await getSession();
   if(!session)return error(401,"Authentication required.");
-  if(request.headers.get("sec-fetch-site")==="cross-site" ||
+  const site=request.headers.get("sec-fetch-site");
+  if((site!==null&&site!=="same-origin") ||
       !request.headers.get("content-type")?.startsWith("application/json"))
     return error(403,"Same-origin JSON request required.");
   try {

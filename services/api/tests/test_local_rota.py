@@ -200,7 +200,10 @@ async def test_cross_plan_generation_race_holds_second_occurrence(
     params = {"window_start": day.isoformat(), "window_end": day.isoformat()}
     roots = [f"/v1/care-plans/{plan}" for plan in (first, second)]
     previews = await asyncio.gather(
-        *(client.get(root + "/generation-preview", headers=headers, params=params) for root in roots)
+        *(
+            client.get(root + "/generation-preview", headers=headers, params=params)
+            for root in roots
+        )
     )
     assert all(response.status_code == 200 for response in previews)
     results = await asyncio.gather(
@@ -214,7 +217,8 @@ async def test_cross_plan_generation_race_holds_second_occurrence(
         )
     )
     assert sorted(response.status_code for response in results) == [201, 409]
-    failed_root = roots[next(i for i, response in enumerate(results) if response.status_code == 409)]
+    failed_index = next(i for i, response in enumerate(results) if response.status_code == 409)
+    failed_root = roots[failed_index]
     review = await client.get(failed_root + "/generation-preview", headers=headers, params=params)
     assert review.status_code == 200, review.text
     blocked = review.json()

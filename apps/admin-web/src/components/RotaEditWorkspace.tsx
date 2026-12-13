@@ -25,7 +25,7 @@ export function RotaEditWorkspace({plan,items,zone,locale,canWrite,receiptUrl}:{
   const active=useRef(false);
   const locked=busy||receipt!==null;
   const count=Object.keys(selected).length;
-  const blocker=(code:string|null)=>({
+  const blockerLabels:Record<string,string>={
     recorded_evv:tr("Recorded EVV","EVV registrado"),
     protected_status:tr("Assigned or protected visit","Visita asignada o protegida"),
     past:tr("Already started","Ya iniciada"),
@@ -34,7 +34,8 @@ export function RotaEditWorkspace({plan,items,zone,locale,canWrite,receiptUrl}:{
     same_start:tr("Unchanged start","Inicio sin cambios"),
     overlap:tr("Overlapping or existing occurrence","Ocurrencia existente o superpuesta"),
     recurrence_slot:tr("Reserved recurring occurrence","Ocurrencia recurrente reservada"),
-  }[code??""]??code??tr("Eligible","Elegible"));
+  };
+  const blocker=(code:string|null)=>blockerLabels[code??""]??code??tr("Eligible","Elegible");
   function invalidate(){setPreview(null);setReviewed(null);setAck(false);setError("");}
   function toggle(id:string,checked:boolean){
     invalidate();
@@ -93,7 +94,7 @@ export function RotaEditWorkspace({plan,items,zone,locale,canWrite,receiptUrl}:{
       <fieldset disabled={locked||!canWrite} style={{border:0,padding:0,margin:0,minWidth:0}} className="stack">
         {items.map(item=>{
           const edit=selected[item.visit_id];
-          return <div className="suggestion" key={item.visit_id}>
+          return <div className="suggestion" key={item.visit_id} data-edit-visit={item.visit_id}>
             <label className="handover-confirmation">
               <input type="checkbox" checked={!!edit} disabled={!!item.blocked||(!edit&&count>=50)} onChange={e=>toggle(item.visit_id,e.target.checked)}/>
               <span>{show(item.start)} – {show(item.end)}</span>

@@ -622,3 +622,27 @@ builds and workforce browser. Offline reload fixes 558d11b and 6397e37 passed 31
 tests in run 49170206943, including the formerly failing cold-start test. The full
 technical run passed except independent migration sign-off. New local scheduling
 changes have their own validation pending.
+
+
+## Reviewed bulk rota editing (development candidate)
+
+Plan-scoped editing selects at most 50 future unassigned persisted visits. Each
+selected visit can be cancelled or moved by an explicit offset-bearing instant
+within 31 days, preserving elapsed duration and source task/service metadata.
+Moves cancel the original and create a linked open replacement; cancelled
+occurrences cannot be silently regenerated. Existing or reserved recurrence
+starts and same-client active overlap are blocked. Preview binds selected rows,
+plan revision, request and relevant collision rows; commit rechecks under
+plan/client and source-visit locks. All rows apply in one transaction or none.
+Same-actor exact request replay returns the original immutable receipt; altered
+or stale requests conflict. History is tenant-scoped and PHI-audited.
+
+The editor does not alter assigned, started, EVV-linked, authorization-linked
+or offline-reference visits. No vendor, payroll or claim action is initiated.
+It checks persisted visits and reserved starts of the selected plan, not the
+duration of every future unmaterialized recurrence. The UI exposes exact
+before/after instants in the selected timezone, with elapsed-minute shifts,
+explicit confirmation, history, and retained request reference on retry.
+
+Implementation and real database/browser tests are committed; final validation
+remains required. No new schema migration or independent approval.

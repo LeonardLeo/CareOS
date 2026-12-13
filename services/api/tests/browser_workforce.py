@@ -533,6 +533,29 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                 assert rows[1].status == VisitStatus.cancelled
                 assert rows[2].status == VisitStatus.open
                 assert rows[2].caregiver_id is None
+                edited_id = rows[2].id
+            env["ROTA_EDIT_VISIT"] = str(edited_id)
+            edit_browser = await asyncio.create_subprocess_exec(
+                "node", "scripts/check-rota-edit-browser.mjs", cwd=WEB, env=env
+            )
+            processes.append(edit_browser)
+            assert await asyncio.wait_for(edit_browser.wait(), timeout=120) == 0
+            async with tenant_session(tenant_a.agency_id) as session:
+                original = await session.get(ScheduledVisit, edited_id)
+                assert original is not None
+                assert original.status == VisitStatus.cancelled
+                replacement = (
+                    await session.execute(
+                        select(ScheduledVisit).where(
+                            ScheduledVisit.care_plan_id == rota_plan,
+                            ScheduledVisit.scheduled_start
+                            == rota_start + timedelta(days=2, hours=2),
+                        )
+                    )
+                ).scalar_one()
+                assert replacement.status == VisitStatus.open
+                assert replacement.caregiver_id is None
+                assert replacement.scheduled_end == rota_start + timedelta(days=2, hours=3)
         except Exception:
             # Disposable synthetic data only. Include server diagnostics on failed CI runs.
             print((tmp_path / "api.log").read_text()[-8000:])
