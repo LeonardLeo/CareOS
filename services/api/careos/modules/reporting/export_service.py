@@ -79,6 +79,9 @@ EXCLUDED_COLUMNS: dict[str, dict[str, str]] = {
     },
     "webhook_subscription": {"signing_secret": "webhook signing credential"},
     "payer_contract": {"edi_connection_config": "potential integration credentials"},
+    "recovery_evidence": {
+        "ciphertext": "synthetic quarantine bytes; no approved evidence export pathway",
+    },
 }
 
 EXPORT_FORMAT_VERSION = 2

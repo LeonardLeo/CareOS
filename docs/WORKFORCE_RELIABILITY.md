@@ -677,3 +677,18 @@ unassignment or financial mutation is implied.
 Tests cover mixed-mode rejection, unknown availability, cross-tenant target
 denial, stale and replayed requests, competing targets and epoch progression.
 A real browser journey covers both edit modes and historical receipts.
+
+
+## Verified workforce checkpoint
+
+Run 49172905056 at 2926ffa completed 630 backend tests and all ten technical
+jobs, including the real browser bulk move and caregiver replacement journeys.
+Migration approval remains separate and outstanding.
+
+## Synthetic evidence vault
+
+An opt-in local/test-only encrypted copy and independent byte-verification
+prototype is implemented separately from existing external digest observations.
+See SYNTHETIC_EVIDENCE_VAULT.md for exact controls, API, migration assessment
+and production restrictions. No real clinical upload/download, referral or
+accepted EVV effect is authorized. New tests and combined CI remain required.

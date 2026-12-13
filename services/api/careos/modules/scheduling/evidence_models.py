@@ -14,7 +14,10 @@ class RecoveryEvidence(Base, PrimaryKeyMixin, TenantMixin):
     __tablename__ = "recovery_evidence"
     __table_args__ = (
         UniqueConstraint(
-            "agency_id", "case_id", "artifact_reference", "custody_sequence",
+            "agency_id",
+            "case_id",
+            "artifact_reference",
+            "custody_sequence",
             name="uq_recovery_evidence_custody",
         ),
     )
@@ -31,6 +34,4 @@ class RecoveryEvidence(Base, PrimaryKeyMixin, TenantMixin):
     uploaded_by_user_id: Mapped[uuid.UUID] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("app_user.id", ondelete="RESTRICT")
     )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

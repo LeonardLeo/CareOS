@@ -170,7 +170,14 @@ async def store(
         return _metadata(existing)
     if case.resolved_at is not None:
         raise ConflictError("Closed recovery reports cannot receive copies")
-    count = await session.scalar(select(func.count()).select_from(query.subquery()))
+    count = await session.scalar(
+        select(func.count())
+        .select_from(RecoveryEvidence)
+        .where(
+            RecoveryEvidence.agency_id == principal.agency_id,
+            RecoveryEvidence.case_id == case_id,
+        )
+    )
     if count is not None and count >= MAX_COPIES:
         raise ConflictError("Synthetic evidence copy limit reached")
     row = RecoveryEvidence(
