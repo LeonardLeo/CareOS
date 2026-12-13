@@ -23,6 +23,13 @@ from careos.modules.scheduling.models import (
     ScheduledVisit,
     VisitStatus,
 )
+from careos.modules.webhooks.models import (
+    DeliveryStatus,
+    SubscriptionStatus,
+    WebhookDelivery,
+    WebhookEvent,
+    WebhookSubscription,
+)
 from careos.workers import workforce
 from tests.conftest import TenantFixture, make_client_with_plan
 from tests.test_correction_review import make_reviewer
@@ -575,6 +582,42 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                 assert reassigned.status == VisitStatus.assigned
                 assert reassigned.scheduled_start == rota_start
                 assert reassigned.scheduled_end == rota_start + timedelta(minutes=45)
+                subscription = WebhookSubscription(
+                    agency_id=tenant_a.agency_id,
+                    url="https://synthetic.example.test/receiver",
+                    signing_secret="synthetic-browser-fixture-only",
+                    events=[WebhookEvent.evv_transmission_acknowledged.value],
+                    status=SubscriptionStatus.active,
+                )
+                session.add(subscription)
+                await session.flush()
+                delivery = WebhookDelivery(
+                    agency_id=tenant_a.agency_id,
+                    subscription_id=subscription.id,
+                    event=WebhookEvent.evv_transmission_acknowledged,
+                    payload={"evv_record_id": str(edited_id)},
+                    status=DeliveryStatus.abandoned,
+                    attempts=6,
+                    last_attempt_at=datetime.now(UTC),
+                    last_response_status=503,
+                )
+                session.add(delivery)
+                await session.flush()
+                subscription_id, delivery_id = subscription.id, delivery.id
+            env["WEBHOOK_SUBSCRIPTION"] = str(subscription_id)
+            env["WEBHOOK_DELIVERY"] = str(delivery_id)
+            env["WEBHOOK_AUDITOR_SESSION"] = tenant_a.token(Role.auditor)
+            webhook_browser = await asyncio.create_subprocess_exec(
+                "node", "scripts/check-webhook-recovery-browser.mjs", cwd=WEB, env=env
+            )
+            processes.append(webhook_browser)
+            assert await asyncio.wait_for(webhook_browser.wait(), timeout=120) == 0
+            async with tenant_session(tenant_a.agency_id) as session:
+                delivery = await session.get(WebhookDelivery, delivery_id)
+                assert delivery is not None
+                assert delivery.status == DeliveryStatus.pending
+                assert delivery.attempts == 0
+                assert delivery.payload == {"evv_record_id": str(edited_id)}
         except Exception:
             # Disposable synthetic data only. Include server diagnostics on failed CI runs.
             print((tmp_path / "api.log").read_text()[-8000:])

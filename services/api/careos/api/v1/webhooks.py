@@ -203,7 +203,43 @@ async def list_deliveries(
         .scalars()
         .all()
     )
-    return [schemas.WebhookDeliveryOut.model_validate(d) for d in deliveries]
+    receipts = (
+        await session.execute(
+            select(AuditLog).where(
+                AuditLog.agency_id == principal.agency_id,
+                AuditLog.entity_type == "webhook_delivery",
+                AuditLog.entity_id.in_([row.id for row in deliveries]),
+                AuditLog.action == AuditAction.webhook_delivery_requeued.value,
+            )
+        )
+    ).scalars()
+    recovered = {entry.entity_id: entry for entry in receipts}
+    now = datetime.now(UTC)
+    result = []
+    for row in deliveries:
+        view = schemas.WebhookDeliveryOut.model_validate(row)
+        entry = recovered.get(row.id)
+        if entry:
+            view.recovery_receipt = schemas.WebhookRequeueReceipt.model_validate(
+                {"receipt_id": str(entry.id), **(entry.after_state or {})["receipt"]}
+            )
+            view.recovery_blocked = "already_recovered"
+        elif (
+            row.status is not DeliveryStatus.abandoned
+            or row.attempts < service.MAX_ATTEMPTS
+            or row.last_attempt_at is None
+            or row.next_attempt_at is not None
+        ):
+            view.recovery_blocked = "not_exhausted"
+        elif row.created_at < now - timedelta(days=7):
+            view.recovery_blocked = "expired"
+        elif (
+            subscription.status is not SubscriptionStatus.active
+            or row.event.value not in subscription.events
+        ):
+            view.recovery_blocked = "inactive_subscription"
+        result.append(view)
+    return result
 
 
 @router.post(

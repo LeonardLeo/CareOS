@@ -735,3 +735,13 @@ delivered event. Exact same-actor retry returns the original receipt.
 Financial prototype remains offline and synthetic. See
 FINANCIAL_RECONCILIATION_LAB.md. No real billing model integration without
 the mandated certified coding/billing consultant review.
+
+
+Run 49175111377 at 5d98dc7 passed 663 backend tests and nine technical
+jobs; only a test line-length violation remained (corrected next). Migration
+sign-off remains outstanding. Notification operations now provide a bilingual
+owner/auditor view of recent filtered delivery states, server-calculated
+recovery eligibility and recorded receipts. Owner recovery requires explicit
+reason and duplicate-risk acknowledgement; an uncertain response retains the
+same request. No destination URL credentials, payload or signing secret are
+rendered. The page is not a full history or subscription creation interface.

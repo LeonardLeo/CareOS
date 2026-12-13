@@ -55,6 +55,7 @@ const NAV_GROUPS = [
     labelKey: "navGroupAdmin",
     items: [
       { href: "/users", labelKey: "navUsers", area: "users" },
+      { href: "/webhooks", labelKey: "navWebhooks", area: "webhooks" },
       // Reachable by every role, unlike the rest of this list: MFA is required for three roles
       // and available to all of them, and a user held on the enrolment screen must be able to
       // navigate to it.

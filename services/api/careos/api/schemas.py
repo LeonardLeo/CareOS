@@ -1528,6 +1528,8 @@ class WebhookRequeueReceipt(BaseModel):
 
 
 class WebhookDeliveryOut(BaseModel):
+    recovery_blocked: str | None = None
+    recovery_receipt: WebhookRequeueReceipt | None = None
     id: uuid.UUID
     subscription_id: uuid.UUID
     event: str

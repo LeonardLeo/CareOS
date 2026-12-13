@@ -807,7 +807,9 @@ async def test_reviewed_requeue_preserves_identity_and_prior_attempts(
         assert delivery.status is DeliveryStatus.pending
         audit = (
             await session.execute(
-                select(AuditLog).where(AuditLog.action == AuditAction.webhook_delivery_requeued.value)
+                select(AuditLog).where(
+                    AuditLog.action == AuditAction.webhook_delivery_requeued.value
+                )
             )
         ).scalar_one()
         assert audit.before_state["attempts"] == service.MAX_ATTEMPTS

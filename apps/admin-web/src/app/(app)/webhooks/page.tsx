@@ -1,0 +1,59 @@
+import Link from "next/link";
+import { Card, EmptyState, ErrorNote, InfoNote, SeverityBadge } from "@/components/ui";
+import { WebhookRecovery } from "@/components/WebhookRecovery";
+import { apiFetch } from "@/lib/api";
+import { getLocale } from "@/lib/locale";
+import { getSession } from "@/lib/session";
+import { endpointLabel, type Delivery, type Subscription } from "@/lib/webhooks";
+
+export const dynamic="force-dynamic";
+const statuses=["abandoned","failing","pending","delivered","all"] as const;
+export default async function WebhookPage({searchParams}:{
+  searchParams:Promise<{subscription?:string;status?:string}>;
+}){
+  const session=await getSession();
+  if(!session)return null;
+  const locale=await getLocale(),es=locale==="es",tr=(en:string,sp:string)=>es?sp:en;
+  if(!["owner_admin","auditor"].includes(session.role))return <ErrorNote title={tr("Access restricted","Acceso restringido")}/>;
+  const q=await searchParams;
+  const status=statuses.find(v=>v===q.status)??"abandoned";
+  const labels:Record<string,string>={
+    abandoned:tr("Exhausted","Agotadas"),failing:tr("Retrying","Reintentando"),
+    pending:tr("Queued","En cola"),delivered:tr("Delivered","Entregadas"),
+    all:tr("All","Todas"),active:tr("Active","Activa"),paused:tr("Paused","Pausada"),
+    disabled:tr("Disabled","Desactivada"),
+  };
+  const fmt=new Intl.DateTimeFormat(es?"es-ES":"en-GB",{dateStyle:"medium",timeStyle:"short",timeZone:"UTC"});
+  const when=(v:string|null)=>v?fmt.format(new Date(v))+" UTC":"—";
+  try{
+    const subscriptions=await apiFetch<Subscription[]>("/v1/webhooks",{token:session.token});
+    const selected=q.subscription?subscriptions.find(s=>s.id===q.subscription):subscriptions[0];
+    const link=(id:string,filter:string)=>"/webhooks?"+new URLSearchParams({subscription:id,status:filter});
+    const rows=selected?await apiFetch<Delivery[]>(`/v1/webhooks/${selected.id}/deliveries?${new URLSearchParams({limit:"50",...(status==="all"?{}:{status})})}`,{token:session.token}):[];
+    return <>
+      <header className="page-header"><div><h1 className="page-title">{tr("Notification delivery","Entrega de notificaciones")}</h1><p className="page-subtitle">{tr("Integration monitoring and reviewed recovery","Supervisión de integraciones y recuperación revisada")}</p></div>{selected&&<a className="button button--secondary" href={link(selected.id,status)}>{tr("Reload current status","Recargar estado actual")}</a>}</header>
+      <InfoNote title={tr("Delivery is at least once","Entrega al menos una vez")} detail={tr("A receiver must deduplicate using the original delivery ID. Recovery does not guarantee acceptance.","El receptor debe deduplicar con el ID original. La recuperación no garantiza la aceptación.")}/>
+      <Card title={tr("Subscriptions","Suscripciones")} subtitle={tr("Destination host only; credentials and URL parameters are not displayed.","Solo servidor de destino; no se muestran credenciales ni parámetros.")}>
+        {!subscriptions.length&&<EmptyState title={tr("No subscriptions configured","No hay suscripciones configuradas")}/>}
+        {subscriptions.map(sub=><div className="suggestion" key={sub.id}>
+          <Link href={link(sub.id,status)} aria-current={selected?.id===sub.id?"page":undefined}>{endpointLabel(sub.url)}</Link>
+          <p><SeverityBadge severity={sub.status==="active"?"neutral":"warning"}>{labels[sub.status]??sub.status}</SeverityBadge> · {sub.events.length} {tr("events","eventos")}</p>
+          <p className="small muted">{tr("Consecutive failures","Fallos consecutivos")}: {sub.consecutive_failures} · {tr("Last success","Último éxito")}: {when(sub.last_success_at)}</p>
+        </div>)}
+      </Card>
+      {selected&&<Card title={tr("Recent deliveries","Entregas recientes")} subtitle={tr("Up to 50 results for this filter; not a full delivery history.","Hasta 50 resultados de este filtro; no es un historial completo.")}>
+        <div className="suggestion__actions">{statuses.map(v=><Link className={"button button--small"+(status===v?"":" button--secondary")} aria-current={v===status?"page":undefined} key={v} href={link(selected.id,v)}>{labels[v]}</Link>)}</div>
+        {!rows.length&&<EmptyState title={tr("No deliveries match this filter","No hay entregas para este filtro")}/>}
+        {rows.map(row=><div className="suggestion" key={row.id} data-webhook-delivery={row.id}>
+          <p><SeverityBadge severity={row.status==="abandoned"||row.status==="failing"?"warning":"neutral"}>{labels[row.status]}</SeverityBadge></p>
+          <strong style={{overflowWrap:"anywhere"}}>{row.event}</strong>
+          <p className="small muted" style={{overflowWrap:"anywhere"}}>{row.id}</p>
+          <p>{tr("Current cycle attempts","Intentos del ciclo actual")}: {row.attempts} · HTTP {row.last_response_status??"—"}</p>
+          <p className="small">{tr("Last attempt","Último intento")}: {when(row.last_attempt_at)}</p>
+          <p className="small">{tr("Next attempt","Próximo intento")}: {when(row.next_attempt_at)}</p>
+          <WebhookRecovery key={row.id+String(row.recovery_receipt?.receipt_id)} delivery={{...row}} locale={locale} canWrite={session.role==="owner_admin"}/>
+        </div>)}
+      </Card>}
+    </>;
+  }catch{return <ErrorNote title={tr("Could not load notification operations","No se pudieron cargar las notificaciones")}/>;}
+}

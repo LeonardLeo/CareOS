@@ -896,6 +896,7 @@ const EN = {
     endingSessions: "Ending sessions…",
     // --- Security and MFA
     navSecurity: "Security",
+    navWebhooks: "Notification delivery",
     securityTitle: "Security",
     securitySubtitle:
       "Multi-factor authentication for this account. Owner/Admin, Scheduler, Clinical Supervisor and Billing/RCM are required to use it.",
@@ -2018,6 +2019,7 @@ const ES: Record<StringKey, string> = {
     endSessionsPrompt: "¿Por qué está cerrando las sesiones de este usuario?",
     endingSessions: "Cerrando sesiones…",
     navSecurity: "Seguridad",
+    navWebhooks: "Entrega de notificaciones",
     securityTitle: "Seguridad",
     securitySubtitle:
       "Autenticación de múltiples factores para esta cuenta. Es obligatoria para propietario/administrador, coordinador, supervisor clínico y facturación.",
