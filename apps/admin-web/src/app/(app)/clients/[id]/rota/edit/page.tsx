@@ -28,7 +28,7 @@ export default async function RotaEditPage({params,searchParams}:{
     const receipt=q.batch?await api.rotaEditReceipt(session.token,plan.id,q.batch):null;
     const canWrite=["owner_admin","scheduler"].includes(session.role);
     const candidates=receipt?null:await api.rotaEditCandidates(session.token,plan.id,start,end);
-    const fmt=new Intl.DateTimeFormat(es?"es-ES":"en-GB",{timeZone:zone,dateStyle:"medium",timeStyle:"short"});
+    const fmt=new Intl.DateTimeFormat(es?"es-ES":"en-GB",{timeZone:zone,year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"});
     return <>
       <header className="page-header">
         <div><h1 className="page-title">{tr("Bulk rota editing","Edición de turnos por lote")}</h1><p className="page-subtitle">{client.legal_name} · {zone}</p></div>

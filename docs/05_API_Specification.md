@@ -337,6 +337,30 @@ Local plan dates and weekdays follow the explicit timezone; visit timestamps are
 Same-client overlaps require manual review in generation and batch assignment, not a
 universal care policy.
 
+### Reviewed bulk rota editing (Phase 1)
+
+- `GET /care-plans/{care_plan_id}/rota-edit-candidates` — plan-local window,
+  at most 31 days and 200 persisted visits; protection reasons and UTC instants.
+- `POST /care-plans/{care_plan_id}/rota-edit-preview` — 1–50 distinct visit IDs,
+  optional offset-bearing replacement_start per visit and rationale. Null means
+  cancellation; a replacement preserves elapsed duration. Preview returns
+  before/after instants, blockers and snapshot_token. No operational mutation.
+- `POST /care-plans/{care_plan_id}/rota-edit-apply` — owner/admin or scheduler,
+  same reviewed edits/rationale plus request_reference UUID, snapshot_token and
+  acknowledge_cancellation:true. Atomic application under locks; stale or
+  blocked batches conflict. A move cancels its original and creates a new
+  unassigned visit. Assigned, started, EVV-linked, authorization-linked and
+  offline-reference visits are excluded. Same-actor exact retry returns receipt.
+- `GET /care-plans/{care_plan_id}/rota-edit-batches` — audited history,
+  before_sequence cursor and limit 1–100.
+- `GET /care-plans/{care_plan_id}/rota-edit-batches/{batch_id}` — immutable
+  receipt of reviewed changes, actor, request and original/replacement IDs.
+
+Moves are limited to 31 days from the source and within care-plan effective
+dates. Persisted same-client overlaps and reserved recurrence starts are
+blocked. Future unmaterialized recurrence durations are not simulated.
+No assigned-visit changes, EVV changes or external financial effects.
+
 ## 5. Documentation & Compliance (Phase 2)
 
 | Method | Path | Description |

@@ -8,7 +8,13 @@ from sqlalchemy import select
 
 from careos.db.session import tenant_session
 from careos.modules.agency.models import Role
-from careos.modules.scheduling.models import CarePlan, ScheduledVisit, VisitStatus
+from careos.modules.scheduling.models import (
+    CaptureMethod,
+    CarePlan,
+    EVVRecord,
+    ScheduledVisit,
+    VisitStatus,
+)
 from tests.conftest import TenantFixture, make_client_with_plan
 
 
@@ -176,7 +182,9 @@ async def test_blocked_batch_and_stale_preview_never_partially_apply(
         root + "/rota-edit-apply", headers=headers, json=_apply(moving, fresh)
     )
     assert stale.status_code == 409
-    collision = (await client.post(root + "/rota-edit-preview", headers=headers, json=moving)).json()
+    response = await client.post(root + "/rota-edit-preview", headers=headers, json=moving)
+    assert response.status_code == 200, response.text
+    collision = response.json()
     assert collision["items"][0]["blocked"] == "overlap"
     reserved = _request(
         [{"visit_id": ids[0], "replacement_start": (start + timedelta(days=1)).isoformat()}]
@@ -187,4 +195,79 @@ async def test_blocked_batch_and_stale_preview_never_partially_apply(
         original = await session.get(ScheduledVisit, uuid.UUID(ids[0]))
         assert original is not None
         assert original.status == VisitStatus.open
+        assert original.scheduled_start == start
+
+
+async def test_protected_evv_and_offline_reference_are_not_editable(
+    client, tenant_a: TenantFixture
+) -> None:
+    _, plan_id, start, ids = await _seed(tenant_a)
+    root = f"/v1/care-plans/{plan_id}"
+    headers = tenant_a.headers()
+    async with tenant_session(tenant_a.agency_id) as session:
+        offline = await session.get(ScheduledVisit, uuid.UUID(ids[1]))
+        assert offline is not None
+        offline.client_local_uuid = str(uuid.uuid4())
+        session.add(
+            EVVRecord(
+                agency_id=tenant_a.agency_id,
+                scheduled_visit_id=uuid.UUID(ids[3]),
+                clock_in_time=start,
+                capture_method=CaptureMethod.manual_exception,
+            )
+        )
+    request = _request([{"visit_id": ids[0]}, {"visit_id": ids[1]}, {"visit_id": ids[3]}])
+    response = await client.post(root + "/rota-edit-preview", headers=headers, json=request)
+    assert response.status_code == 200, response.text
+    preview = response.json()
+    assert not preview["can_apply"]
+    reasons = {item["visit_id"]: item["blocked"] for item in preview["items"]}
+    assert reasons[ids[0]] is None
+    assert reasons[ids[1]] == "protected_reference"
+    assert reasons[ids[3]] == "recorded_evv"
+    refused = await client.post(
+        root + "/rota-edit-apply", headers=headers, json=_apply(request, preview)
+    )
+    assert refused.status_code == 409
+    async with tenant_session(tenant_a.agency_id) as session:
+        rows = (
+            await session.execute(
+                select(ScheduledVisit).where(ScheduledVisit.care_plan_id == plan_id)
+            )
+        ).scalars().all()
+        assert len(rows) == 4
+        assert sum(row.status == VisitStatus.open for row in rows) == 3
+        record = (
+            await session.execute(
+                select(EVVRecord).where(EVVRecord.scheduled_visit_id == uuid.UUID(ids[3]))
+            )
+        ).scalar_one()
+        assert record.clock_in_time == start
+
+
+async def test_competing_edit_requests_cannot_both_commit(
+    client, tenant_a: TenantFixture
+) -> None:
+    _, plan_id, start, ids = await _seed(tenant_a)
+    root = f"/v1/care-plans/{plan_id}"
+    headers = tenant_a.headers()
+    request = _request([{"visit_id": ids[0]}])
+    response = await client.post(root + "/rota-edit-preview", headers=headers, json=request)
+    assert response.status_code == 200, response.text
+    preview = response.json()
+    bodies = [_apply(request, preview), _apply(request, preview)]
+    results = await asyncio.gather(
+        *(
+            client.post(root + "/rota-edit-apply", headers=headers, json=body)
+            for body in bodies
+        )
+    )
+    assert sorted(response.status_code for response in results) == [201, 409]
+    history = await client.get(root + "/rota-edit-batches", headers=headers)
+    assert history.status_code == 200, history.text
+    assert len(history.json()["items"]) == 1
+    async with tenant_session(tenant_a.agency_id) as session:
+        original = await session.get(ScheduledVisit, uuid.UUID(ids[0]))
+        assert original is not None
+        assert original.status == VisitStatus.cancelled
         assert original.scheduled_start == start

@@ -646,3 +646,10 @@ explicit confirmation, history, and retained request reference on retry.
 
 Implementation and real database/browser tests are committed; final validation
 remains required. No new schema migration or independent approval.
+
+
+CI throughput: dependency candidate generation is now manual-only because
+audited lockfiles are committed; the mandatory dependency scan and application
+checks remain on every PR. The newest PR revision supersedes older running
+CI revisions for that PR only. Main-branch runs are not cancelled. Existing
+migration sign-off and isolation requirements are unchanged.
