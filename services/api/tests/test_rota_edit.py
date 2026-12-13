@@ -122,10 +122,14 @@ async def test_move_cancel_replay_and_generation_preservation(
     assert generation.json()["counts"]["new"] == 0
     async with tenant_session(tenant_a.agency_id) as session:
         rows = (
-            await session.execute(
-                select(ScheduledVisit).where(ScheduledVisit.care_plan_id == plan_id)
+            (
+                await session.execute(
+                    select(ScheduledVisit).where(ScheduledVisit.care_plan_id == plan_id)
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         by_id = {str(row.id): row for row in rows}
         assert len(rows) == 5
         assert by_id[ids[0]].status == by_id[ids[1]].status == VisitStatus.cancelled
@@ -231,10 +235,14 @@ async def test_protected_evv_and_offline_reference_are_not_editable(
     assert refused.status_code == 409
     async with tenant_session(tenant_a.agency_id) as session:
         rows = (
-            await session.execute(
-                select(ScheduledVisit).where(ScheduledVisit.care_plan_id == plan_id)
+            (
+                await session.execute(
+                    select(ScheduledVisit).where(ScheduledVisit.care_plan_id == plan_id)
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         assert len(rows) == 4
         assert sum(row.status == VisitStatus.open for row in rows) == 3
         record = (
@@ -245,9 +253,7 @@ async def test_protected_evv_and_offline_reference_are_not_editable(
         assert record.clock_in_time == start
 
 
-async def test_competing_edit_requests_cannot_both_commit(
-    client, tenant_a: TenantFixture
-) -> None:
+async def test_competing_edit_requests_cannot_both_commit(client, tenant_a: TenantFixture) -> None:
     _, plan_id, start, ids = await _seed(tenant_a)
     root = f"/v1/care-plans/{plan_id}"
     headers = tenant_a.headers()
@@ -257,10 +263,7 @@ async def test_competing_edit_requests_cannot_both_commit(
     preview = response.json()
     bodies = [_apply(request, preview), _apply(request, preview)]
     results = await asyncio.gather(
-        *(
-            client.post(root + "/rota-edit-apply", headers=headers, json=body)
-            for body in bodies
-        )
+        *(client.post(root + "/rota-edit-apply", headers=headers, json=body) for body in bodies)
     )
     assert sorted(response.status_code for response in results) == [201, 409]
     history = await client.get(root + "/rota-edit-batches", headers=headers)

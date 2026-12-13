@@ -63,6 +63,7 @@ export function RotaEditWorkspace({plan,items,zone,locale,canWrite,receiptUrl}:{
     try {
       const edits=items.filter(item=>selected[item.visit_id]).map(item=>{
         const edit=selected[item.visit_id];
+        if(!edit)throw new Error(tr("Selection changed; review again.","La selección cambió; revise de nuevo."));
         const minutes=Number(edit.minutes);
         if(edit.mode==="move"&&(!Number.isInteger(minutes)||minutes===0||Math.abs(minutes)>44640))
           throw new Error(tr("Use a nonzero whole-minute shift within 31 days.","Use un cambio de minutos enteros distinto de cero dentro de 31 días."));

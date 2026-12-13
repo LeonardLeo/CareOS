@@ -329,9 +329,7 @@ async def rota_edit_candidates(
     return await rota_edit.candidates(session, principal, care_plan_id, window_start, window_end)
 
 
-@router.post(
-    "/care-plans/{care_plan_id}/rota-edit-preview", response_model=schemas.RotaEditPreview
-)
+@router.post("/care-plans/{care_plan_id}/rota-edit-preview", response_model=schemas.RotaEditPreview)
 async def preview_rota_edit(
     care_plan_id: uuid.UUID,
     payload: schemas.RotaEditRequest,
