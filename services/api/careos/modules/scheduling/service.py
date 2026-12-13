@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
 
 from dateutil.rrule import rrulestr
@@ -88,10 +88,14 @@ def required_credential_types(visit: ScheduledVisit) -> set[str]:
     return required
 
 
-def credential_covers_visit(credential: Credential, visit: ScheduledVisit) -> bool:
-    """A verified credential must cover the entire visit, using the current UTC convention."""
-    first = visit.scheduled_start.astimezone(UTC).date()
-    last = (visit.scheduled_end.astimezone(UTC) - timedelta(microseconds=1)).date()
+def credential_covers_visit(
+    credential: Credential, visit: ScheduledVisit, zone: tzinfo = UTC
+) -> bool:
+    """Conservatively require coverage in both UTC and the explicit plan timezone."""
+    start = visit.scheduled_start.astimezone(UTC)
+    end = visit.scheduled_end.astimezone(UTC) - timedelta(microseconds=1)
+    first = min(start.date(), start.astimezone(zone).date())
+    last = max(end.date(), end.astimezone(zone).date())
     return (
         credential.is_valid_on(first)
         and credential.is_valid_on(last)
@@ -136,7 +140,13 @@ async def assert_assignable(
             },
         )
 
-    service_date = visit.scheduled_start.astimezone(UTC).date()
+    plan = await session.get(CarePlan, visit.care_plan_id)
+    if plan is None or plan.agency_id != visit.agency_id:
+        raise NotFoundError("Visit care plan not found")
+    zone = plan_timezone(plan.visit_frequency_rule)
+    utc_date = visit.scheduled_start.astimezone(UTC).date()
+    service_date = visit.scheduled_start.astimezone(zone).date()
+    credential_start_check = max(utc_date, service_date)
     credentials = (
         (await session.execute(select(Credential).where(Credential.caregiver_id == caregiver.id)))
         .scalars()
@@ -148,7 +158,7 @@ async def assert_assignable(
     expired: list[tuple[str, date]] = [
         (c.credential_type, c.expiration_date)
         for c in credentials
-        if c.expiration_date is not None and c.expiration_date < service_date
+        if c.expiration_date is not None and c.expiration_date < credential_start_check
     ]
     if expired:
         raise ComplianceGateError(
@@ -166,7 +176,7 @@ async def assert_assignable(
     valid = {
         credential.credential_type.upper()
         for credential in credentials
-        if credential_covers_visit(credential, visit)
+        if credential_covers_visit(credential, visit, zone)
     }
     missing = sorted(required - valid)
     if missing:

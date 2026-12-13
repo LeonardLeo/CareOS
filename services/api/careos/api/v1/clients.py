@@ -20,6 +20,7 @@ from careos.modules.agency.models import Role
 from careos.modules.scheduling import rota_assignment
 from careos.modules.scheduling import service as scheduling_service
 from careos.modules.scheduling.models import CarePlan, Client
+from careos.modules.scheduling.recurrence_time import plan_timezone
 
 router = APIRouter(tags=["clients"])
 
@@ -101,7 +102,7 @@ async def create_care_plan(
     if client is None:
         raise NotFoundError("Client not found")
 
-    scheduling_service.plan_timezone(payload.visit_frequency_rule)
+    zone = plan_timezone(payload.visit_frequency_rule)
     care_plan = CarePlan(
         agency_id=principal.agency_id,
         client_id=client.id,
@@ -125,6 +126,7 @@ async def create_care_plan(
         after_state={
             "client_id": str(client.id),
             "effective_start": payload.effective_start.isoformat(),
+            "timezone": zone.key,
         },
     )
     return schemas.CarePlanOut.model_validate(care_plan)

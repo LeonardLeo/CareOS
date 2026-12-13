@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Any
 
 from sqlalchemy import func, select
@@ -30,6 +30,7 @@ from careos.modules.credentialing.models import Caregiver, Credential, Employmen
 from careos.modules.recruiting.ranking import Score, shift_scorer
 from careos.modules.scheduling.availability import availability_for
 from careos.modules.scheduling.models import CarePlan, Client, ScheduledVisit, VisitStatus
+from careos.modules.scheduling.recurrence_time import plan_timezone
 from careos.modules.scheduling.service import (
     assert_assignable,
     credential_covers_visit,
@@ -126,6 +127,7 @@ async def _build_context(
     visit: ScheduledVisit,
     client: Client,
     routing: RoutingAdapter,
+    zone: tzinfo = UTC,
 ) -> _CaregiverContext:
     conflict = await find_overlapping_visit(session, caregiver_id=caregiver.id, visit=visit)
 
@@ -148,7 +150,9 @@ async def _build_context(
         .scalars()
         .all()
     )
-    valid = {c.credential_type.upper() for c in credentials if credential_covers_visit(c, visit)}
+    valid = {
+        c.credential_type.upper() for c in credentials if credential_covers_visit(c, visit, zone)
+    }
 
     # Distance needs both endpoints geocoded. Either may be missing — a caregiver may not
     # have supplied an address, and a client record may not be geocoded yet — in which case
@@ -329,6 +333,7 @@ async def suggest_caregivers(
     )
 
     required = sorted(required_credential_types(visit))
+    zone = plan_timezone(care_plan.visit_frequency_rule)
 
     suggestions: list[CaregiverSuggestion] = []
     for caregiver in candidates:
@@ -341,7 +346,7 @@ async def suggest_caregivers(
             continue
 
         context = await _build_context(
-            session, caregiver=caregiver, visit=visit, client=client, routing=routing
+            session, caregiver=caregiver, visit=visit, client=client, routing=routing, zone=zone
         )
         if context.has_conflict:
             # Double-booking is refused at assignment, so never suggest it.

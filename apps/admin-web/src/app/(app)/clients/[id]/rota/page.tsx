@@ -4,6 +4,7 @@ import { ApiError, api, type GenerationState } from "@/lib/api";
 import { translatorFor } from "@/lib/i18n";
 import { getLocale } from "@/lib/locale";
 import { getSession } from "@/lib/session";
+import { addCalendarDays, planDate } from "@/lib/plan-calendar";
 
 export const dynamic = "force-dynamic";
 
@@ -24,15 +25,13 @@ export default async function RotaReview({params,searchParams}:{
   const {id} = await params;
   const q = await searchParams;
   const root = `/clients/${id}/rota`;
-  const today = new Date().toISOString().slice(0,10);
-  const next = new Date(Date.now()+7*86400000).toISOString().slice(0,10);
-  const start = q.window_start ?? today;
-  const end = q.window_end ?? next;
   const duration = q.duration_minutes ?? "60";
   try {
     const [client,plans] = await Promise.all([api.client(session.token,id),api.carePlans(session.token,id)]);
     const plan = plans.find(p=>p.id===q.plan) ?? (!q.plan?plans[0]:undefined);
     const zone = String(plan?.visit_frequency_rule?.timezone ?? "UTC");
+    const today = planDate(new Date(),zone), next = addCalendarDays(today,7);
+    const start = q.window_start ?? today, end = q.window_end ?? next;
     const time = new Intl.DateTimeFormat(locale==="es"?"es-ES":"en-GB",{year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:zone,timeZoneName:"short"});
     const fmt = (value:string) => time.format(new Date(value));
     const canGenerate = ["owner_admin","scheduler"].includes(session.role);

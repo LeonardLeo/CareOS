@@ -6,6 +6,7 @@ import { api, ApiError, type RotaAssignmentState } from "@/lib/api";
 import { translatorFor } from "@/lib/i18n";
 import { getLocale } from "@/lib/locale";
 import { getSession } from "@/lib/session";
+import { addCalendarDays, planDate } from "@/lib/plan-calendar";
 
 export const dynamic = "force-dynamic";
 
@@ -26,15 +27,14 @@ export default async function RecurringAssignments({params,searchParams}:{
   const locale=await getLocale(), t=translatorFor(locale);
   const {id}=await params, q=await searchParams;
   const root=`/clients/${id}/rota/assignments`;
-  const today=new Date().toISOString().slice(0,10);
-  const next=new Date(Date.now()+7*86400000).toISOString().slice(0,10);
-  const start=q.window_start??today,end=q.window_end??next;
   const canWrite=["owner_admin","scheduler"].includes(session.role);
   try {
     const [client,plans,caregivers]=await Promise.all([api.client(session.token,id),api.carePlans(session.token,id),api.caregivers(session.token)]);
     const plan=plans.find(p=>p.id===q.plan)??(!q.plan?plans[0]:undefined);
     if(!plan)return <ErrorNote title={t("rotaSelectPlan")}/>;
     const zone=String(plan.visit_frequency_rule?.timezone??"UTC");
+    const today=planDate(new Date(),zone), next=addCalendarDays(today,7);
+    const start=q.window_start??today,end=q.window_end??next;
     const time=new Intl.DateTimeFormat(locale==="es"?"es-ES":"en-GB",{year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:zone,timeZoneName:"short"});
     const fmt=(v:string)=>time.format(new Date(v));
     const names=new Map(caregivers.map(c=>[c.id,c.legal_name]));
