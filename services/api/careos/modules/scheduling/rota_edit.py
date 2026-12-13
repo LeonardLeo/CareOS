@@ -161,7 +161,9 @@ async def _snapshot(
     evv = await _evv_ids(session, ids)
     now = datetime.now(UTC)
     if payload["edits"][0].get("replacement_caregiver_id"):
-        return await _replacement_snapshot(session, principal, plan, payload, visits, evv, lock=lock)
+        return await _replacement_snapshot(
+            session, principal, plan, payload, visits, evv, lock=lock
+        )
     zone = plan_timezone(plan.visit_frequency_rule)
     items = []
     targets: list[tuple[uuid.UUID, datetime, datetime]] = []
@@ -452,7 +454,21 @@ async def apply(
     ).scalar_one_or_none()
     if previous is not None:
         state = previous.after_state or {}
-        if previous.actor_user_id != principal.user_id or state.get("request") != payload:
+        recorded = state.get("request") or {}
+        # Older cancellation receipts predate the optional replacement fields.
+        def without_nulls(request: dict[str, Any]) -> dict[str, Any]:
+            return {
+                **{key: value for key, value in request.items() if value is not None},
+                "edits": [
+                    {key: value for key, value in item.items() if value is not None}
+                    for item in request.get("edits", [])
+                ],
+            }
+
+        if (
+            previous.actor_user_id != principal.user_id
+            or without_nulls(recorded) != without_nulls(payload)
+        ):
             raise ConflictError("Rota edit request reference already used")
         return {"batch_id": str(previous.id), **state}
     await rota_assignment._lock_client(session, principal, plan)

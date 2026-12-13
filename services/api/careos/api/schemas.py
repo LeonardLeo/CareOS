@@ -393,6 +393,8 @@ class RotaEditRequest(BaseModel):
         kinds = {item.replacement_caregiver_id is not None for item in self.edits}
         if len(kinds) != 1:
             raise ValueError("Review caregiver replacements separately from cancellations or moves")
+        if True in kinds and len(self.rationale) > 500:
+            raise ValueError("Caregiver replacement reason cannot exceed 500 characters")
         self.edits.sort(key=lambda item: item.visit_id)
         return self
 

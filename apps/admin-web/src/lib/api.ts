@@ -811,15 +811,16 @@ export interface RotaEditCandidate {
   updated_at: string;
   caregiver_id: string | null;
   blocked: string | null;
+  replacement_blocked: string | null;
 }
 export interface RotaEditRequest {
-  edits: {visit_id:string;replacement_start:string|null}[];
+  edits: {visit_id:string;replacement_start:string|null;expected_caregiver_id?:string;replacement_caregiver_id?:string}[];
   rationale: string;
 }
 export interface RotaEditPreview {
   snapshot_token: string;
   timezone: string;
-  items: (RotaEditCandidate & {replacement_start:string|null;replacement_end:string|null})[];
+  items: (RotaEditCandidate & {replacement_start:string|null;replacement_end:string|null;replacement_caregiver_id:string|null;assignment_epoch:number|null})[];
   can_apply: boolean;
 }
 export interface RotaEditReceipt {
@@ -828,7 +829,7 @@ export interface RotaEditReceipt {
   actor_user_id: string;
   request: RotaEditRequest;
   snapshot: RotaEditPreview;
-  changes: {visit_id:string;replacement_visit_id:string|null}[];
+  changes: {visit_id:string;replacement_visit_id:string|null;replacement_caregiver_id:string|null}[];
 }
 export interface RotaEditHistory {
   items: {batch_id:string;sequence:number;recorded_at:string;count:number}[];
