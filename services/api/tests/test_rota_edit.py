@@ -8,6 +8,8 @@ from sqlalchemy import select
 
 from careos.db.session import tenant_session
 from careos.modules.agency.models import Role
+from careos.modules.credentialing.models import Caregiver, EmploymentStatus, ExclusionCheckStatus
+from careos.modules.scheduling import assignment_epoch
 from careos.modules.scheduling.models import (
     CaptureMethod,
     CarePlan,
@@ -274,3 +276,140 @@ async def test_competing_edit_requests_cannot_both_commit(client, tenant_a: Tena
         assert original is not None
         assert original.status == VisitStatus.cancelled
         assert original.scheduled_start == start
+
+
+async def test_reviewed_replacement_preserves_visit_and_invalidates_old_confirmation(
+    client, tenant_a: TenantFixture, tenant_b: TenantFixture
+) -> None:
+    _, plan_id, start, ids = await _seed(tenant_a)
+    visit_id = uuid.UUID(ids[2])
+    async with tenant_session(tenant_a.agency_id) as session:
+        visit = await session.get(ScheduledVisit, visit_id)
+        assert visit is not None
+        visit.status = VisitStatus.confirmed
+        alternative = Caregiver(
+            agency_id=tenant_a.agency_id,
+            legal_name="Synthetic replacement",
+            employment_status=EmploymentStatus.active,
+            exclusion_check_status=ExclusionCheckStatus.cleared,
+            availability_windows=[],
+        )
+        session.add(alternative)
+        await session.flush()
+        target_id = alternative.id
+    root = f"/v1/care-plans/{plan_id}"
+    headers = tenant_a.headers()
+    change = {
+        "visit_id": str(visit_id),
+        "expected_caregiver_id": str(tenant_a.caregiver_id),
+        "replacement_caregiver_id": str(target_id),
+    }
+    request = _request([change])
+    preview_url = root + "/rota-edit-preview"
+    foreign = _request([{**change, "replacement_caregiver_id": str(tenant_b.caregiver_id)}])
+    assert (await client.post(preview_url, headers=headers, json=foreign)).status_code == 404
+    response = await client.post(preview_url, headers=headers, json=request)
+    assert response.status_code == 200, response.text
+    assert response.json()["items"][0]["blocked"] == "unknown_availability"
+
+    async with tenant_session(tenant_a.agency_id) as session:
+        target = await session.get(Caregiver, target_id)
+        assert target is not None
+        target.availability_windows = [
+            {
+                "start": (start + timedelta(days=2)).isoformat(),
+                "end": (start + timedelta(days=2, hours=1)).isoformat(),
+                "available": True,
+            }
+        ]
+    response = await client.post(preview_url, headers=headers, json=request)
+    assert response.status_code == 200, response.text
+    view = response.json()
+    assert view["can_apply"]
+    assert view["items"][0]["assignment_epoch"] == 0
+    body = _apply(request, view)
+    apply_url = root + "/rota-edit-apply"
+    assert (await client.post(apply_url, headers=headers, json=body)).status_code == 422
+    del body["acknowledge_cancellation"]
+    body["acknowledge_replacement"] = True
+    result = await client.post(apply_url, headers=headers, json=body)
+    assert result.status_code == 201, result.text
+    receipt = result.json()
+    assert receipt["changes"][0]["replacement_caregiver_id"] == str(target_id)
+    assert receipt["changes"][0]["replacement_visit_id"] is None
+    retry = await client.post(apply_url, headers=headers, json=body)
+    assert retry.json() == receipt
+    async with tenant_session(tenant_a.agency_id) as session:
+        visit = await session.get(ScheduledVisit, visit_id)
+        assert visit is not None
+        assert visit.status == VisitStatus.assigned
+        assert visit.caregiver_id == target_id
+        assert visit.scheduled_start == start + timedelta(days=2)
+        assert visit.scheduled_end == start + timedelta(days=2, hours=1)
+        assert await assignment_epoch.current_epoch(session, visit) == 1
+    denied = await client.get(f"/v1/visits/{visit_id}", headers=tenant_a.headers(Role.caregiver))
+    assert denied.status_code == 403
+    stale = await client.post(
+        apply_url, headers=headers, json={**body, "request_reference": str(uuid.uuid4())}
+    )
+    assert stale.status_code == 409
+
+
+async def test_replacement_batch_rejects_competing_targets_and_mixed_operations(
+    client, tenant_a: TenantFixture
+) -> None:
+    _, plan_id, start, ids = await _seed(tenant_a)
+    async with tenant_session(tenant_a.agency_id) as session:
+        first = await session.get(ScheduledVisit, uuid.UUID(ids[0]))
+        second = await session.get(ScheduledVisit, uuid.UUID(ids[1]))
+        assert first is not None and second is not None
+        first.caregiver_id = second.caregiver_id = tenant_a.caregiver_id
+        first.status = second.status = VisitStatus.assigned
+        second.scheduled_start = start + timedelta(minutes=30)
+        second.scheduled_end = start + timedelta(minutes=90)
+        target = Caregiver(
+            agency_id=tenant_a.agency_id,
+            legal_name="Synthetic competing target",
+            employment_status=EmploymentStatus.active,
+            exclusion_check_status=ExclusionCheckStatus.cleared,
+            availability_windows=[
+                {
+                    "start": start.isoformat(),
+                    "end": (start + timedelta(hours=2)).isoformat(),
+                    "available": True,
+                }
+            ],
+        )
+        session.add(target)
+        await session.flush()
+        target_id = target.id
+    edits = [
+        {
+            "visit_id": visit_id,
+            "expected_caregiver_id": str(tenant_a.caregiver_id),
+            "replacement_caregiver_id": str(target_id),
+        }
+        for visit_id in ids[:2]
+    ]
+    root = f"/v1/care-plans/{plan_id}"
+    headers = tenant_a.headers()
+    mixed = _request([edits[0], {"visit_id": ids[3]}])
+    result = await client.post(root + "/rota-edit-preview", headers=headers, json=mixed)
+    assert result.status_code == 422
+    request = _request(edits)
+    result = await client.post(root + "/rota-edit-preview", headers=headers, json=request)
+    assert result.status_code == 200, result.text
+    preview = result.json()
+    assert not preview["can_apply"]
+    assert {row["blocked"] for row in preview["items"]} == {"batch_overlap"}
+    body = _apply(request, preview)
+    del body["acknowledge_cancellation"]
+    body["acknowledge_replacement"] = True
+    result = await client.post(root + "/rota-edit-apply", headers=headers, json=body)
+    assert result.status_code == 409
+    async with tenant_session(tenant_a.agency_id) as session:
+        for visit_id in ids[:2]:
+            visit = await session.get(ScheduledVisit, uuid.UUID(visit_id))
+            assert visit is not None
+            assert visit.caregiver_id == tenant_a.caregiver_id
+            assert await assignment_epoch.current_epoch(session, visit) == 0

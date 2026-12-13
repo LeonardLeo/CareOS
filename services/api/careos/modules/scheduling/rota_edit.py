@@ -455,6 +455,7 @@ async def apply(
     if previous is not None:
         state = previous.after_state or {}
         recorded = state.get("request") or {}
+
         # Older cancellation receipts predate the optional replacement fields.
         def without_nulls(request: dict[str, Any]) -> dict[str, Any]:
             return {

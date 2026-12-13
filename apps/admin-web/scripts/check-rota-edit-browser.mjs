@@ -32,5 +32,20 @@ try{
   await page.getByRole("link",{name:"Inspect recorded receipt"}).click();
   await page.getByRole("heading",{name:"Recorded edit receipt"}).waitFor();
   await fit();await shot("receipt-mobile");
+  await page.getByRole("link",{name:"Return to editor"}).click();
+  await page.getByRole("link",{name:"Replace caregivers",exact:true}).click();
+  const assigned=page.locator('[data-edit-visit="'+process.env.ROTA_REPLACE_VISIT+'"]');
+  await assigned.getByRole("checkbox").check();
+  await assigned.getByLabel("New caregiver").selectOption(process.env.ROTA_REPLACE_CAREGIVER);
+  await page.getByLabel("Reason for changes").fill("Synthetic reviewed caregiver replacement.");
+  await page.getByRole("button",{name:"Review selected visits (1/50)"}).click();
+  await page.getByRole("heading",{name:"Review exact changes"}).waitFor();
+  await page.getByLabel(/New caregivers must confirm/).check();
+  await fit();await shot("caregiver-review-mobile");
+  await page.getByRole("button",{name:"Apply reviewed edits"}).click();
+  await page.getByRole("heading",{name:"Edits recorded"}).waitFor();
+  await page.getByRole("link",{name:"Inspect recorded receipt"}).click();
+  await page.getByRole("heading",{name:"Recorded edit receipt"}).waitFor();
+  await fit();await shot("caregiver-receipt-mobile");
   assert.deepEqual(errors,[]);
 }catch(e){await shot("failure");throw e;}finally{await browser.close();}

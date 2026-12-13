@@ -653,3 +653,27 @@ audited lockfiles are committed; the mandatory dependency scan and application
 checks remain on every PR. The newest PR revision supersedes older running
 CI revisions for that PR only. Main-branch runs are not cancelled. Existing
 migration sign-off and isolation requirements are unchanged.
+
+
+## Protected caregiver replacement (development candidate)
+
+A distinct review mode replaces caregivers on future assigned or confirmed
+visits without changing visit identity, time or service metadata. The request
+must name the expected current caregiver and a distinct replacement. A batch
+cannot mix caregiver replacement with cancellation or time moves. Target
+availability must be confirmed and the ordinary credential, employment and
+exclusion gates must pass. Existing bookings and competing batch targets are
+blocked; swaps/cycles are deliberately unsupported. EVV, authorization and
+offline-reference records remain protected.
+
+The preview includes the current assignment epoch and target evidence; apply
+locks source visits then target caregivers in sorted order, rechecks the
+snapshot and uses the ordinary audited replacement service. New confirmation
+is required and the existing assignment epoch advances. Historical receipts
+preserve the original and new caregiver IDs. Displayed names are explicitly
+from the current roster. No notification delivery, assigned-visit time move,
+unassignment or financial mutation is implied.
+
+Tests cover mixed-mode rejection, unknown availability, cross-tenant target
+denial, stale and replayed requests, competing targets and epoch progression.
+A real browser journey covers both edit modes and historical receipts.
