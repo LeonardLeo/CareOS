@@ -1509,6 +1509,24 @@ class WebhookSubscriptionUpdate(BaseModel):
     status: str | None = None
 
 
+class WebhookRequeueRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    request_reference: uuid.UUID
+    expected_attempts: int = Field(ge=1)
+    expected_last_attempt_at: AwareDatetime
+    rationale: str = Field(min_length=1, max_length=500)
+    duplicate_delivery_acknowledged: Literal[True]
+
+
+class WebhookRequeueReceipt(BaseModel):
+    receipt_id: uuid.UUID
+    delivery_id: uuid.UUID
+    request_reference: uuid.UUID
+    queued_at: AwareDatetime
+    previous_attempts: int
+    delivery_id_preserved: Literal[True] = True
+
+
 class WebhookDeliveryOut(BaseModel):
     id: uuid.UUID
     subscription_id: uuid.UUID

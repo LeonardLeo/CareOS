@@ -141,11 +141,7 @@ def reconcile(
     deposits: tuple[Deposit, ...],
     allocations: tuple[Allocation, ...],
 ) -> Review:
-    if (
-        not charges
-        or not deposits
-        or len(charges) + len(deposits) + len(allocations) > MAX_ROWS
-    ):
+    if not charges or not deposits or len(charges) + len(deposits) + len(allocations) > MAX_ROWS:
         raise ValueError("Provide synthetic charges and deposits within the total row limit")
     findings: set[Finding] = set()
     charge_map = _unique(charges, "charge", findings)

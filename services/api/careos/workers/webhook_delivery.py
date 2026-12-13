@@ -153,10 +153,13 @@ async def drain_agency(agency_id: uuid.UUID, *, limit: int = 100) -> DeliveryRun
                     # The FK guarantees existence. A locked subscription means
                     # another transaction is editing/delivering it; defer the row.
                     break
-                if subscription.status is not SubscriptionStatus.active:
+                if (
+                    subscription.status is not SubscriptionStatus.active
+                    or delivery.event.value not in subscription.events
+                ):
                     delivery.status = DeliveryStatus.abandoned
                     delivery.next_attempt_at = None
-                    delivery.last_error = "subscription is no longer active"
+                    delivery.last_error = "subscription no longer active for this event"
                     run.abandoned += 1
                     metrics.webhook_deliveries_total.labels(outcome="abandoned").inc()
                     continue

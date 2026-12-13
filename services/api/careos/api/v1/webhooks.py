@@ -8,6 +8,7 @@ that keeps data export off the auditor role.
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
@@ -16,12 +17,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from careos.api import schemas
 from careos.api.deps import db_session
 from careos.core.audit import AuditAction, record_audit
-from careos.core.errors import NotFoundError, ValidationError
+from careos.core.errors import ConflictError, NotFoundError, ValidationError
 from careos.core.rbac import requires
 from careos.core.security import Principal
 from careos.modules.agency.models import Role
+from careos.modules.audit.models import AuditLog
 from careos.modules.webhooks import service
 from careos.modules.webhooks.models import (
+    DeliveryStatus,
     SubscriptionStatus,
     WebhookDelivery,
     WebhookEvent,
@@ -125,7 +128,9 @@ async def update_subscription(
     Without that, a fixed endpoint would be disabled again on its very next failure, since the
     counter would still be sitting at the threshold.
     """
-    subscription = await session.get(WebhookSubscription, subscription_id)
+    subscription = await session.get(
+        WebhookSubscription, subscription_id, with_for_update=True, populate_existing=True
+    )
     if subscription is None:
         raise NotFoundError("Webhook subscription not found")
 
@@ -170,7 +175,8 @@ async def update_subscription(
 )
 async def list_deliveries(
     subscription_id: uuid.UUID,
-    limit: int = Query(default=50, le=200),
+    limit: int = Query(default=50, ge=1, le=200),
+    status: DeliveryStatus | None = Query(default=None),
     principal: Principal = Depends(requires(Role.owner_admin, Role.auditor)),
     session: AsyncSession = Depends(db_session),
 ) -> list[schemas.WebhookDeliveryOut]:
@@ -183,16 +189,121 @@ async def list_deliveries(
     if subscription is None:
         raise NotFoundError("Webhook subscription not found")
 
+    query = select(WebhookDelivery).where(WebhookDelivery.subscription_id == subscription_id)
+    if status is not None:
+        query = query.where(WebhookDelivery.status == status)
     deliveries = (
         (
             await session.execute(
-                select(WebhookDelivery)
-                .where(WebhookDelivery.subscription_id == subscription_id)
-                .order_by(WebhookDelivery.created_at.desc())
-                .limit(limit)
+                query.order_by(WebhookDelivery.created_at.desc(), WebhookDelivery.id.desc()).limit(
+                    limit
+                )
             )
         )
         .scalars()
         .all()
     )
     return [schemas.WebhookDeliveryOut.model_validate(d) for d in deliveries]
+
+
+@router.post(
+    "/webhooks/{subscription_id}/deliveries/{delivery_id}/requeue",
+    response_model=schemas.WebhookRequeueReceipt,
+    status_code=201,
+)
+async def requeue_delivery(
+    subscription_id: uuid.UUID,
+    delivery_id: uuid.UUID,
+    payload: schemas.WebhookRequeueRequest,
+    principal: Principal = Depends(requires(Role.owner_admin)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.WebhookRequeueReceipt:
+    """Queue one extra bounded retry cycle; never send inline or reset event identity."""
+    # Match the worker's lock order: delivery then subscription.
+    delivery = (
+        await session.execute(
+            select(WebhookDelivery)
+            .where(
+                WebhookDelivery.id == delivery_id,
+                WebhookDelivery.agency_id == principal.agency_id,
+                WebhookDelivery.subscription_id == subscription_id,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if delivery is None:
+        raise NotFoundError("Webhook delivery not found")
+    request = payload.model_dump(mode="json")
+    previous = (
+        await session.execute(
+            select(AuditLog).where(
+                AuditLog.agency_id == principal.agency_id,
+                AuditLog.entity_type == "webhook_delivery",
+                AuditLog.entity_id == delivery_id,
+                AuditLog.action == AuditAction.webhook_delivery_requeued.value,
+            )
+        )
+    ).scalar_one_or_none()
+    if previous is not None:
+        state = previous.after_state or {}
+        if previous.actor_user_id == principal.user_id and state.get("request") == request:
+            return schemas.WebhookRequeueReceipt.model_validate(
+                {"receipt_id": str(previous.id), **state["receipt"]}
+            )
+        raise ConflictError("This delivery has already received its one manual recovery cycle")
+    subscription = await session.get(
+        WebhookSubscription, subscription_id, with_for_update=True, populate_existing=True
+    )
+    if subscription is None:
+        raise NotFoundError("Webhook subscription not found")
+    now = datetime.now(UTC)
+    if (
+        delivery.status is not DeliveryStatus.abandoned
+        or delivery.attempts < service.MAX_ATTEMPTS
+        or delivery.last_attempt_at is None
+        or delivery.next_attempt_at is not None
+        or delivery.created_at < now - timedelta(days=7)
+    ):
+        raise ConflictError("Only recently exhausted deliveries can be requeued")
+    if (
+        delivery.attempts != payload.expected_attempts
+        or delivery.last_attempt_at != payload.expected_last_attempt_at
+    ):
+        raise ConflictError("Delivery state changed; review its current attempts")
+    if (
+        subscription.status is not SubscriptionStatus.active
+        or delivery.event.value not in subscription.events
+    ):
+        raise ConflictError("Restore the active subscription and event before recovery")
+    service.assert_payload_carries_no_phi(delivery.payload)
+    prior = {
+        "attempts": delivery.attempts,
+        "status": delivery.status.value,
+        "last_attempt_at": delivery.last_attempt_at.isoformat(),
+        "last_response_status": delivery.last_response_status,
+    }
+    receipt = {
+        "delivery_id": str(delivery.id),
+        "request_reference": str(payload.request_reference),
+        "queued_at": now.isoformat(),
+        "previous_attempts": delivery.attempts,
+        "delivery_id_preserved": True,
+    }
+    delivery.status = DeliveryStatus.pending
+    delivery.attempts = 0
+    delivery.next_attempt_at = now
+    delivery.last_attempt_at = None
+    delivery.last_response_status = None
+    delivery.last_error = None
+    event = await record_audit(
+        session,
+        principal=principal,
+        agency_id=principal.agency_id,
+        action=AuditAction.webhook_delivery_requeued,
+        entity_type="webhook_delivery",
+        entity_id=delivery.id,
+        before_state=prior,
+        after_state={"request": request, "receipt": receipt},
+    )
+    return schemas.WebhookRequeueReceipt.model_validate({"receipt_id": str(event.id), **receipt})

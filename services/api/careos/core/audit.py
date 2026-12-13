@@ -144,6 +144,7 @@ class AuditAction(enum.StrEnum):
     #: changing one is a security-relevant act, not a preference.
     webhook_subscription_created = "webhook_subscription.created"
     webhook_subscription_updated = "webhook_subscription.updated"
+    webhook_delivery_requeued = "webhook_delivery.requeued"
 
     compliance_exception_raised = "compliance_exception.raised"
     compliance_exception_resolved = "compliance_exception.resolved"
