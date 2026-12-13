@@ -699,6 +699,25 @@ class RecoveryArtifactIntegrity(BaseModel):
     file_verified_by_server: Literal[False] = False
 
 
+class SyntheticEvidenceCopy(BaseModel):
+    copy_id: uuid.UUID
+    artifact_reference: str
+    custody_sequence: int
+    sha256: str
+    byte_count: int
+    uploaded_by_user_id: uuid.UUID
+    created_at: AwareDatetime
+    synthetic_only: Literal[True] = True
+    authenticity_established: Literal[False] = False
+
+
+class SyntheticEvidenceVerification(SyntheticEvidenceCopy):
+    verification_id: uuid.UUID
+    stored_bytes_match: bool
+    custody_current: bool
+    verified_by_user_id: uuid.UUID
+
+
 class RecoveryIntegrityView(BaseModel):
     artifacts: list[RecoveryArtifactIntegrity]
     truncated: bool

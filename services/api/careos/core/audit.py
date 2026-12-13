@@ -102,6 +102,8 @@ class AuditAction(enum.StrEnum):
     evv_association_hold_viewed = "evv.association_hold_viewed"
     evv_recovery_digest_observed = "evv.recovery_digest_observed"
     evv_recovery_integrity_viewed = "evv.recovery_integrity_viewed"
+    evv_evidence_copy_stored = "evv.evidence_copy_stored"
+    evv_evidence_copy_verified = "evv.evidence_copy_verified"
     evv_correction_impact_viewed = "evv.correction_impact_viewed"
     evv_correction_impact_recorded = "evv.correction_impact_recorded"
     evv_correction_impact_history_viewed = "evv.correction_impact_history_viewed"
@@ -165,6 +167,7 @@ _PHI_READ_ACTIONS: frozenset[AuditAction] = frozenset(
         AuditAction.evv_recovery_association_viewed,
         AuditAction.evv_association_hold_viewed,
         AuditAction.evv_recovery_integrity_viewed,
+        AuditAction.evv_evidence_copy_verified,
         AuditAction.evv_recovery_listed,
         AuditAction.evv_correction_viewed,
         AuditAction.evv_correction_listed,

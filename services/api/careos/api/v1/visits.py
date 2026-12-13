@@ -42,6 +42,7 @@ from careos.modules.scheduling import (
     association_safety,
     correction_impact,
     correction_review,
+    evidence_vault,
     exceptions_service,
     matching,
     offline_recovery,
@@ -808,6 +809,43 @@ async def append_recovery_event(
         session, principal=principal, case_id=case_id, payload=payload.model_dump(mode="json")
     )
     return _recovery_event_out(entry)
+
+
+@router.post(
+    "/offline-recovery-cases/{case_id}/synthetic-evidence",
+    response_model=schemas.SyntheticEvidenceCopy,
+    status_code=201,
+)
+async def store_synthetic_evidence(
+    case_id: uuid.UUID,
+    request: Request,
+    artifact_reference: str = Query(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9._-]+$"),
+    custody_sequence: int = Query(ge=1),
+    principal: Principal = Depends(requires(Role.owner_admin, Role.clinical_supervisor)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.SyntheticEvidenceCopy:
+    secret = evidence_vault.key()
+    content = await evidence_vault.read_bounded(request)
+    result = await evidence_vault.store(
+        session, principal, case_id, artifact_reference, custody_sequence, content, secret
+    )
+    return schemas.SyntheticEvidenceCopy.model_validate(result)
+
+
+@router.post(
+    "/offline-recovery-cases/{case_id}/synthetic-evidence/{copy_id}/verify",
+    response_model=schemas.SyntheticEvidenceVerification,
+)
+async def verify_synthetic_evidence(
+    case_id: uuid.UUID,
+    copy_id: uuid.UUID,
+    principal: Principal = Depends(requires(Role.owner_admin, Role.clinical_supervisor)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.SyntheticEvidenceVerification:
+    result = await evidence_vault.verify(
+        session, principal, case_id, copy_id, evidence_vault.key()
+    )
+    return schemas.SyntheticEvidenceVerification.model_validate(result)
 
 
 @router.get(

@@ -179,6 +179,14 @@ EXPECTED_ACCESS: dict[str, list[str]] = {
         "scheduler",
     ],
     "POST /v1/care-plans/{care_plan_id}/rota-edit-apply": ["owner_admin", "scheduler"],
+    "POST /v1/offline-recovery-cases/{case_id}/synthetic-evidence": [
+        "clinical_supervisor",
+        "owner_admin",
+    ],
+    "POST /v1/offline-recovery-cases/{case_id}/synthetic-evidence/{copy_id}/verify": [
+        "clinical_supervisor",
+        "owner_admin",
+    ],
     "POST /v1/care-plans/{care_plan_id}/rota-template": ["owner_admin", "scheduler"],
     "POST /v1/care-plans/{care_plan_id}/rota-assignment-apply": ["owner_admin", "scheduler"],
     "POST /v1/care-plans/{care_plan_id}/generate-visits": ["owner_admin", "scheduler"],
