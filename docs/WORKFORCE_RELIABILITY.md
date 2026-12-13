@@ -745,3 +745,12 @@ recovery eligibility and recorded receipts. Owner recovery requires explicit
 reason and duplicate-risk acknowledgement; an uncertain response retains the
 same request. No destination URL credentials, payload or signing secret are
 rendered. The page is not a full history or subscription creation interface.
+
+
+The notification console additionally supports reviewed pause/activation.
+The server checks expected subscription status and failure count under the
+same lock used by delivery; stale reviewed state conflicts. Legacy API
+clients may omit the new fields. Only explicitly selected delivery metadata
+is serialized into client controls, not legacy error strings or raw URLs.
+Browser tests now cover pause, activation, recovery, durable receipt,
+read-only auditor and Spanish localization. Verification is pending.

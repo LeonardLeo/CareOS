@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { Card, EmptyState, ErrorNote, InfoNote, SeverityBadge } from "@/components/ui";
 import { WebhookRecovery } from "@/components/WebhookRecovery";
+import { WebhookSubscriptionControl } from "@/components/WebhookSubscriptionControl";
 import { apiFetch } from "@/lib/api";
 import { getLocale } from "@/lib/locale";
 import { getSession } from "@/lib/session";
-import { endpointLabel, type Delivery, type Subscription } from "@/lib/webhooks";
+import { endpointLabel, recoveryFields, type Delivery, type Subscription } from "@/lib/webhooks";
 
 export const dynamic="force-dynamic";
 const statuses=["abandoned","failing","pending","delivered","all"] as const;
@@ -35,10 +36,11 @@ export default async function WebhookPage({searchParams}:{
       <InfoNote title={tr("Delivery is at least once","Entrega al menos una vez")} detail={tr("A receiver must deduplicate using the original delivery ID. Recovery does not guarantee acceptance.","El receptor debe deduplicar con el ID original. La recuperación no garantiza la aceptación.")}/>
       <Card title={tr("Subscriptions","Suscripciones")} subtitle={tr("Destination host only; credentials and URL parameters are not displayed.","Solo servidor de destino; no se muestran credenciales ni parámetros.")}>
         {!subscriptions.length&&<EmptyState title={tr("No subscriptions configured","No hay suscripciones configuradas")}/>}
-        {subscriptions.map(sub=><div className="suggestion" key={sub.id}>
+        {subscriptions.map(sub=><div className="suggestion" key={sub.id} data-webhook-subscription={sub.id}>
           <Link href={link(sub.id,status)} aria-current={selected?.id===sub.id?"page":undefined}>{endpointLabel(sub.url)}</Link>
           <p><SeverityBadge severity={sub.status==="active"?"neutral":"warning"}>{labels[sub.status]??sub.status}</SeverityBadge> · {sub.events.length} {tr("events","eventos")}</p>
           <p className="small muted">{tr("Consecutive failures","Fallos consecutivos")}: {sub.consecutive_failures} · {tr("Last success","Último éxito")}: {when(sub.last_success_at)}</p>
+          {selected?.id===sub.id&&session.role==="owner_admin"&&<WebhookSubscriptionControl key={sub.id+sub.status+sub.consecutive_failures} id={sub.id} status={sub.status} failures={sub.consecutive_failures} locale={locale}/>}
         </div>)}
       </Card>
       {selected&&<Card title={tr("Recent deliveries","Entregas recientes")} subtitle={tr("Up to 50 results for this filter; not a full delivery history.","Hasta 50 resultados de este filtro; no es un historial completo.")}>
@@ -51,7 +53,7 @@ export default async function WebhookPage({searchParams}:{
           <p>{tr("Current cycle attempts","Intentos del ciclo actual")}: {row.attempts} · HTTP {row.last_response_status??"—"}</p>
           <p className="small">{tr("Last attempt","Último intento")}: {when(row.last_attempt_at)}</p>
           <p className="small">{tr("Next attempt","Próximo intento")}: {when(row.next_attempt_at)}</p>
-          <WebhookRecovery key={row.id+String(row.recovery_receipt?.receipt_id)} delivery={{...row}} locale={locale} canWrite={session.role==="owner_admin"}/>
+          <WebhookRecovery key={[row.id,row.status,row.attempts,row.recovery_blocked,row.recovery_receipt?.receipt_id].join(":")} delivery={recoveryFields(row)} locale={locale} canWrite={session.role==="owner_admin"}/>
         </div>)}
       </Card>}
     </>;

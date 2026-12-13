@@ -49,6 +49,7 @@ export function WebhookRecovery({delivery,locale,canWrite}:{
   if(receipt)return <div className="stack">
     <InfoNote title={tr("Recovery recorded","Recuperación registrada")} detail={tr("Queued for a separate worker attempt; not proof of remote delivery.","En cola para otro intento; no prueba la entrega remota.")}/>
     <p className="small">{tr("Previous attempts","Intentos anteriores")}: {receipt.previous_attempts}</p>
+    <p className="small">{tr("Recovery recorded at","Recuperación registrada el")}: {new Date(receipt.queued_at).toISOString()}</p>
     <p className="small muted" style={{overflowWrap:"anywhere"}}>{tr("Receipt","Comprobante")}: {receipt.receipt_id}</p>
   </div>;
   if(delivery.recovery_blocked)return <p className="small muted">{reasons[delivery.recovery_blocked]??tr("Recovery unavailable","Recuperación no disponible")}</p>;

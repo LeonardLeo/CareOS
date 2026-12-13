@@ -12,6 +12,16 @@ try{
   await page.goto(root);
   await page.getByRole("heading",{name:"Notification delivery",level:1}).waitFor();
   const row=page.locator('[data-webhook-delivery="'+process.env.WEBHOOK_DELIVERY+'"]');
+  const subscription=page.locator('[data-webhook-subscription="'+process.env.WEBHOOK_SUBSCRIPTION+'"]');
+  await subscription.getByRole("button",{name:"Review pause"}).click();
+  await subscription.getByLabel("I reviewed the effect on this subscription").check();
+  await subscription.getByRole("button",{name:"Confirm pause"}).click();
+  await subscription.getByRole("button",{name:"Review activation"}).waitFor();
+  await row.getByText("Subscription or event inactive",{exact:true}).waitFor();
+  await subscription.getByRole("button",{name:"Review activation"}).click();
+  await subscription.getByLabel("I reviewed the effect on this subscription").check();
+  await subscription.getByRole("button",{name:"Confirm activation"}).click();
+  await subscription.getByRole("button",{name:"Review pause"}).waitFor();
   await row.getByRole("button",{name:"Review recovery"}).click();
   await row.getByLabel("Recovery reason").fill("Synthetic receiver fixed; deduplication verified.");
   assert.equal(await row.getByRole("button",{name:"Queue reviewed recovery"}).isEnabled(),false);
@@ -29,5 +39,11 @@ try{
   await page.goto(root.replace("status=abandoned","status=pending"));
   await row.getByText("Recovery recorded",{exact:true}).waitFor();
   assert.equal(await row.getByRole("button",{name:"Review recovery"}).count(),0);
+  assert.equal(await subscription.getByRole("button").count(),0);
+  await context.addCookies([{name:"careos_locale",value:"es",url:base}]);
+  await page.reload();
+  await page.getByRole("heading",{name:"Entrega de notificaciones",level:1}).waitFor();
+  await row.getByText("Recuperación registrada",{exact:true}).waitFor();
+  await shot("auditor-es-mobile");
   assert.deepEqual(errors,[]);
 }catch(e){await shot("failure");throw e;}finally{await browser.close();}

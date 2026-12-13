@@ -1507,6 +1507,19 @@ class WebhookSubscriptionUpdate(BaseModel):
     #: `active` or `paused` only. Re-activating clears the failure count, which is what makes
     #: this the way to bring back a subscription the system disabled.
     status: str | None = None
+    expected_status: Literal["active", "paused", "disabled"] | None = None
+    expected_consecutive_failures: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def reviewed_status_change(self) -> WebhookSubscriptionUpdate:
+        if self.expected_status is not None or self.expected_consecutive_failures is not None:
+            if (
+                self.status is None
+                or self.expected_status is None
+                or self.expected_consecutive_failures is None
+            ):
+                raise ValueError("Reviewed status changes require both expected state fields")
+        return self
 
 
 class WebhookRequeueRequest(BaseModel):

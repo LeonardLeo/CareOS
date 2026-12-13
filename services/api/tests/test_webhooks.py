@@ -900,3 +900,35 @@ async def test_removing_event_subscription_stops_previously_queued_delivery(
         delivery = (await session.execute(select(WebhookDelivery))).scalars().one()
         assert delivery.next_attempt_at is None
         assert delivery.status is DeliveryStatus.abandoned
+
+
+async def test_reviewed_status_update_detects_stale_state(
+    client, tenant_a: TenantFixture
+) -> None:
+    created = await _subscribe(client, tenant_a)
+    url = f"/v1/webhooks/{created['id']}"
+    headers = tenant_a.headers()
+    request = {
+        "status": "paused",
+        "expected_status": "active",
+        "expected_consecutive_failures": 0,
+    }
+    bad = await client.patch(
+        url, headers=headers, json={**request, "expected_consecutive_failures": 1}
+    )
+    assert bad.status_code == 409
+    first = await client.patch(url, headers=headers, json=request)
+    assert first.status_code == 200
+    assert first.json()["status"] == "paused"
+    assert (await client.patch(url, headers=headers, json=request)).status_code == 409
+    partial = await client.patch(
+        url, headers=headers, json={"status": "active", "expected_status": "paused"}
+    )
+    assert partial.status_code == 422
+    resume = await client.patch(
+        url,
+        headers=headers,
+        json={"status": "active", "expected_status": "paused", "expected_consecutive_failures": 0},
+    )
+    assert resume.status_code == 200
+    assert resume.json()["status"] == "active"

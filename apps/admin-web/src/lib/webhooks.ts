@@ -15,3 +15,15 @@ export interface Delivery {
 export function endpointLabel(value:string):string {
   try { return new URL(value).hostname; } catch { return "—"; }
 }
+
+
+// A type assertion does not strip runtime properties. Only these fields may cross
+// the server-component boundary; legacy API error text may contain endpoint secrets.
+export function recoveryFields(row:Delivery):Delivery {
+  return {
+    id:row.id,subscription_id:row.subscription_id,event:row.event,status:row.status,
+    attempts:row.attempts,last_attempt_at:row.last_attempt_at,next_attempt_at:row.next_attempt_at,
+    last_response_status:row.last_response_status,created_at:row.created_at,
+    recovery_blocked:row.recovery_blocked,recovery_receipt:row.recovery_receipt,
+  };
+}

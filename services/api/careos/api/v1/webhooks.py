@@ -134,9 +134,15 @@ async def update_subscription(
     if subscription is None:
         raise NotFoundError("Webhook subscription not found")
 
+    if payload.expected_status is not None and (
+        subscription.status.value != payload.expected_status
+        or subscription.consecutive_failures != payload.expected_consecutive_failures
+    ):
+        raise ConflictError("Subscription changed; review its current state")
     before = {
         "events": list(subscription.events or []),
         "status": subscription.status.value,
+        "consecutive_failures": subscription.consecutive_failures,
     }
 
     if payload.events is not None:
@@ -164,7 +170,11 @@ async def update_subscription(
         entity_type="webhook_subscription",
         entity_id=subscription.id,
         before_state=before,
-        after_state={"events": subscription.events, "status": subscription.status.value},
+        after_state={
+            "events": subscription.events,
+            "status": subscription.status.value,
+            "consecutive_failures": subscription.consecutive_failures,
+        },
     )
     return schemas.WebhookSubscriptionOut.model_validate(subscription)
 

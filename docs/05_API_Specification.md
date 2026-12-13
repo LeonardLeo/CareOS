@@ -438,3 +438,11 @@ cycle per original delivery. Previous attempt metadata is audited, delivery
 ID and payload remain unchanged, and exact same-actor retry returns the
 immutable receipt. The worker attempts delivery separately; a queued receipt
 does not mean remote acceptance. Delivery list supports optional status filter.
+
+
+Delivery list responses include recovery_blocked (null only when the current
+state is eligible for reviewed requeue) and recovery_receipt (historical,
+not evidence of remote delivery). Subscription PATCH supports optional
+expected_status and expected_consecutive_failures together with status;
+the administration console always supplies both and requires confirmation.
+Legacy API clients remain compatible. Activation does not replay old deliveries.
