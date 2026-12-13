@@ -335,6 +335,24 @@ jobs:
         # No `|| exit 1` — pip-audit's own non-zero exit already fails the step, and the
         # trailing clause only obscured which command failed.
         run: pip-audit --desc
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # Audit every independently locked JavaScript application, including build tools.
+      # A failed audit or unavailable registry must fail this required check.
+      - name: Audit JavaScript dependencies
+        run: |
+          set -euo pipefail
+          status=0
+          for app in apps/admin-web apps/site apps/caregiver-app; do
+            echo "::group::$app"
+            if ! (cd "$app" && npm audit --audit-level=high); then
+              echo "::error::JavaScript dependency audit failed for $app"
+              status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$status"
       - name: Fail on committed secrets
         run: |
           # Credentials belong in the secrets manager (08_Security_Architecture.md §5).
