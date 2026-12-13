@@ -4,12 +4,17 @@ import base64
 import hashlib
 import io
 import os
+import runpy
 import uuid
 import zipfile
 
 import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from sqlalchemy import select, text
+from sqlalchemy.engine import Connection
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from careos.config import Settings
 from careos.core.audit import AuditAction
@@ -19,7 +24,7 @@ from careos.modules.agency.models import Role
 from careos.modules.audit.models import AuditLog
 from careos.modules.scheduling import evidence_vault
 from careos.modules.scheduling.evidence_models import RecoveryEvidence
-from tests.conftest import TenantFixture
+from tests.conftest import API_ROOT, TenantFixture
 from tests.test_correction_review import (
     evv_snapshot,
     make_completed_visit,
@@ -37,15 +42,14 @@ def synthetic_key(monkeypatch: pytest.MonkeyPatch) -> bytes:
     return secret
 
 
+@pytest.mark.parametrize("environment", ["staging", "production"])
 def test_no_production_or_staging_activation(
-    monkeypatch: pytest.MonkeyPatch, synthetic_key: bytes
+    monkeypatch: pytest.MonkeyPatch, synthetic_key: bytes, environment: str
 ) -> None:
-    for environment in ("staging", "production"):
-        monkeypatch.setattr(
-            evidence_vault, "get_settings", lambda: Settings(environment=environment)
-        )
-        with pytest.raises(NotFoundError):
-            evidence_vault.key()
+    settings = Settings(environment=environment)
+    monkeypatch.setattr(evidence_vault, "get_settings", lambda: settings)
+    with pytest.raises(NotFoundError):
+        evidence_vault.key()
 
 
 def test_no_key_fallback(monkeypatch: pytest.MonkeyPatch, synthetic_key: bytes) -> None:
@@ -192,6 +196,24 @@ async def test_store_verify_and_preserve_external_review(
         assert b"ciphertext" not in csv.splitlines()[0]
         assert content not in csv
         assert str(copy_id).encode() in csv
+    # Exercise the actual downgrade with a populated table under the migration role.
+    migration = runpy.run_path(str(API_ROOT / "alembic/versions/0015_recovery_evidence.py"))
+
+    def downgrade(connection: Connection) -> None:
+        with Operations.context(MigrationContext.configure(connection)):
+            migration["downgrade"]()
+
+    engine = create_async_engine(os.environ["CAREOS_MIGRATION_DATABASE_URL"])
+    try:
+        with pytest.raises(RuntimeError, match="encrypted evidence copies would be lost"):
+            async with engine.begin() as connection:
+                await connection.run_sync(downgrade)
+                raise AssertionError("Populated evidence table unexpectedly dropped")
+    finally:
+        await engine.dispose()
+    async with tenant_session(tenant_a.agency_id) as session:
+        row = await session.get(RecoveryEvidence, copy_id)
+        assert row is not None and evidence_vault.check(row, synthetic_key)
     assert await evv_snapshot(tenant_a, evv) == before
 
 

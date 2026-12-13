@@ -238,7 +238,11 @@ async def verify(
         raise PermissionDeniedError("A different staff member must verify the stored copy")
     view = await recovery_integrity._snapshot(session, principal, case)
     artifact = next(
-        (item for item in view["artifacts"] if item["artifact_reference"] == row.artifact_reference),
+        (
+            item
+            for item in view["artifacts"]
+            if item["artifact_reference"] == row.artifact_reference
+        ),
         None,
     )
     current = bool(
