@@ -253,9 +253,7 @@ def _materialize_occurrences(
                     details={"limit": MAX_SCANNED_OCCURRENCES},
                 )
             if occurrence >= window_start:
-                occurrences.append(
-                    resolve_wall_time(occurrence, zone) if local else occurrence
-                )
+                occurrences.append(resolve_wall_time(occurrence, zone) if local else occurrence)
                 if len(occurrences) > MAX_GENERATED_VISITS:
                     raise ConflictError(
                         "Recurrence rule exceeds the visit limit for a single call",

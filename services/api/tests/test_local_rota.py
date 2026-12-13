@@ -55,9 +55,7 @@ def test_legacy_utc_and_plan_anchor_are_preserved() -> None:
 
 def test_local_midnight_maps_to_previous_utc_date_in_positive_offset() -> None:
     zone = plan_timezone({"timezone": "Pacific/Auckland"})
-    assert resolve_wall_time(datetime(2026, 12, 10), zone) == datetime(
-        2026, 12, 9, 11, tzinfo=UTC
-    )
+    assert resolve_wall_time(datetime(2026, 12, 10), zone) == datetime(2026, 12, 9, 11, tzinfo=UTC)
 
 
 @pytest.mark.parametrize("value", ["Invalid/Zone", "../UTC", "", 123])

@@ -66,6 +66,9 @@ class AuditAction(enum.StrEnum):
     rota_assignment_previewed = "rota.assignment_previewed"
     rota_assignment_applied = "rota.assignment_applied"
     rota_assignment_history_viewed = "rota.assignment_history_viewed"
+    rota_edit_viewed = "rota.edit_viewed"
+    rota_edit_applied = "rota.edit_applied"
+    visit_cancelled = "visit.cancelled"
     visit_assigned = "visit.assigned"
     visit_confirmed = "visit.confirmed"
     visit_clock_in = "visit.clock_in"
@@ -155,6 +158,7 @@ _PHI_READ_ACTIONS: frozenset[AuditAction] = frozenset(
         AuditAction.rota_template_viewed,
         AuditAction.rota_assignment_previewed,
         AuditAction.rota_assignment_history_viewed,
+        AuditAction.rota_edit_viewed,
         AuditAction.caregiver_schedule_viewed,
         AuditAction.evv_offline_viewed,
         AuditAction.evv_recovery_viewed,

@@ -360,6 +360,31 @@ class RotaBatchDetail(RotaBatchSummary):
     request: RotaAssignmentApply
 
 
+class RotaEditItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    visit_id: uuid.UUID
+    replacement_start: AwareDatetime | None = None
+
+
+class RotaEditRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    edits: list[RotaEditItem] = Field(min_length=1, max_length=50)
+    rationale: str = Field(min_length=1, max_length=1000)
+
+    @model_validator(mode="after")
+    def unique_visits(self) -> RotaEditRequest:
+        if len({item.visit_id for item in self.edits}) != len(self.edits):
+            raise ValueError("Select each visit only once")
+        self.edits.sort(key=lambda item: item.visit_id)
+        return self
+
+
+class RotaEditApply(RotaEditRequest):
+    request_reference: uuid.UUID
+    snapshot_token: str = Field(pattern=r"^[a-f0-9]{64}$")
+    acknowledge_cancellation: Literal[True]
+
+
 class GenerationPreviewItem(BaseModel):
     start: datetime
     end: datetime

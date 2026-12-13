@@ -17,7 +17,7 @@ from careos.core.errors import NotFoundError
 from careos.core.rbac import requires
 from careos.core.security import Principal
 from careos.modules.agency.models import Role
-from careos.modules.scheduling import rota_assignment
+from careos.modules.scheduling import rota_assignment, rota_edit
 from careos.modules.scheduling import service as scheduling_service
 from careos.modules.scheduling.models import CarePlan, Client
 from careos.modules.scheduling.recurrence_time import plan_timezone
@@ -312,6 +312,55 @@ async def rota_assignment_batch(
 ) -> schemas.RotaBatchDetail:
     result = await rota_assignment.batch_detail(session, principal, care_plan_id, batch_id)
     return schemas.RotaBatchDetail.model_validate(result)
+
+
+@router.get("/care-plans/{care_plan_id}/rota-edit-candidates")
+async def rota_edit_candidates(
+    care_plan_id: uuid.UUID,
+    window_start: date,
+    window_end: date,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+):
+    return await rota_edit.candidates(session, principal, care_plan_id, window_start, window_end)
+
+
+@router.post("/care-plans/{care_plan_id}/rota-edit-preview")
+async def preview_rota_edit(
+    care_plan_id: uuid.UUID,
+    payload: schemas.RotaEditRequest,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+):
+    return await rota_edit.preview(
+        session, principal, care_plan_id, payload.model_dump(mode="json")
+    )
+
+
+@router.post("/care-plans/{care_plan_id}/rota-edit-apply", status_code=201)
+async def apply_rota_edit(
+    care_plan_id: uuid.UUID,
+    payload: schemas.RotaEditApply,
+    principal: Principal = Depends(requires(Role.owner_admin, Role.scheduler)),
+    session: AsyncSession = Depends(db_session),
+):
+    return await rota_edit.apply(session, principal, care_plan_id, payload.model_dump(mode="json"))
+
+
+@router.get("/care-plans/{care_plan_id}/rota-edit-batches/{batch_id}")
+async def rota_edit_receipt(
+    care_plan_id: uuid.UUID,
+    batch_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+):
+    return await rota_edit.receipt(session, principal, care_plan_id, batch_id)
 
 
 @router.get("/clients/{client_id}/care-plans", response_model=list[schemas.CarePlanOut])
