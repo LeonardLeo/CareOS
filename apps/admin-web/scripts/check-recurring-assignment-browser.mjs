@@ -17,6 +17,7 @@ const errors=[];page.on("pageerror",e=>errors.push(e.message));
 try{
   await page.goto(root+"?"+query);
   await page.getByRole("heading",{name:"Recurring caregiver preferences",level:1}).waitFor();
+  await page.locator(".page-subtitle").filter({hasText:"America/Phoenix"}).waitFor();
   await page.locator("#template-start").fill(process.env.ROTA_START);
   await page.locator("#template-end").fill(process.env.ROTA_END);
   for(let weekday=0;weekday<7;weekday++)await page.locator("#weekday-"+weekday).selectOption(process.env.ROTA_CAREGIVER);

@@ -610,11 +610,15 @@ manual review, not automatically scheduled. Generation retains plan/client locks
 
 Recurring preference weekdays and review windows use the same plan timezone.
 Persisted timestamps and availability evidence remain absolute instants.
-Credential service-date checks, availability editing, EVV display and the
-agency-wide schedule retain UTC; local compliance policy requires separate
-review. No payer/state compliance certification is implied.
+Credential assignment gates conservatively require validity on both UTC and plan-local
+service dates, including both endpoints of required credential coverage. Availability
+editing, EVV display and the agency-wide schedule retain UTC; local compliance policy
+requires separate review. No payer/state compliance certification is implied.
 
 Migration assessment: MIGRATION_AVAILABILITY_REVIEW.md. Independent approval
 remains outstanding. Dependency promotion 17af80f passed mandatory audits with
 zero findings for all three applications, 610 backend tests, admin/public
-builds and workforce browser. Offline reload fixes 558d11b and 6397e37 await CI.
+builds and workforce browser. Offline reload fixes 558d11b and 6397e37 passed 31 caregiver unit tests and all ten browser
+tests in run 49170206943, including the formerly failing cold-start test. The full
+technical run passed except independent migration sign-off. New local scheduling
+changes have their own validation pending.

@@ -23,6 +23,7 @@ try {
   await page.locator("#duration_minutes").fill("60");
   await page.getByRole("button",{name:"Review recurring visits"}).click();
   await page.getByRole("heading",{name:"Rota generation review",level:1}).waitFor();
+  await page.locator(".page-subtitle").filter({hasText:"America/Phoenix"}).waitFor();
   for(const state of ["new","cancelled","duration_changed"]){
     assert.equal(await page.locator('[data-rota-state="'+state+'"] strong').textContent(),"1");
   }

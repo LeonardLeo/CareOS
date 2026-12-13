@@ -291,15 +291,18 @@ These are administrative controls, not evidence-file custody or identity verific
 
 - `GET /care-plans/{care_plan_id}/generation-preview?window_start=YYYY-MM-DD&window_end=YYYY-MM-DD&duration_minutes=60`
   — owner/admin, scheduler, clinical supervisor, auditor. Tenant-scoped, PHI-audited
-  preview of UTC occurrences, counts, blockers, exact existing rows and overlaps
+  preview of occurrences (UTC instants; plan-local calendar window), counts, blockers,
+  exact existing rows and overlaps
   (at most 20 overlap IDs per row plus total), and snapshot_token. No visit mutation.
 - `POST /care-plans/{care_plan_id}/generate-visits` — existing owner/admin/scheduler
   endpoint adds optional preview_token. Web confirmation requires it and explicit
   acknowledgment. Plan lock revalidates token; stale requests and conflicting
   occurrence windows return conflict. Existing/cancelled/duration-different visits
-  stay unchanged. Legacy tokenless requests remain supported with overlap guards.
-  Creates only open/unassigned missing occurrences. No automatic caregiver assignment,
-  cross-plan conflict detection, local timezone/DST scheduling or billing calculation.
+  stay unchanged. Legacy UTC tokenless requests remain supported with overlap guards.
+  Explicit plan timezone in visit_frequency_rule enables local calendar recurrence;
+  ambiguous/nonexistent starts fail closed, and local generation requires a preview token.
+  New overlaps across plans for the same client are blocked for manual review.
+  Creates only open/unassigned missing occurrences, without automatic assignment or billing.
 
 ### Recurring caregiver preferences and assignment batches (Phase 1)
 
@@ -307,7 +310,8 @@ These are administrative controls, not evidence-file custody or identity verific
   owner/admin, scheduler, clinical supervisor, auditor.
 - `POST /care-plans/{care_plan_id}/rota-template` — owner/admin or scheduler;
   request_reference UUID, expected_version (0 for initial), effective_start/end,
-  up to seven distinct weekday rules (Monday=0, UTC), tenant caregiver_id, rationale.
+  up to seven distinct weekday rules (Monday=0, plan timezone), tenant caregiver_id,
+  rationale.
   Empty rules disable future batch suggestions. Dates must be within care plan;
   maximum 367 inclusive days. Version guard and same-actor retry.
 - `GET /care-plans/{care_plan_id}/rota-template/history` — audited history,
@@ -328,8 +332,10 @@ These are administrative controls, not evidence-file custody or identity verific
   historical batch receipt and immutable review snapshot, not current schedule.
 
 No automatic assignments on template save or visit generation, no replacement,
-confirmation, accepted EVV, payroll or vendor action. UTC only; same-client
-cross-plan overlaps require manual review in batch mode, not a universal care policy.
+confirmation, accepted EVV, payroll or vendor action. Legacy plans default to UTC.
+Local plan dates and weekdays follow the explicit timezone; visit timestamps are UTC.
+Same-client overlaps require manual review in generation and batch assignment, not a
+universal care policy.
 
 ## 5. Documentation & Compliance (Phase 2)
 

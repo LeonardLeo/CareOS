@@ -443,13 +443,17 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                 tenant_a, service_code=None, legal_name="Synthetic Rota Client"
             )
             rota_start = (datetime.now(UTC) + timedelta(days=14)).replace(
-                hour=9, minute=0, second=0, microsecond=0
+                hour=16, minute=0, second=0, microsecond=0
             )
             async with tenant_session(tenant_a.agency_id) as session:
                 plan = await session.get(CarePlan, rota_plan)
                 assert plan is not None
                 plan.effective_start = rota_start.date()
-                plan.visit_frequency_rule = {"rrule": "FREQ=DAILY;COUNT=3", "start_hour": 9}
+                plan.visit_frequency_rule = {
+                    "rrule": "FREQ=DAILY;COUNT=3",
+                    "start_hour": 9,
+                    "timezone": "America/Phoenix",
+                }
                 first = ScheduledVisit(
                     agency_id=tenant_a.agency_id,
                     care_plan_id=rota_plan,
