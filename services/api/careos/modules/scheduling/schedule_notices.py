@@ -21,6 +21,8 @@ from careos.modules.agency.models import Role
 from careos.modules.audit.models import AuditLog
 from careos.modules.credentialing.models import Caregiver
 from careos.modules.scheduling.models import ScheduledVisit
+from careos.modules.webhooks import service as webhooks
+from careos.modules.webhooks.models import WebhookEvent
 
 ISSUED = AuditAction.caregiver_schedule_change_issued
 ACKNOWLEDGED = AuditAction.caregiver_schedule_change_acknowledged
@@ -40,7 +42,7 @@ async def issue(
     kind: Literal["assignment_replaced", "assignment_released"],
     source_audit_id: uuid.UUID,
 ) -> None:
-    await record_audit(
+    notice = await record_audit(
         session,
         principal=principal,
         agency_id=principal.agency_id,
@@ -53,6 +55,18 @@ async def issue(
             "scheduled_start": start.isoformat(),
             "scheduled_end": end.isoformat(),
             "source_audit_id": str(source_audit_id),
+        },
+    )
+    # Opt-in gateway only. No client details, appointment time, phone,
+    # email, free text or destination credentials leave this transaction.
+    await webhooks.enqueue(
+        session,
+        agency_id=principal.agency_id,
+        event=WebhookEvent.caregiver_schedule_changed,
+        payload={
+            "notice_id": str(notice.id),
+            "caregiver_id": str(caregiver_id),
+            "status": "review_required",
         },
     )
 

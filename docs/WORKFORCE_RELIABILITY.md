@@ -846,3 +846,23 @@ and bounded cursor navigation, and reminds staff to contact caregivers
 directly for urgent changes. It does not allow staff to acknowledge a
 notice on behalf of a caregiver. Staff access is audited. New API and
 browser checks cover the register; full validation is pending.
+
+
+## Historical reconstruction and external notification readiness
+
+Historical reconstruction is owner-reviewed and source-linked, scoped to
+one caregiver and a completed interval of at most 31 days/500 records.
+Original visit times are taken from preserved source occurrences; records
+without reliable future-at-change times are reported as unverifiable.
+Reconstructed history is not an unread live notice, cannot be acknowledged,
+and never triggers an external event. New live notices link the exact source
+audit ID; legacy notices are matched by original visit/type/transaction time.
+No production history has been modified.
+
+Live notices now enqueue an optional signed caregiver.schedule_changed
+gateway event using the existing delivery/retry/exception infrastructure.
+Payload contains opaque notice and caregiver identifiers plus status only.
+The additive enum migration retains its unused label on rollback and refuses
+downgrade while gateway records or subscriptions exist. No email, SMS or
+push provider is configured or approved; actual channel delivery still
+requires agency setup, consent, contracted receiver and verified egress.

@@ -487,3 +487,20 @@ scheduler, clinical supervisor and auditor. unread_only defaults true;
 before_at and before_id form an optional descending cursor. Results include
 the original visit reference, notice fields, nullable receipt_id and
 acknowledged_at; up to 50 results and more. No staff acknowledgment endpoint.
+
+
+Owner-only POST /caregivers/{caregiver_id}/schedule-changes/backfill accepts
+offset-bearing start and end (completed interval <=31 days). Without
+expected_token it previews up to 500 candidate source changes; with the
+reviewed snapshot token it records missing historical entries. Historical
+records are excluded from caregiver unread notices and acknowledgment,
+and no gateway event is emitted. Unverifiable source records are counted,
+not invented. Reconstructed records include source change time separately
+from reconstruction time.
+
+Opt-in webhook event caregiver.schedule_changed is generated only for live
+assignment releases/replacements. Payload is exactly notice_id, caregiver_id
+and status=review_required. The agency-approved receiver must deduplicate by
+CareOS-Delivery, verify HMAC/timestamp, map recipient identifiers internally
+and respect approved channel preferences. HTTP acceptance is not proof of
+SMS/email/push delivery or caregiver reading. No provider is configured by default.
