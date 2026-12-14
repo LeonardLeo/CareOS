@@ -152,6 +152,8 @@ class AuditAction(enum.StrEnum):
     compliance_exception_resolved = "compliance_exception.resolved"
     workforce_alert_raised = "workforce.alert_raised"
     workforce_alert_resolved = "workforce.alert_resolved"
+    caregiver_schedule_change_issued = "caregiver.schedule_change_issued"
+    caregiver_schedule_change_acknowledged = "caregiver.schedule_change_acknowledged"
 
 
 #: Actions that constitute access to another person's PHI and are therefore recorded even

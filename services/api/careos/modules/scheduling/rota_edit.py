@@ -23,7 +23,7 @@ from careos.core.idempotency import hash_request
 from careos.core.security import Principal
 from careos.modules.audit.models import AuditLog
 from careos.modules.credentialing.models import Caregiver, Credential
-from careos.modules.scheduling import assignment_epoch, rota_assignment, service
+from careos.modules.scheduling import assignment_epoch, rota_assignment, schedule_notices, service
 from careos.modules.scheduling.availability import availability_for
 from careos.modules.scheduling.models import CarePlan, EVVRecord, ScheduledVisit, VisitStatus
 from careos.modules.scheduling.recurrence_time import plan_timezone, resolve_wall_time
@@ -549,6 +549,16 @@ async def apply(
                 "rationale": payload["rationale"],
             },
         )
+        if released_id:
+            await schedule_notices.issue(
+                session,
+                principal=principal,
+                caregiver_id=uuid.UUID(released_id),
+                visit_id=visit.id,
+                start=visit.scheduled_start,
+                end=visit.scheduled_end,
+                kind="assignment_released",
+            )
         replacements.append(
             {
                 "visit_id": str(visit.id),

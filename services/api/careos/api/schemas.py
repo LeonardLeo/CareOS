@@ -550,6 +550,25 @@ class GeoPoint(BaseModel):
     lng: Annotated[float, Field(ge=-180, le=180)]
 
 
+class ScheduleChangeNotice(BaseModel):
+    notice_id: uuid.UUID
+    kind: Literal["assignment_replaced", "assignment_released"]
+    scheduled_start: AwareDatetime
+    scheduled_end: AwareDatetime
+    issued_at: AwareDatetime
+
+
+class ScheduleChangePage(BaseModel):
+    items: list[ScheduleChangeNotice]
+    more: bool
+
+
+class ScheduleChangeReceipt(BaseModel):
+    notice_id: uuid.UUID
+    receipt_id: uuid.UUID
+    acknowledged_at: AwareDatetime
+
+
 class ClockInRequest(BaseModel):
     timestamp: datetime
     capture_method: Literal["mobile_gps", "telephony", "manual_exception"] = "mobile_gps"

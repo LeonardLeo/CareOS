@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { ScheduleChanges } from "@/components/ScheduleChanges";
 import { AssignmentConfirmation } from "@/components/AssignmentConfirmation";
 import type { MyVisit } from "@/lib/api";
 import type { Translator } from "@/lib/i18n";
@@ -54,6 +56,7 @@ export function Today({
   t: Translator;
   locale: string;
 }) {
+  const [noticeRefresh,setNoticeRefresh]=useState(0);
   const { today: ordered } = splitByToday(visits);
   const upcoming = visits.filter((v) => !isSameLocalDay(v.scheduled_start) &&
     new Date(v.scheduled_start).getTime() > Date.now() &&
@@ -92,7 +95,8 @@ export function Today({
           </div>
         )}
 
-        <button className="action action--secondary" type="button" onClick={() => void onRefresh()} style={{ marginBottom: "var(--space-4)" }}>{t("refreshSchedule")}</button>
+        <button className="action action--secondary" type="button" onClick={() => {setNoticeRefresh(n=>n+1);void onRefresh();}} style={{ marginBottom: "var(--space-4)" }}>{t("refreshSchedule")}</button>
+        <ScheduleChanges online={online} refreshSignal={noticeRefresh} t={t} locale={locale}/>
         {ordered.length === 0 ? (
           <div className="note">{t("noVisitsToday")}</div>
         ) : (

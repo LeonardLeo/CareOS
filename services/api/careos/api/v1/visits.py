@@ -51,6 +51,7 @@ from careos.modules.scheduling import (
     recovery_association,
     recovery_integrity,
     risk,
+    schedule_notices,
 )
 from careos.modules.scheduling import service as scheduling_service
 from careos.modules.scheduling.models import (
@@ -191,6 +192,28 @@ async def list_visits(
         items=[schemas.VisitOut.model_validate(v) for v in rows],
         page=schemas.Page(page=page, page_size=page_size, total=total),
     )
+
+
+@router.get("/my-schedule-changes", response_model=schemas.ScheduleChangePage)
+async def my_schedule_changes(
+    principal: Principal = Depends(requires(Role.caregiver)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.ScheduleChangePage:
+    result = await schedule_notices.list_unread(session, principal)
+    return schemas.ScheduleChangePage.model_validate(result)
+
+
+@router.post(
+    "/my-schedule-changes/{notice_id}/acknowledge",
+    response_model=schemas.ScheduleChangeReceipt,
+)
+async def acknowledge_schedule_change(
+    notice_id: uuid.UUID,
+    principal: Principal = Depends(requires(Role.caregiver)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.ScheduleChangeReceipt:
+    result = await schedule_notices.acknowledge(session, principal, notice_id)
+    return schemas.ScheduleChangeReceipt.model_validate(result)
 
 
 @router.get("/my-visits", response_model=list[schemas.MyVisitOut])

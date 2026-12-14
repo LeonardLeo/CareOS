@@ -40,6 +40,7 @@ from careos.modules.credentialing.models import (
     ExclusionCheckStatus,
 )
 from careos.modules.reference.models import PayerServiceCodeRef
+from careos.modules.scheduling import schedule_notices
 from careos.modules.scheduling.assignment_epoch import require_current_epoch
 from careos.modules.scheduling.availability import availability_for
 from careos.modules.scheduling.models import (
@@ -743,6 +744,7 @@ async def assign_caregiver(
             details={"conflicting_visit_id": str(overlapping)},
         )
 
+    previous_caregiver = visit.caregiver_id
     before = {
         "caregiver_id": str(visit.caregiver_id) if visit.caregiver_id else None,
         "status": visit.status.value,
@@ -769,6 +771,16 @@ async def assign_caregiver(
             ),
         },
     )
+    if replacing and previous_caregiver is not None:
+        await schedule_notices.issue(
+            session,
+            principal=principal,
+            caregiver_id=previous_caregiver,
+            visit_id=visit.id,
+            start=visit.scheduled_start,
+            end=visit.scheduled_end,
+            kind="assignment_replaced",
+        )
     return visit
 
 

@@ -64,6 +64,18 @@ export interface MyVisit {
   assignment_epoch?: number;
 }
 
+export interface ScheduleChangeNotice {
+  notice_id: string;
+  kind: "assignment_replaced" | "assignment_released";
+  scheduled_start: string;
+  scheduled_end: string;
+  issued_at: string;
+}
+export interface ScheduleChangePage {
+  items: ScheduleChangeNotice[];
+  more: boolean;
+}
+
 interface RequestOptions {
   method?: "GET" | "POST";
   body?: unknown;
@@ -114,6 +126,13 @@ export const api = {
     request<{ status: string }>(`/v1/visits/${visitId}/confirm`, {
       token, method: "POST", body: { expected_updated_at: revision },
     }),
+
+  scheduleChanges: (token: string) =>
+    request<ScheduleChangePage>("/v1/my-schedule-changes", { token }),
+  acknowledgeScheduleChange: (token: string, noticeId: string) =>
+    request<{ notice_id: string; receipt_id: string; acknowledged_at: string }>(
+      `/v1/my-schedule-changes/${noticeId}/acknowledge`, { token, method: "POST" },
+    ),
 
   myVisits: (token: string, from?: string, to?: string) => {
     const params = new URLSearchParams();
