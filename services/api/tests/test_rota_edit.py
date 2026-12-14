@@ -489,11 +489,10 @@ async def test_assigned_move_releases_assignment_and_preserves_disputed_evidence
         assert new.status == VisitStatus.open and new.caregiver_id is None
         assert new.scheduled_start == target and new.scheduled_end == target + timedelta(hours=1)
         assert new.required_tasks == old.required_tasks
-        assert (
-            await session.execute(
-                select(EVVRecord).where(EVVRecord.scheduled_visit_id.in_([visit_id, replacement_id]))
-            )
-        ).scalars().first() is None
+        records = await session.execute(
+            select(EVVRecord).where(EVVRecord.scheduled_visit_id.in_([visit_id, replacement_id]))
+        )
+        assert records.scalars().first() is None
     generation = await client.get(
         root + "/generation-preview",
         headers=headers,

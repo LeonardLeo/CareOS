@@ -592,9 +592,7 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                 ).scalar_one()
                 assert moved_assignment.status == VisitStatus.open
                 assert moved_assignment.caregiver_id is None
-                assert moved_assignment.scheduled_end == rota_start + timedelta(
-                    hours=2, minutes=45
-                )
+                assert moved_assignment.scheduled_end == rota_start + timedelta(hours=2, minutes=45)
                 subscription = WebhookSubscription(
                     agency_id=tenant_a.agency_id,
                     url="https://synthetic.example.test/receiver",

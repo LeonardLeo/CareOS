@@ -90,6 +90,7 @@ async def submit(
                         AuditLog.action == AuditAction.visit_cancelled.value,
                         AuditLog.after_state["replacement_visit_id"].as_string().is_not(None),
                         AuditLog.after_state["status"].as_string() == "cancelled",
+                        AuditLog.after_state["caregiver_id"].as_string().is_(None),
                     ),
                 ),
                 AuditLog.before_state["caregiver_id"].as_string() == caregiver_id,

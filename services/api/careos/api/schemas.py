@@ -428,9 +428,10 @@ class RotaEditApply(RotaEditRequest):
             "acknowledge_assignment_release": self.acknowledge_assignment_release,
             "acknowledge_cancellation": self.acknowledge_cancellation,
         }
-        if acknowledgements[required] is not True or sum(
-            value is True for value in acknowledgements.values()
-        ) != 1:
+        if (
+            acknowledgements[required] is not True
+            or sum(value is True for value in acknowledgements.values()) != 1
+        ):
             raise ValueError("Explicitly acknowledge the selected rota operation")
         return self
 
