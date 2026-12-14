@@ -19,11 +19,13 @@ from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from careos.core.audit import AuditAction, record_audit
-from careos.core.errors import ConflictError, NotFoundError
+from careos.core.errors import ConflictError, NotFoundError, PermissionDeniedError
 from careos.core.security import Principal
+from careos.modules.agency.models import Role
 from careos.modules.audit.models import AuditLog
 from careos.modules.scheduling import offline_recovery, recovery_integrity
 from careos.modules.scheduling.models import ComplianceException, ScheduledVisit
+from careos.modules.webhooks import alerts as webhook_alerts
 
 #: Severity order for the queue. Critical first — these block billing or mean a caregiver
 #: cannot legally work — then warning, then info.
@@ -98,6 +100,11 @@ async def resolve_exception(
         raise ConflictError("This exception is already resolved")
     if exception.rule_key == "evv.correction_review_required":
         raise ConflictError("Use the independent correction review workflow")
+    if exception.rule_key in webhook_alerts.RULES:
+        if principal.role is not Role.owner_admin:
+            raise PermissionDeniedError("Only an owner/admin may close an integration warning")
+        if not (note or "").strip():
+            raise ConflictError("Document the external follow-up before closing this warning")
 
     if (
         exception.rule_key

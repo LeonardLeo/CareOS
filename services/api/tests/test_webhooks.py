@@ -1003,3 +1003,141 @@ def test_dns_preflight_accepts_only_public_unicast(monkeypatch: pytest.MonkeyPat
         ],
     )
     assert not service._is_private_host("synthetic.example.test")
+
+
+async def test_webhook_failures_escalate_and_only_success_clears_matching_warning(
+    client, tenant_a: TenantFixture, tenant_b: TenantFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from careos.core.audit import AuditAction
+    from careos.modules.audit.models import AuditLog
+    from careos.modules.scheduling.models import ComplianceException
+    from careos.modules.webhooks import alerts
+    from careos.workers import webhook_delivery
+
+    created = await _subscribe(client, tenant_a)
+    subscription_id = uuid.UUID(created["id"])
+    async with tenant_session(tenant_a.agency_id) as session:
+        subscription = await session.get(WebhookSubscription, subscription_id)
+        assert subscription is not None
+        subscription.consecutive_failures = service.FAILURES_BEFORE_DISABLE - 1
+        delivery = (
+            await service.enqueue(
+                session,
+                agency_id=tenant_a.agency_id,
+                event=WebhookEvent.evv_transmission_acknowledged,
+                payload={"evv_record_id": str(uuid.uuid4())},
+            )
+        )[0]
+        await session.flush()
+        first_id = delivery.id
+        delivery.attempts = service.MAX_ATTEMPTS - 1
+
+    async def fail(*args):
+        return False, 503, "receiver returned 503"
+
+    monkeypatch.setattr(webhook_delivery, "_deliver_one", fail)
+    run = await webhook_delivery.drain_agency(tenant_a.agency_id)
+    assert run.abandoned == run.subscriptions_disabled == 1
+    assert (await webhook_delivery.drain_agency(tenant_a.agency_id)).attempted == 0
+    async with tenant_session(tenant_a.agency_id) as session:
+        warnings = (
+            (
+                await session.execute(
+                    select(ComplianceException).where(
+                        ComplianceException.rule_key.in_(alerts.RULES)
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert len(warnings) == 2
+        by_rule = {warning.rule_key: warning for warning in warnings}
+        failed_alert = by_rule[alerts.DELIVERY_RULE].id
+        subscription_alert = by_rule[alerts.SUBSCRIPTION_RULE].id
+        assert all(warning.severity == "warning" for warning in warnings)
+        assert all(
+            "payload" not in warning.details and "url" not in warning.details
+            for warning in warnings
+        )
+        first = await session.get(WebhookDelivery, first_id)
+        assert first is not None
+        last = first.last_attempt_at
+    assert last is not None
+    async with tenant_session(tenant_b.agency_id) as session:
+        assert await session.get(ComplianceException, failed_alert) is None
+
+    close_url = f"/v1/compliance-exceptions/{failed_alert}/resolve"
+    denied = await client.post(
+        close_url, headers=tenant_a.headers(Role.scheduler), json={"note": "Synthetic review"}
+    )
+    assert denied.status_code == 403
+    no_note = await client.post(close_url, headers=tenant_a.headers(), json={})
+    assert no_note.status_code == 409
+    base = f"/v1/webhooks/{subscription_id}"
+    activation = await client.patch(base, headers=tenant_a.headers(), json={"status": "active"})
+    assert activation.status_code == 200
+    async with tenant_session(tenant_a.agency_id) as session:
+        warning = await session.get(ComplianceException, subscription_alert)
+        assert warning is not None and warning.resolved_at is None
+        next_delivery = (
+            await service.enqueue(
+                session,
+                agency_id=tenant_a.agency_id,
+                event=WebhookEvent.evv_transmission_acknowledged,
+                payload={"evv_record_id": str(uuid.uuid4())},
+            )
+        )[0]
+        await session.flush()
+        second_id = next_delivery.id
+
+    async def succeed(_client, row, _subscription):
+        assert row.id in {first_id, second_id}
+        return True, 204, None
+
+    monkeypatch.setattr(webhook_delivery, "_deliver_one", succeed)
+    assert (await webhook_delivery.drain_agency(tenant_a.agency_id)).delivered == 1
+    async with tenant_session(tenant_a.agency_id) as session:
+        warning = await session.get(ComplianceException, subscription_alert)
+        failure = await session.get(ComplianceException, failed_alert)
+        assert warning is not None and warning.resolved_at is not None
+        assert failure is not None and failure.resolved_at is None
+        assert warning.details["successful_delivery_id"] == str(second_id)
+    recovery = await client.post(
+        base + f"/deliveries/{first_id}/requeue",
+        headers=tenant_a.headers(),
+        json={
+            "request_reference": str(uuid.uuid4()),
+            "expected_attempts": service.MAX_ATTEMPTS,
+            "expected_last_attempt_at": last.isoformat(),
+            "rationale": "Synthetic repaired receiver.",
+            "duplicate_delivery_acknowledged": True,
+        },
+    )
+    assert recovery.status_code == 201, recovery.text
+    async with tenant_session(tenant_a.agency_id) as session:
+        failure = await session.get(ComplianceException, failed_alert)
+        assert failure is not None and failure.resolved_at is None
+    assert (await webhook_delivery.drain_agency(tenant_a.agency_id)).delivered == 1
+    async with tenant_session(tenant_a.agency_id) as session:
+        failure = await session.get(ComplianceException, failed_alert)
+        assert failure is not None and failure.resolved_at is not None
+        assert failure.details["successful_delivery_id"] == str(first_id)
+        entries = (
+            (
+                await session.execute(
+                    select(AuditLog).where(
+                        AuditLog.action.in_(
+                            [
+                                AuditAction.webhook_alert_raised.value,
+                                AuditAction.webhook_alert_resolved.value,
+                            ]
+                        )
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert len(entries) == 4
+        assert all(entry.actor_user_id is None for entry in entries)

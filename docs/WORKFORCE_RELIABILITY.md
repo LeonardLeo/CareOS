@@ -792,3 +792,20 @@ evidence for human review. Evidence does not transfer to the new visit.
 Fresh assignment/confirmation is necessary, and neither a notification nor
 financial action is implied. Real browser and database tests were added;
 combined verification remains outstanding.
+
+
+## Notification failure escalation (candidate)
+
+The worker creates warning-severity operational exception records when
+a delivery exhausts its retry cycle or a subscription is automatically
+disabled. Each entity/rule has one open warning; intentional pause or
+event removal alone creates none. A requeue or activation does not clear a
+warning. A 2xx receiver response closes the matching delivery warning and
+any disabled-subscription warning for that destination, but leaves other
+failed deliveries open. Receipt means HTTP acknowledgment, not downstream
+processing. Owner/admin may explicitly document external follow-up and
+close a warning; other operational roles cannot close it. The existing
+queue links owners/auditors to notification monitoring without exposing
+payload or endpoint credentials. Alerts and closure events commit with
+the worker's delivery transaction. No clinical compliance finding, EVV
+mutation or new external notification is inferred.

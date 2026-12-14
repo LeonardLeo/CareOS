@@ -145,6 +145,8 @@ class AuditAction(enum.StrEnum):
     webhook_subscription_created = "webhook_subscription.created"
     webhook_subscription_updated = "webhook_subscription.updated"
     webhook_delivery_requeued = "webhook_delivery.requeued"
+    webhook_alert_raised = "webhook.alert_raised"
+    webhook_alert_resolved = "webhook.alert_resolved"
 
     compliance_exception_raised = "compliance_exception.raised"
     compliance_exception_resolved = "compliance_exception.resolved"

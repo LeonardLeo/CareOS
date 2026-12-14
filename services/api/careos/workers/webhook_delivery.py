@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from careos.core import metrics
 from careos.db.session import tenant_session
-from careos.modules.webhooks import service
+from careos.modules.webhooks import alerts, service
 from careos.modules.webhooks.models import (
     DeliveryStatus,
     SubscriptionStatus,
@@ -177,6 +177,14 @@ async def drain_agency(agency_id: uuid.UUID, *, limit: int = 100) -> DeliveryRun
                     delivery.next_attempt_at = None
                     subscription.consecutive_failures = 0
                     subscription.last_success_at = datetime.now(UTC)
+                    if status_code is not None and 200 <= status_code < 300:
+                        await alerts.resolve_after_delivery(
+                            session,
+                            agency_id=agency_id,
+                            delivery_id=delivery.id,
+                            subscription_id=subscription.id,
+                            status_code=status_code,
+                        )
                     run.delivered += 1
                     metrics.webhook_deliveries_total.labels(outcome="delivered").inc()
                     continue
@@ -187,6 +195,14 @@ async def drain_agency(agency_id: uuid.UUID, *, limit: int = 100) -> DeliveryRun
                     delivery.next_attempt_at = None
                     run.abandoned += 1
                     metrics.webhook_deliveries_total.labels(outcome="abandoned").inc()
+                    await alerts.raise_alert(
+                        session,
+                        agency_id=agency_id,
+                        rule=alerts.DELIVERY_RULE,
+                        entity_id=delivery.id,
+                        subscription_id=subscription.id,
+                        failures=delivery.attempts,
+                    )
                     logger.warning(
                         "webhook.abandoned",
                         delivery_id=str(delivery.id),
@@ -213,6 +229,14 @@ async def drain_agency(agency_id: uuid.UUID, *, limit: int = 100) -> DeliveryRun
                     )
                     run.subscriptions_disabled += 1
                     metrics.webhook_subscriptions_disabled_total.inc()
+                    await alerts.raise_alert(
+                        session,
+                        agency_id=agency_id,
+                        rule=alerts.SUBSCRIPTION_RULE,
+                        entity_id=subscription.id,
+                        subscription_id=subscription.id,
+                        failures=subscription.consecutive_failures,
+                    )
                     logger.error(
                         "webhook.subscription_disabled",
                         subscription_id=str(subscription.id),

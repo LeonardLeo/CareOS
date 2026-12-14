@@ -111,7 +111,7 @@ export default async function ExceptionsPage({
                   <div className="suggestion__head">
                     <div>
                       <div className="suggestion__name">
-                        {exception.rule_key === "evv.correction_review_required" ? t("correctionTitle") : exception.rule_key === "evv.offline_recovery_required" ? t("recoveryTitle") : exception.rule_key === "evv.offline_assignment_dispute" ? t("offlineReviewTitle") : exception.rule_key === "workforce.assignment_ineligible" ? t("workforceRiskLabel") : exception.rule_key === "workforce.confirmation_due" ? t("workforceConfirmationLabel") : RULE_LABEL[exception.rule_key] ?? exception.rule_key}
+                        {exception.rule_key === "evv.correction_review_required" ? t("correctionTitle") : exception.rule_key === "evv.offline_recovery_required" ? t("recoveryTitle") : exception.rule_key === "evv.offline_assignment_dispute" ? t("offlineReviewTitle") : exception.rule_key === "workforce.assignment_ineligible" ? t("workforceRiskLabel") : exception.rule_key === "workforce.confirmation_due" ? t("workforceConfirmationLabel") : exception.rule_key === "webhook.delivery_exhausted" ? t("webhookExhaustedLabel") : exception.rule_key === "webhook.subscription_disabled" ? t("webhookDisabledLabel") : RULE_LABEL[exception.rule_key] ?? exception.rule_key}
                       </div>
                       <div className="suggestion__meta">
                         Raised {formatDateTime(exception.created_at)} · {exception.entity_type}
@@ -123,8 +123,16 @@ export default async function ExceptionsPage({
                   </div>
 
                   <p className="small" style={{ marginTop: "var(--space-2)" }}>
-                    {exception.message}
+                    {exception.rule_key === "webhook.delivery_exhausted" ? t("webhookAlertDeliveryMessage") : exception.rule_key === "webhook.subscription_disabled" ? t("webhookAlertSubscriptionMessage") : exception.message}
                   </p>
+
+                  {exception.rule_key.startsWith("webhook.") && (
+                    <div className="stack" style={{ marginTop: "var(--space-3)" }}>
+                      <p className="small muted">{t("webhookAlertNotice")}</p>
+                      {["owner_admin","auditor"].includes(session.role) && typeof exception.details.subscription_id === "string" && <Link className="button button--secondary button--small" href={"/webhooks?"+new URLSearchParams({subscription:exception.details.subscription_id,status:"all"})}>{t("webhookAlertReview")}</Link>}
+                      {session.role !== "owner_admin" && <p className="small muted">{t("webhookAlertOwner")}</p>}
+                    </div>
+                  )}
 
                   {exception.rule_key.startsWith("workforce.") && (
                     <div className="stack" style={{ marginTop: "var(--space-3)" }}>
@@ -138,7 +146,7 @@ export default async function ExceptionsPage({
                     <div className="suggestion__actions"><Link className="button button--secondary" href={`/exceptions/recovery/${exception.id}`}>{t("recoveryOpen")}</Link></div>
                   ) : exception.rule_key === "evv.offline_assignment_dispute" ? (
                     <div className="suggestion__actions"><Link className="button button--secondary" href={`/exceptions/offline/${exception.id}`}>{t("offlineReviewAction")}</Link></div>
-                  ) : session.role !== "auditor" && <div className="suggestion__actions">
+                  ) : session.role !== "auditor" && (!exception.rule_key.startsWith("webhook.") || session.role === "owner_admin") && <div className="suggestion__actions">
                     <form method="post" action="/api/exceptions/resolve" className="exception-actions">
                       <input type="hidden" name="exception_id" value={exception.id} />
                       <input
@@ -146,6 +154,7 @@ export default async function ExceptionsPage({
                         name="note"
                         placeholder={t("whatWasDone")}
                         aria-label={t("resolutionNote")}
+                        required={exception.rule_key.startsWith("webhook.")}
                       />
                       <button className="button button--secondary button--small" type="submit">
                         {t("markResolved")}
