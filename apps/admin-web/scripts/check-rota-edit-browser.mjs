@@ -81,5 +81,13 @@ try{
   const releasedNotice=page.locator("[data-schedule-notice]").filter({hasText:"Assignment released"});
   await releasedNotice.getByText("Not acknowledged",{exact:true}).waitFor();
   await fit();await shot("schedule-notice-register-mobile");
+  await page.getByText("Reconstruct historical notices",{exact:true}).click();
+  const now=new Date(),earlier=new Date(now.getTime()-86400000);
+  await page.getByLabel("Interval start (UTC)",{exact:true}).fill(earlier.toISOString().slice(0,16));
+  await page.getByLabel("Interval end (UTC, exclusive)",{exact:true}).fill(now.toISOString().slice(0,16));
+  await page.getByRole("button",{name:"Preview missing history"}).click();
+  await page.getByText(/Records eligible for reconstruction: 0/).waitFor();
+  assert.equal(await page.getByRole("button",{name:"Record reconstructed history"}).count(),0);
+  await fit();await shot("schedule-notice-backfill-review-mobile");
   assert.deepEqual(errors,[]);
 }catch(e){await shot("failure");throw e;}finally{await browser.close();}

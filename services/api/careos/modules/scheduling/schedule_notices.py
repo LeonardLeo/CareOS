@@ -332,9 +332,9 @@ async def backfill(
                     AuditLog.action == ISSUED.value,
                     or_(
                         and_(AuditLog.occurred_at >= start, AuditLog.occurred_at < end),
-                        AuditLog.after_state["source_audit_id"].as_string().in_(
-                            [str(row.id) for row, _ in rows]
-                        ),
+                        AuditLog.after_state["source_audit_id"]
+                        .as_string()
+                        .in_([str(row.id) for row, _ in rows]),
                     ),
                 )
             )

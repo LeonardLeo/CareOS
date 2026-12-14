@@ -89,9 +89,7 @@ async def test_historical_notice_backfill_is_reviewed_and_not_delivered(
         assert rows.scalars().all() == []
 
 
-async def test_gateway_opt_in_and_transactional_notice(
-    client, tenant_a: TenantFixture
-) -> None:
+async def test_gateway_opt_in_and_transactional_notice(client, tenant_a: TenantFixture) -> None:
     for events in (
         [WebhookEvent.caregiver_schedule_changed.value],
         [WebhookEvent.evv_transmission_acknowledged.value],

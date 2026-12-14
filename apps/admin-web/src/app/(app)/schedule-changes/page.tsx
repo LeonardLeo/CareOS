@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ScheduleNoticeBackfill } from "@/components/ScheduleNoticeBackfill";
 import { Card, EmptyState, ErrorNote, InfoNote, SeverityBadge } from "@/components/ui";
 import { api, apiFetch } from "@/lib/api";
 import { getSession } from "@/lib/session";
@@ -39,6 +40,7 @@ export default async function ScheduleChangePage({searchParams}:{
           <button className="button button--secondary" type="submit">{tr("View notices","Ver avisos")}</button>
         </form>:<EmptyState title={tr("No caregivers","No hay cuidadores")}/>}
       </Card>
+      {selected&&session.role==="owner_admin"&&<Card title={tr("Historical records","Registros históricos")}><ScheduleNoticeBackfill key={selected.id} caregiver={selected.id} locale={locale}/></Card>}
       {selected&&page&&<Card title={selected.legal_name} subtitle={tr("Historical changes; up to 50 records per page.","Cambios históricos; hasta 50 registros por página.")}>
         <div className="suggestion__actions">
           <Link className={"button"+(filter==="unread"?"":" button--secondary")} aria-current={filter==="unread"?"page":undefined} href={link(selected.id,"unread")}>{tr("Unread","Sin leer")}</Link>

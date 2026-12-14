@@ -866,3 +866,9 @@ The additive enum migration retains its unused label on rollback and refuses
 downgrade while gateway records or subscriptions exist. No email, SMS or
 push provider is configured or approved; actual channel delivery still
 requires agency setup, consent, contracted receiver and verified egress.
+
+
+The staff register includes an owner-only reconstruction panel: UTC interval,
+review of original source references and counts, explicit history-only
+acknowledgment, and reviewed application. Staff cannot send or acknowledge
+old records. A stale or uncertain apply response requires a fresh preview.
