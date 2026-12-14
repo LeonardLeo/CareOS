@@ -1804,3 +1804,19 @@ main:focus-visible {
   .rota-weekly { grid-template-columns:minmax(0,1fr); }
   .rota-assignment-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+
+
+/* Keep subscription controls in a narrow rail on larger consoles. The delivery
+   review is the primary workspace; mobile retains the ordinary stacked flow. */
+.webhook-operations {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-4);
+}
+.webhook-operations > * { min-width: 0; }
+@media (min-width: 1200px) {
+  .webhook-operations {
+    grid-template-columns: minmax(240px, 1fr) minmax(0, 2.4fr);
+  }
+}

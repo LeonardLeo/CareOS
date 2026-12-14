@@ -1040,17 +1040,8 @@ async def test_webhook_failures_escalate_and_only_success_clears_matching_warnin
     assert run.abandoned == run.subscriptions_disabled == 1
     assert (await webhook_delivery.drain_agency(tenant_a.agency_id)).attempted == 0
     async with tenant_session(tenant_a.agency_id) as session:
-        warnings = (
-            (
-                await session.execute(
-                    select(ComplianceException).where(
-                        ComplianceException.rule_key.in_(alerts.RULES)
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
+        query = select(ComplianceException).where(ComplianceException.rule_key.in_(alerts.RULES))
+        warnings = (await session.execute(query)).scalars().all()
         assert len(warnings) == 2
         by_rule = {warning.rule_key: warning for warning in warnings}
         failed_alert = by_rule[alerts.DELIVERY_RULE].id
@@ -1141,3 +1132,56 @@ async def test_webhook_failures_escalate_and_only_success_clears_matching_warnin
         )
         assert len(entries) == 4
         assert all(entry.actor_user_id is None for entry in entries)
+
+
+async def test_delivery_history_cursor_and_exact_lookup_are_scoped(
+    client, tenant_a: TenantFixture, tenant_b: TenantFixture
+) -> None:
+    first = await _subscribe(client, tenant_a)
+    second = await _subscribe(client, tenant_a)
+    first_id = uuid.UUID(first["id"])
+    second_id = uuid.UUID(second["id"])
+    now = datetime.now(UTC)
+    async with tenant_session(tenant_a.agency_id) as session:
+        own_ids = [uuid.uuid4() for _ in range(3)]
+        foreign_id = uuid.uuid4()
+        for index, delivery_id in enumerate([*own_ids, foreign_id]):
+            session.add(
+                WebhookDelivery(
+                    id=delivery_id,
+                    agency_id=tenant_a.agency_id,
+                    subscription_id=second_id if index == 3 else first_id,
+                    event=WebhookEvent.evv_transmission_acknowledged,
+                    payload={"evv_record_id": str(uuid.uuid4())},
+                    created_at=now,
+                    status=DeliveryStatus.pending,
+                    attempts=0,
+                )
+            )
+    url = f"/v1/webhooks/{first_id}/deliveries"
+    headers = tenant_a.headers()
+    first_page = await client.get(url, headers=headers, params={"limit": 2, "status": "pending"})
+    assert first_page.status_code == 200, first_page.text
+    rows = first_page.json()
+    ordered = [str(value) for value in sorted(own_ids, reverse=True)]
+    assert [row["id"] for row in rows] == ordered[:2]
+    cursor = {"before_at": rows[-1]["created_at"], "before_id": rows[-1]["id"]}
+    older = await client.get(url, headers=headers, params={**cursor, "status": "pending"})
+    assert older.status_code == 200, older.text
+    assert [row["id"] for row in older.json()] == ordered[2:]
+    exact = await client.get(url, headers=headers, params={"delivery_id": ordered[-1]})
+    assert exact.status_code == 200 and exact.json()[0]["id"] == ordered[-1]
+    other = await client.get(url, headers=headers, params={"delivery_id": str(foreign_id)})
+    assert other.status_code == 200 and other.json() == []
+    denied = await client.get(
+        url, headers=tenant_b.headers(), params={"delivery_id": ordered[-1]}
+    )
+    assert denied.status_code == 404
+    missing = await client.get(url, headers=headers, params={"before_id": ordered[-1]})
+    assert missing.status_code == 422
+    naive = await client.get(
+        url, headers=headers, params={**cursor, "before_at": "2026-01-01T00:00:00"}
+    )
+    assert naive.status_code == 422
+    mixed = await client.get(url, headers=headers, params={**cursor, "delivery_id": ordered[-1]})
+    assert mixed.status_code == 422

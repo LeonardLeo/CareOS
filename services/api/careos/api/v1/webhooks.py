@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from careos.api import schemas
@@ -193,6 +193,9 @@ async def list_deliveries(
     subscription_id: uuid.UUID,
     limit: int = Query(default=50, ge=1, le=200),
     status: DeliveryStatus | None = Query(default=None),
+    delivery_id: uuid.UUID | None = Query(default=None),
+    before_at: datetime | None = Query(default=None),
+    before_id: uuid.UUID | None = Query(default=None),
     principal: Principal = Depends(requires(Role.owner_admin, Role.auditor)),
     session: AsyncSession = Depends(db_session),
 ) -> list[schemas.WebhookDeliveryOut]:
@@ -205,9 +208,30 @@ async def list_deliveries(
     if subscription is None:
         raise NotFoundError("Webhook subscription not found")
 
-    query = select(WebhookDelivery).where(WebhookDelivery.subscription_id == subscription_id)
+    if (before_at is None) != (before_id is None):
+        raise ValidationError("Both delivery cursor fields are required")
+    if before_at is not None and before_at.utcoffset() is None:
+        raise ValidationError("Delivery cursor timestamp must include an offset")
+    if delivery_id is not None and (before_at is not None or status is not None):
+        raise ValidationError("Exact delivery lookup cannot be combined with history filters")
+    query = select(WebhookDelivery).where(
+        WebhookDelivery.subscription_id == subscription_id,
+        WebhookDelivery.agency_id == principal.agency_id,
+    )
+    if delivery_id is not None:
+        query = query.where(WebhookDelivery.id == delivery_id)
     if status is not None:
         query = query.where(WebhookDelivery.status == status)
+    if before_at is not None and before_id is not None:
+        query = query.where(
+            or_(
+                WebhookDelivery.created_at < before_at,
+                and_(
+                    WebhookDelivery.created_at == before_at,
+                    WebhookDelivery.id < before_id,
+                ),
+            )
+        )
     deliveries = (
         (
             await session.execute(

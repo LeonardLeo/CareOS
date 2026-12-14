@@ -459,3 +459,13 @@ released caregiver ID, original times and new visit ID. Existing safeguards
 exclude EVV, protected references, overlaps and stale state. The replacement
 does not inherit an assignment or confirmation. Former caregivers can submit
 disputed evidence against the cancelled identity for office review only.
+
+
+Webhook delivery history supports stable descending (created_at, id) cursors:
+before_at (offset-bearing timestamp) and before_id are supplied together.
+The optional status filter is retained across pages. delivery_id provides
+an exact lookup scoped to the subscription and tenant; it cannot be combined
+with status or cursor filters. Response remains a list for existing clients.
+The console fetches 51 rows to determine whether a 50-row page has a successor.
+These are current-state queries rather than frozen snapshots; status changes
+between requests can affect filtered membership.

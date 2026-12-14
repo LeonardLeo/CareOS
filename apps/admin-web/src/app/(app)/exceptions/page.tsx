@@ -129,7 +129,7 @@ export default async function ExceptionsPage({
                   {exception.rule_key.startsWith("webhook.") && (
                     <div className="stack" style={{ marginTop: "var(--space-3)" }}>
                       <p className="small muted">{t("webhookAlertNotice")}</p>
-                      {["owner_admin","auditor"].includes(session.role) && typeof exception.details.subscription_id === "string" && <Link className="button button--secondary button--small" href={"/webhooks?"+new URLSearchParams({subscription:exception.details.subscription_id,status:"all"})}>{t("webhookAlertReview")}</Link>}
+                      {["owner_admin","auditor"].includes(session.role) && typeof exception.details.subscription_id === "string" && <Link className="button button--secondary button--small" href={"/webhooks?"+new URLSearchParams({subscription:exception.details.subscription_id,status:"all",...(exception.rule_key==="webhook.delivery_exhausted"?{delivery:exception.entity_id}:{})})}>{t("webhookAlertReview")}</Link>}
                       {session.role !== "owner_admin" && <p className="small muted">{t("webhookAlertOwner")}</p>}
                     </div>
                   )}

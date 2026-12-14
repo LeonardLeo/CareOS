@@ -37,6 +37,11 @@ try{
   await page.getByRole("link",{name:"Queued",exact:true}).click();
   await row.getByText("Recovery recorded",{exact:true}).waitFor();
   await shot("receipt-mobile");
+  await page.goto(root+"&delivery="+process.env.WEBHOOK_DELIVERY);
+  await page.getByRole("heading",{name:"Selected delivery"}).waitFor();
+  await row.getByText("Recovery recorded",{exact:true}).waitFor();
+  await page.getByRole("link",{name:"Return to delivery history"}).click();
+  await page.getByRole("heading",{name:"Delivery history"}).waitFor();
   await context.addCookies([{name:"careos_access",value:process.env.WEBHOOK_AUDITOR_SESSION,url:base,httpOnly:true}]);
   await page.goto(root.replace("status=abandoned","status=pending"));
   await row.getByText("Recovery recorded",{exact:true}).waitFor();

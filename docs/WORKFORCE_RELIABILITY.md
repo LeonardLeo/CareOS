@@ -809,3 +809,13 @@ queue links owners/auditors to notification monitoring without exposing
 payload or endpoint credentials. Alerts and closure events commit with
 the worker's delivery transaction. No clinical compliance finding, EVV
 mutation or new external notification is inferred.
+
+
+The notification console now supports exact delivery links from escalation
+records and keyset pagination through retained delivery history. Stable ordering
+uses the original creation timestamp and UUID tie-breaker. It displays 50
+records per page, with filters preserved; pagination is not a frozen snapshot.
+Desktop subscription controls and delivery review use a two-column layout,
+with stacked mobile fallback. New API and browser tests cover cursor ties,
+foreign subscription/tenant exclusion and exact lookup. Fresh visual
+verification and production-scale query profiling remain required.
