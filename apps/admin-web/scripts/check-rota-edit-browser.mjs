@@ -54,5 +54,21 @@ try{
   await page.getByRole("link",{name:"Inspect recorded receipt"}).click();
   await page.getByRole("heading",{name:"Recorded edit receipt"}).waitFor();
   await fit();await shot("caregiver-receipt-mobile");
+  await page.getByRole("link",{name:"Return to editor"}).click();
+  await page.getByRole("link",{name:"Move assigned visits",exact:true}).click();
+  await assigned.getByRole("checkbox").check();
+  await assigned.getByLabel(/Shift by minutes/).fill("120");
+  await page.getByLabel("Reason for changes").fill("Synthetic assigned visit move.");
+  await page.getByRole("button",{name:"Review selected visits (1/50)"}).click();
+  await page.getByRole("heading",{name:"Review exact changes"}).waitFor();
+  await page.getByText(/Assignment released:/).waitFor();
+  await page.getByLabel(/Original assignments will be released/).check();
+  await fit();await shot("assigned-move-review-mobile");
+  await page.getByRole("button",{name:"Apply reviewed edits"}).click();
+  await page.getByRole("heading",{name:"Edits recorded"}).waitFor();
+  await page.getByRole("link",{name:"Inspect recorded receipt"}).click();
+  await page.getByRole("heading",{name:"Recorded edit receipt"}).waitFor();
+  await page.getByText(/Released caregiver:/).waitFor();
+  await fit();await shot("assigned-move-receipt-mobile");
   assert.deepEqual(errors,[]);
 }catch(e){await shot("failure");throw e;}finally{await browser.close();}

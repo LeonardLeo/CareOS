@@ -413,3 +413,136 @@ async def test_replacement_batch_rejects_competing_targets_and_mixed_operations(
             assert visit is not None
             assert visit.caregiver_id == tenant_a.caregiver_id
             assert await assignment_epoch.current_epoch(session, visit) == 0
+
+
+async def test_assigned_move_releases_assignment_and_preserves_disputed_evidence(
+    client, tenant_a: TenantFixture, tenant_b: TenantFixture
+) -> None:
+    _, plan_id, start, ids = await _seed(tenant_a)
+    visit_id = uuid.UUID(ids[2])
+    original_start = start + timedelta(days=2)
+    target = original_start + timedelta(hours=2)
+    async with tenant_session(tenant_a.agency_id) as session:
+        original = await session.get(ScheduledVisit, visit_id)
+        assert original is not None
+        original.status = VisitStatus.confirmed
+    root = f"/v1/care-plans/{plan_id}"
+    headers = tenant_a.headers()
+    edit = {
+        "visit_id": str(visit_id),
+        "expected_caregiver_id": str(tenant_a.caregiver_id),
+        "replacement_start": target.isoformat(),
+    }
+    request = _request([edit])
+    preview_url = root + "/rota-edit-preview"
+    response = await client.post(preview_url, headers=headers, json=request)
+    assert response.status_code == 200, response.text
+    preview = response.json()
+    assert preview["can_apply"]
+    assert preview["items"][0]["assignment_released"] is True
+    assert preview["items"][0]["caregiver_id"] == str(tenant_a.caregiver_id)
+    body = _apply(request, preview)
+    apply_url = root + "/rota-edit-apply"
+    assert (await client.post(apply_url, headers=headers, json=body)).status_code == 422
+    del body["acknowledge_cancellation"]
+    body["acknowledge_assignment_release"] = True
+    denied = await client.post(apply_url, headers=tenant_b.headers(), json=body)
+    assert denied.status_code == 404
+    result, retry = await asyncio.gather(
+        client.post(apply_url, headers=headers, json=body),
+        client.post(apply_url, headers=headers, json=body),
+    )
+    assert result.status_code == retry.status_code == 201, result.text
+    receipt = result.json()
+    assert retry.json() == receipt
+    change = receipt["changes"][0]
+    replacement_id = uuid.UUID(change["replacement_visit_id"])
+    assert replacement_id != visit_id
+    assert change["released_caregiver_id"] == str(tenant_a.caregiver_id)
+    assert change["replacement_caregiver_id"] is None
+    caregiver = tenant_a.headers(Role.caregiver)
+    clock = {
+        "timestamp": datetime.now(UTC).isoformat(),
+        "capture_method": "manual_exception",
+        "client_local_uuid": str(uuid.uuid4()),
+        "assignment_epoch": 0,
+    }
+    old_url = f"/v1/visits/{visit_id}"
+    denied = await client.post(old_url + "/clock-in", headers=caregiver, json=clock)
+    assert denied.status_code == 403
+    staff = await client.post(old_url + "/clock-in", headers=headers, json=clock)
+    assert staff.status_code == 409
+    new_url = f"/v1/visits/{replacement_id}"
+    denied = await client.post(new_url + "/clock-in", headers=caregiver, json=clock)
+    assert denied.status_code == 403
+    evidence = {**clock, "kind": "clock_in"}
+    submitted = await client.post(old_url + "/offline-evidence", headers=caregiver, json=evidence)
+    assert submitted.status_code == 202, submitted.text
+    duplicate = await client.post(old_url + "/offline-evidence", headers=caregiver, json=evidence)
+    assert duplicate.json() == submitted.json()
+    async with tenant_session(tenant_a.agency_id) as session:
+        old = await session.get(ScheduledVisit, visit_id)
+        new = await session.get(ScheduledVisit, replacement_id)
+        assert old is not None and new is not None
+        assert old.status == VisitStatus.cancelled and old.caregiver_id is None
+        assert old.scheduled_start == original_start
+        assert new.status == VisitStatus.open and new.caregiver_id is None
+        assert new.scheduled_start == target and new.scheduled_end == target + timedelta(hours=1)
+        assert new.required_tasks == old.required_tasks
+        assert (
+            await session.execute(
+                select(EVVRecord).where(EVVRecord.scheduled_visit_id.in_([visit_id, replacement_id]))
+            )
+        ).scalars().first() is None
+    generation = await client.get(
+        root + "/generation-preview",
+        headers=headers,
+        params={
+            "window_start": start.date().isoformat(),
+            "window_end": (start + timedelta(days=3)).date().isoformat(),
+        },
+    )
+    assert generation.status_code == 200, generation.text
+    assert generation.json()["counts"]["cancelled"] == 1
+    assert generation.json()["counts"]["new"] == 0
+
+
+async def test_assigned_move_rejects_mixed_stale_and_protected_edits(
+    client, tenant_a: TenantFixture
+) -> None:
+    _, plan_id, start, ids = await _seed(tenant_a)
+    root = f"/v1/care-plans/{plan_id}"
+    headers = tenant_a.headers()
+    edit = {
+        "visit_id": ids[2],
+        "expected_caregiver_id": str(tenant_a.caregiver_id),
+        "replacement_start": (start + timedelta(days=2, hours=2)).isoformat(),
+    }
+    url = root + "/rota-edit-preview"
+    mixed = await client.post(url, headers=headers, json=_request([edit, {"visit_id": ids[0]}]))
+    assert mixed.status_code == 422
+    missing = await client.post(
+        url, headers=headers, json=_request([{**edit, "replacement_start": None}])
+    )
+    assert missing.status_code == 422
+    stale = await client.post(
+        url, headers=headers, json=_request([{**edit, "expected_caregiver_id": str(uuid.uuid4())}])
+    )
+    assert stale.json()["items"][0]["blocked"] == "assignment_changed"
+    response = await client.post(url, headers=headers, json=_request([edit]))
+    assert response.status_code == 200 and response.json()["can_apply"]
+    body = _apply(_request([edit]), response.json())
+    del body["acknowledge_cancellation"]
+    body["acknowledge_assignment_release"] = True
+    async with tenant_session(tenant_a.agency_id) as session:
+        original = await session.get(ScheduledVisit, uuid.UUID(ids[2]))
+        assert original is not None
+        original.client_local_uuid = str(uuid.uuid4())
+    blocked = await client.post(url, headers=headers, json=_request([edit]))
+    assert blocked.json()["items"][0]["blocked"] == "protected_reference"
+    stale_apply = await client.post(root + "/rota-edit-apply", headers=headers, json=body)
+    assert stale_apply.status_code == 409
+    async with tenant_session(tenant_a.agency_id) as session:
+        original = await session.get(ScheduledVisit, uuid.UUID(ids[2]))
+        assert original is not None and original.status == VisitStatus.assigned
+        assert original.caregiver_id == tenant_a.caregiver_id

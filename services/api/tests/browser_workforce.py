@@ -578,10 +578,23 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                 assert replacement.scheduled_end == rota_start + timedelta(days=2, hours=3)
                 reassigned = await session.get(ScheduledVisit, replace_id)
                 assert reassigned is not None
-                assert reassigned.caregiver_id == alternative_id
-                assert reassigned.status == VisitStatus.assigned
+                assert reassigned.caregiver_id is None
+                assert reassigned.status == VisitStatus.cancelled
                 assert reassigned.scheduled_start == rota_start
                 assert reassigned.scheduled_end == rota_start + timedelta(minutes=45)
+                moved_assignment = (
+                    await session.execute(
+                        select(ScheduledVisit).where(
+                            ScheduledVisit.care_plan_id == rota_plan,
+                            ScheduledVisit.scheduled_start == rota_start + timedelta(hours=2),
+                        )
+                    )
+                ).scalar_one()
+                assert moved_assignment.status == VisitStatus.open
+                assert moved_assignment.caregiver_id is None
+                assert moved_assignment.scheduled_end == rota_start + timedelta(
+                    hours=2, minutes=45
+                )
                 subscription = WebhookSubscription(
                     agency_id=tenant_a.agency_id,
                     url="https://synthetic.example.test/receiver",

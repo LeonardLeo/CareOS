@@ -446,3 +446,16 @@ not evidence of remote delivery). Subscription PATCH supports optional
 expected_status and expected_consecutive_failures together with status;
 the administration console always supplies both and requires confirmation.
 Legacy API clients remain compatible. Activation does not replay old deliveries.
+
+
+### Assigned-visit move with assignment release
+
+The rota-edit preview/apply endpoints accept a separate batch with
+expected_caregiver_id and replacement_start (no replacement_caregiver_id).
+Apply requires acknowledge_assignment_release:true, not the other operation
+acknowledgements. The original future assigned/confirmed visit is cancelled
+and unassigned; a new open visit is created. Historical receipts retain the
+released caregiver ID, original times and new visit ID. Existing safeguards
+exclude EVV, protected references, overlaps and stale state. The replacement
+does not inherit an assignment or confirmation. Former caregivers can submit
+disputed evidence against the cancelled identity for office review only.

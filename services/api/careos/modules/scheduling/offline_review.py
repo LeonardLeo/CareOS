@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from careos.core.audit import AuditAction, record_audit
@@ -84,7 +84,14 @@ async def submit(
                 AuditLog.agency_id == principal.agency_id,
                 AuditLog.entity_type == "scheduled_visit",
                 AuditLog.entity_id == visit_id,
-                AuditLog.action == AuditAction.visit_assigned.value,
+                or_(
+                    AuditLog.action == AuditAction.visit_assigned.value,
+                    and_(
+                        AuditLog.action == AuditAction.visit_cancelled.value,
+                        AuditLog.after_state["replacement_visit_id"].as_string().is_not(None),
+                        AuditLog.after_state["status"].as_string() == "cancelled",
+                    ),
+                ),
                 AuditLog.before_state["caregiver_id"].as_string() == caregiver_id,
             )
             .limit(1)

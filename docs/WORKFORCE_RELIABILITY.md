@@ -765,3 +765,30 @@ audit records and raw API responses are not retroactively redacted. DNS
 re-resolution by the HTTP transport remains a deployment egress risk; these
 checks do not replace a verified outbound firewall or connection pinning.
 Synthetic DNS tests cover mixed public/private answers and lookup failure.
+
+
+## Verified notification operations
+
+Run 49176998533 at 63ce345 passed 681 backend tests, all application builds,
+the full workforce/notification browser journey and isolation/security
+checks. One test formatting diagnostic was corrected. Artifact 16702576494
+contained desktop and mobile review, mobile receipt and Spanish auditor
+screens. Visual review found no viewport overflow; the mobile review was
+1450px tall and the receipt 1276px. Desktop controls remain quite wide.
+Independent migration approval is outstanding.
+
+## Assigned-visit move with release (candidate)
+
+A separate reviewed batch mode requires the expected current caregiver
+and a new start, plus acknowledge_assignment_release. Only future assigned
+or confirmed visits without EVV, authorization or offline references are
+eligible. The original is cancelled, its assignment cleared, and a linked
+open visit of equal elapsed duration created with unchanged tasks and
+service metadata. The old caregiver ID and status are preserved in the
+immutable cancellation audit and batch receipt. Existing overlap, recurrence
+and snapshot checks remain. Old clock-ins cannot be applied to the cancelled
+identity; historically released caregivers can submit disputed offline
+evidence for human review. Evidence does not transfer to the new visit.
+Fresh assignment/confirmation is necessary, and neither a notification nor
+financial action is implied. Real browser and database tests were added;
+combined verification remains outstanding.
