@@ -59,6 +59,7 @@ export default async function AvailabilityPage({
             </form>
           )}
         </Card>
+        {selected && <Link className="button button--secondary" href={"/schedule-changes?"+new URLSearchParams({caregiver:selected.id})}>{t("navScheduleChanges")}</Link>}
         {selected && (
           <Card title={t("availabilityRecorded")} subtitle={selected.legal_name}>
             {windows.length === 0 ? (

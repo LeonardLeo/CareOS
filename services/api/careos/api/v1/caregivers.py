@@ -30,6 +30,7 @@ from careos.modules.credentialing.models import (
     ScreeningRequest,
     VerificationStatus,
 )
+from careos.modules.scheduling import schedule_notices
 
 router = APIRouter(tags=["caregivers"])
 
@@ -91,6 +92,31 @@ async def get_caregiver(
     if caregiver is None:
         raise NotFoundError("Caregiver not found")
     return schemas.CaregiverOut.model_validate(caregiver)
+
+
+@router.get(
+    "/caregivers/{caregiver_id}/schedule-changes",
+    response_model=schemas.ScheduleChangeHistoryPage,
+)
+async def caregiver_schedule_changes(
+    caregiver_id: uuid.UUID,
+    unread_only: bool = Query(default=True),
+    before_at: datetime | None = Query(default=None),
+    before_id: uuid.UUID | None = Query(default=None),
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.ScheduleChangeHistoryPage:
+    result = await schedule_notices.history(
+        session,
+        principal,
+        caregiver_id,
+        unread_only=unread_only,
+        before_at=before_at,
+        before_id=before_id,
+    )
+    return schemas.ScheduleChangeHistoryPage.model_validate(result)
 
 
 async def _lock_caregiver(session: AsyncSession, caregiver_id: uuid.UUID) -> Caregiver:

@@ -76,5 +76,10 @@ try{
   await page.getByRole("heading",{name:"Recorded edit receipt"}).waitFor();
   await page.getByText(/Released caregiver:/).waitFor();
   await fit();await shot("assigned-move-receipt-mobile");
+  await page.goto(base+"/schedule-changes?"+new URLSearchParams({caregiver:process.env.ROTA_REPLACE_CAREGIVER}));
+  await page.getByRole("heading",{name:"Schedule change notices",level:1}).waitFor();
+  await page.getByText("Assignment released",{exact:true}).waitFor();
+  await page.getByText("Not acknowledged",{exact:true}).waitFor();
+  await fit();await shot("schedule-notice-register-mobile");
   assert.deepEqual(errors,[]);
 }catch(e){await shot("failure");throw e;}finally{await browser.close();}

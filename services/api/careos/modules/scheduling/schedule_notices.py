@@ -9,12 +9,12 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from careos.core.audit import AuditAction, record_audit
-from careos.core.errors import NotFoundError, PermissionDeniedError
+from careos.core.errors import NotFoundError, PermissionDeniedError, ValidationError
 from careos.core.security import Principal
 from careos.modules.agency.models import Role
 from careos.modules.audit.models import AuditLog
@@ -154,4 +154,87 @@ async def acknowledge(
         "notice_id": str(notice_id),
         "receipt_id": str(receipt.id),
         "acknowledged_at": receipt.occurred_at,
+    }
+
+
+async def history(
+    session: AsyncSession,
+    principal: Principal,
+    caregiver_id: uuid.UUID,
+    *,
+    unread_only: bool,
+    before_at: datetime | None,
+    before_id: uuid.UUID | None,
+) -> dict[str, Any]:
+    if principal.role not in {
+        Role.owner_admin,
+        Role.scheduler,
+        Role.clinical_supervisor,
+        Role.auditor,
+    }:
+        raise PermissionDeniedError("Schedule change history not permitted")
+    if (before_at is None) != (before_id is None):
+        raise ValidationError("Both cursor fields are required")
+    if before_at is not None and before_at.utcoffset() is None:
+        raise ValidationError("Cursor timestamp must include an offset")
+    caregiver = await session.get(Caregiver, caregiver_id)
+    if caregiver is None or caregiver.agency_id != principal.agency_id:
+        raise NotFoundError("Caregiver not found")
+    ack = aliased(AuditLog)
+    query = (
+        select(AuditLog, ack)
+        .outerjoin(
+            ack,
+            and_(
+                ack.agency_id == AuditLog.agency_id,
+                ack.entity_type == ACK_ENTITY,
+                ack.entity_id == AuditLog.id,
+                ack.action == ACKNOWLEDGED.value,
+            ),
+        )
+        .where(
+            AuditLog.agency_id == principal.agency_id,
+            AuditLog.entity_type == ENTITY,
+            AuditLog.entity_id == caregiver_id,
+            AuditLog.action == ISSUED.value,
+        )
+    )
+    if unread_only:
+        query = query.where(ack.id.is_(None))
+    if before_at is not None and before_id is not None:
+        query = query.where(
+            or_(
+                AuditLog.occurred_at < before_at,
+                and_(AuditLog.occurred_at == before_at, AuditLog.id < before_id),
+            )
+        )
+    rows = (
+        await session.execute(
+            query.order_by(AuditLog.occurred_at.desc(), AuditLog.id.desc()).limit(PAGE_SIZE + 1)
+        )
+    ).all()
+    await record_audit(
+        session,
+        principal=principal,
+        agency_id=principal.agency_id,
+        action=AuditAction.caregiver_schedule_change_history_viewed,
+        entity_type="caregiver",
+        entity_id=caregiver_id,
+        after_state={"unread_only": unread_only, "returned_count": min(len(rows), PAGE_SIZE)},
+    )
+    return {
+        "items": [
+            {
+                "notice_id": str(row.id),
+                "kind": (row.after_state or {})["kind"],
+                "visit_id": (row.after_state or {})["visit_id"],
+                "scheduled_start": (row.after_state or {})["scheduled_start"],
+                "scheduled_end": (row.after_state or {})["scheduled_end"],
+                "issued_at": row.occurred_at,
+                "receipt_id": str(receipt.id) if receipt else None,
+                "acknowledged_at": receipt.occurred_at if receipt else None,
+            }
+            for row, receipt in rows[:PAGE_SIZE]
+        ],
+        "more": len(rows) > PAGE_SIZE,
     }

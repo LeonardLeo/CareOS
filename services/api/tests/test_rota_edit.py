@@ -505,6 +505,15 @@ async def test_assigned_move_releases_assignment_and_preserves_disputed_evidence
     assert datetime.fromisoformat(notice["scheduled_start"]) == original_start
     assert set(notice) == {"notice_id", "kind", "scheduled_start", "scheduled_end", "issued_at"}
     assert not inbox.json()["more"]
+    staff_url = f"/v1/caregivers/{tenant_a.caregiver_id}/schedule-changes"
+    staff_page = await client.get(staff_url, headers=tenant_a.headers(Role.scheduler))
+    assert staff_page.status_code == 200, staff_page.text
+    staff_notice = staff_page.json()["items"][0]
+    assert staff_notice["notice_id"] == notice["notice_id"]
+    assert staff_notice["visit_id"] == str(visit_id)
+    assert staff_notice["acknowledged_at"] is None
+    assert (await client.get(staff_url, headers=caregiver)).status_code == 403
+    assert (await client.get(staff_url, headers=tenant_b.headers())).status_code == 404
     assert (await client.get(notices_url, headers=headers)).status_code == 403
     foreign_headers = tenant_b.headers(Role.caregiver)
     foreign = await client.get(notices_url, headers=foreign_headers)
@@ -520,6 +529,14 @@ async def test_assigned_move_releases_assignment_and_preserves_disputed_evidence
     assert first_ack.json() == second_ack.json()
     empty = await client.get(notices_url, headers=caregiver)
     assert empty.json() == {"items": [], "more": False}
+    staff_unread = await client.get(staff_url, headers=headers)
+    assert staff_unread.json() == {"items": [], "more": False}
+    staff_all = await client.get(
+        staff_url, headers=tenant_a.headers(Role.auditor), params={"unread_only": "false"}
+    )
+    historical = staff_all.json()["items"][0]
+    assert historical["receipt_id"] == first_ack.json()["receipt_id"]
+    assert historical["acknowledged_at"] == first_ack.json()["acknowledged_at"]
     async with tenant_session(tenant_a.agency_id) as session:
         old = await session.get(ScheduledVisit, visit_id)
         new = await session.get(ScheduledVisit, replacement_id)

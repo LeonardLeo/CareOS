@@ -42,6 +42,7 @@ const NAV_GROUPS = [
     items: [
       { href: "/recruiting", labelKey: "navRecruiting", area: "recruiting" },
       { href: "/availability", labelKey: "navAvailability", area: "availability" },
+      { href: "/schedule-changes", labelKey: "navScheduleChanges", area: "availability" },
       {
         href: "/credentialing",
         labelKey: "navCredentialing",

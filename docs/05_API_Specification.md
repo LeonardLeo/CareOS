@@ -480,3 +480,10 @@ scheduled_end and issued_at. No client or new caregiver data.
 POST /my-schedule-changes/{notice_id}/acknowledge records explicit reading;
 response includes notice_id, receipt_id and acknowledged_at. Replays return
 the same receipt. No current assignment or EVV change is implied.
+
+
+GET /caregivers/{caregiver_id}/schedule-changes is read-only for owner/admin,
+scheduler, clinical supervisor and auditor. unread_only defaults true;
+before_at and before_id form an optional descending cursor. Results include
+the original visit reference, notice fields, nullable receipt_id and
+acknowledged_at; up to 50 results and more. No staff acknowledgment endpoint.

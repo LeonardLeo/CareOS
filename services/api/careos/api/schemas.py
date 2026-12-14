@@ -569,6 +569,17 @@ class ScheduleChangeReceipt(BaseModel):
     acknowledged_at: AwareDatetime
 
 
+class ScheduleChangeHistoryItem(ScheduleChangeNotice):
+    visit_id: uuid.UUID
+    receipt_id: uuid.UUID | None
+    acknowledged_at: AwareDatetime | None
+
+
+class ScheduleChangeHistoryPage(BaseModel):
+    items: list[ScheduleChangeHistoryItem]
+    more: bool
+
+
 class ClockInRequest(BaseModel):
     timestamp: datetime
     capture_method: Literal["mobile_gps", "telephony", "manual_exception"] = "mobile_gps"

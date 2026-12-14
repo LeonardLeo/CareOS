@@ -837,3 +837,12 @@ against stale concurrent responses. No push, SMS, email, receipt of an alert
 while the app is closed, or staff follow-up dashboard is claimed. Pre-existing
 historic changes are not backfilled. Production-scale audit query profiling
 and independent regression/visual verification remain required.
+
+
+The next increment adds an administrator/scheduler/clinical-supervisor/auditor
+read-only register scoped to a selected caregiver. It distinguishes issued
+notices from explicit acknowledgment receipts, provides unread/all filters
+and bounded cursor navigation, and reminds staff to contact caregivers
+directly for urgent changes. It does not allow staff to acknowledge a
+notice on behalf of a caregiver. Staff access is audited. New API and
+browser checks cover the register; full validation is pending.

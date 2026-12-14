@@ -17,11 +17,11 @@ export function ScheduleChanges({online,refreshSignal,t,locale}:{
     const revision=++sequence.current;
     try{
       const result=await api.scheduleChanges(token);
-      if(revision===sequence.current&&owner===queueOwner()){
+      if(revision===sequence.current&&owner===queueOwner()&&token===readToken()){
         setData(result);setStale(false);
       }
     }catch{
-      if(revision===sequence.current&&owner===queueOwner())setStale(true);
+      if(revision===sequence.current&&owner===queueOwner()&&token===readToken())setStale(true);
     }
   },[]);
   useEffect(()=>{
@@ -39,11 +39,11 @@ export function ScheduleChanges({online,refreshSignal,t,locale}:{
     try{
       const result=await api.acknowledgeScheduleChange(token,id);
       if(result.notice_id!==id||!result.receipt_id)throw new Error("Receipt missing");
-      if(owner===queueOwner())setData(old=>old?{...old,items:old.items.filter(item=>item.notice_id!==id)}:old);
-    }catch{if(owner===queueOwner())setError(true);}
+      if(owner===queueOwner()&&token===readToken())setData(old=>old?{...old,items:old.items.filter(item=>item.notice_id!==id)}:old);
+    }catch{if(owner===queueOwner()&&token===readToken())setError(true);}
     finally{
       active.current=false;
-      if(owner===queueOwner()){setBusy(null);void load();}
+      if(owner===queueOwner()&&token===readToken()){setBusy(null);void load();}
     }
   }
   if(!data?.items.length&&!stale&&!error&&!data?.more)return null;
