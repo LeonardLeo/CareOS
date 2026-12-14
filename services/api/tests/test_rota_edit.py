@@ -468,12 +468,24 @@ async def test_assigned_move_releases_assignment_and_preserves_disputed_evidence
         "assignment_epoch": 0,
     }
     old_url = f"/v1/visits/{visit_id}"
-    denied = await client.post(old_url + "/clock-in", headers=caregiver, json=clock)
-    assert denied.status_code == 403
-    staff = await client.post(old_url + "/clock-in", headers=headers, json=clock)
-    assert staff.status_code == 409
+    denied = await client.post(
+        old_url + "/clock-in",
+        headers={**caregiver, "Idempotency-Key": str(uuid.uuid4())},
+        json=clock,
+    )
+    assert denied.status_code == 403, denied.text
+    staff = await client.post(
+        old_url + "/clock-in",
+        headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
+        json=clock,
+    )
+    assert staff.status_code == 409, staff.text
     new_url = f"/v1/visits/{replacement_id}"
-    denied = await client.post(new_url + "/clock-in", headers=caregiver, json=clock)
+    denied = await client.post(
+        new_url + "/clock-in",
+        headers={**caregiver, "Idempotency-Key": str(uuid.uuid4())},
+        json=clock,
+    )
     assert denied.status_code == 403
     evidence = {**clock, "kind": "clock_in"}
     submitted = await client.post(old_url + "/offline-evidence", headers=caregiver, json=evidence)

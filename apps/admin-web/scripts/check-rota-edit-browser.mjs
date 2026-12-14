@@ -41,6 +41,8 @@ try{
   await fit();await shot("receipt-mobile");
   await page.getByRole("link",{name:"Return to editor"}).click();
   await page.getByRole("link",{name:"Replace caregivers",exact:true}).click();
+  await page.waitForURL(url=>url.searchParams.get("mode")==="replace");
+  await page.locator('fieldset[data-rota-mode="replace"]').waitFor();
   const assigned=page.locator('[data-edit-visit="'+process.env.ROTA_REPLACE_VISIT+'"]');
   await assigned.getByRole("checkbox").check();
   await assigned.getByLabel("New caregiver").selectOption(process.env.ROTA_REPLACE_CAREGIVER);
@@ -56,7 +58,11 @@ try{
   await fit();await shot("caregiver-receipt-mobile");
   await page.getByRole("link",{name:"Return to editor"}).click();
   await page.getByRole("link",{name:"Move assigned visits",exact:true}).click();
-  await assigned.getByRole("checkbox").check();
+  await page.waitForURL(url=>url.searchParams.get("mode")==="release-move");
+  const release=page.locator('fieldset[data-rota-mode="release-move"]');
+  await release.waitFor();
+  await release.locator('[data-edit-visit="'+process.env.ROTA_REPLACE_VISIT+'"]').getByRole("checkbox").check();
+  assert.equal(await assigned.getByRole("checkbox").isChecked(),true);
   await assigned.getByLabel(/Shift by minutes/).fill("120");
   await page.getByLabel("Reason for changes").fill("Synthetic assigned visit move.");
   await page.getByRole("button",{name:"Review selected visits (1/50)"}).click();

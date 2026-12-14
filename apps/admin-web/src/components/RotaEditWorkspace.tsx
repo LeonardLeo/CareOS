@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { RotaEditCandidate, RotaEditPreview, RotaEditReceipt, RotaEditRequest } from "@/lib/api";
 import { Card, ErrorNote, InfoNote } from "./ui";
 
@@ -24,7 +24,9 @@ export function RotaEditWorkspace({plan,items,zone,locale,canWrite,receiptUrl,re
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const active=useRef(false);
-  const locked=busy||receipt!==null;
+  const [ready,setReady]=useState(false);
+  useEffect(()=>{setReady(true);},[]);
+  const locked=!ready||busy||receipt!==null;
   const count=Object.keys(selected).length;
   const blockerLabels:Record<string,string>={
     recorded_evv:tr("Recorded EVV","EVV registrado"),
@@ -107,7 +109,7 @@ export function RotaEditWorkspace({plan,items,zone,locale,canWrite,receiptUrl,re
     {!preview&&!receipt&&<Card title={tr("Select visits to edit","Seleccione las visitas a editar")}>
       <p className="small muted">{releaseMode?tr("Move future assigned visits by cancelling their original occurrence and releasing the caregiver. The new visit is unassigned and requires fresh assignment and confirmation.","Mueva visitas futuras asignadas cancelando la original y liberando al cuidador. La nueva visita queda sin asignar y requiere nueva asignación y confirmación."):replacementMode?tr("Replace caregivers on future assigned visits. Times remain unchanged, and the new caregiver must confirm. Confirmed availability and compliance checks are required.","Reemplace cuidadores en visitas futuras asignadas. Las horas no cambian y el nuevo cuidador debe confirmar. Se requieren disponibilidad confirmada y controles de cumplimiento."):tr("Only future unassigned visits may be changed. Moving a visit cancels the original and creates an unassigned replacement of the same duration. Offsets are elapsed minutes, not wall-clock arithmetic.","Solo se pueden cambiar visitas futuras sin asignar. Mover una visita cancela la original y crea otra sin asignar de igual duración. Los cambios son minutos transcurridos, no horas locales.")}</p>
       {!items.length&&<InfoNote title={tr("No persisted visits in this window.","No hay visitas guardadas en este período.")}/>}
-      <fieldset disabled={locked||!canWrite} style={{border:0,padding:0,margin:0,minWidth:0}} className="stack">
+      <fieldset data-rota-mode={releaseMode?"release-move":replacementMode?"replace":"unassigned"} disabled={locked||!canWrite} style={{border:0,padding:0,margin:0,minWidth:0}} className="stack">
         {items.map(item=>{
           const edit=selected[item.visit_id];
           return <div className="suggestion" key={item.visit_id} data-edit-visit={item.visit_id}>

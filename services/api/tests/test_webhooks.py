@@ -1173,9 +1173,7 @@ async def test_delivery_history_cursor_and_exact_lookup_are_scoped(
     assert exact.status_code == 200 and exact.json()[0]["id"] == ordered[-1]
     other = await client.get(url, headers=headers, params={"delivery_id": str(foreign_id)})
     assert other.status_code == 200 and other.json() == []
-    denied = await client.get(
-        url, headers=tenant_b.headers(), params={"delivery_id": ordered[-1]}
-    )
+    denied = await client.get(url, headers=tenant_b.headers(), params={"delivery_id": ordered[-1]})
     assert denied.status_code == 404
     missing = await client.get(url, headers=headers, params={"before_id": ordered[-1]})
     assert missing.status_code == 422
