@@ -469,3 +469,14 @@ with status or cursor filters. Response remains a list for existing clients.
 The console fetches 51 rows to determine whether a 50-row page has a successor.
 These are current-state queries rather than frozen snapshots; status changes
 between requests can affect filtered membership.
+
+
+### Caregiver schedule changes
+
+GET /my-schedule-changes (caregiver only) returns up to 50 unread notices,
+oldest first, and more. Each item includes notice_id, kind
+(assignment_replaced or assignment_released), scheduled_start,
+scheduled_end and issued_at. No client or new caregiver data.
+POST /my-schedule-changes/{notice_id}/acknowledge records explicit reading;
+response includes notice_id, receipt_id and acknowledged_at. Replays return
+the same receipt. No current assignment or EVV change is implied.

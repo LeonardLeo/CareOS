@@ -14,6 +14,7 @@ export interface SeededCaregiver {
   agencyId: string;
   caregiverId: string;
   visitId: string;
+  planId: string;
   clientName: string;
   ownerToken: string;
 }
@@ -42,7 +43,7 @@ function isoDate(offsetDays: number): string {
   return new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
 }
 
-export async function seedCaregiver(): Promise<SeededCaregiver> {
+export async function seedCaregiver(offsetDays = 0): Promise<SeededCaregiver> {
   const suffix = Math.random().toString(36).slice(2, 10);
   const password = "a-sufficiently-long-password";
   const ownerEmail = `owner-${suffix}@e2e.example.com`;
@@ -140,7 +141,7 @@ export async function seedCaregiver(): Promise<SeededCaregiver> {
       ],
       visit_frequency_rule: { rrule: "FREQ=DAILY;COUNT=1", start_hour: 9 },
       // A one-occurrence plan must start on the day the fixture needs the visit.
-      effective_start: isoDate(0),
+      effective_start: isoDate(offsetDays),
       default_service_type_code: "T1019",
     },
     token: ownerToken,
@@ -148,7 +149,7 @@ export async function seedCaregiver(): Promise<SeededCaregiver> {
 
   const visits = await call<{ id: string }[]>(`/v1/care-plans/${plan.id}/generate-visits`, {
     method: "POST",
-    body: { window_start: isoDate(0), window_end: isoDate(2), duration_minutes: 90 },
+    body: { window_start: isoDate(offsetDays), window_end: isoDate(offsetDays + 2), duration_minutes: 90 },
     token: ownerToken,
   });
   if (visits.length === 0) throw new Error("seed produced no visits");
@@ -166,6 +167,7 @@ export async function seedCaregiver(): Promise<SeededCaregiver> {
     agencyId: agency.id,
     caregiverId: caregiver.id,
     visitId,
+    planId: plan.id,
     clientName,
     ownerToken,
   };
@@ -214,3 +216,26 @@ export async function caregiverToken(email: string, password: string): Promise<s
 }
 
 export { API };
+
+
+export async function releaseFutureAssignment(own: SeededCaregiver): Promise<void> {
+  const visit=await call<{scheduled_start:string}>(`/v1/visits/${own.visitId}`,{token:own.ownerToken});
+  const body={
+    edits:[{
+      visit_id:own.visitId,
+      expected_caregiver_id:own.caregiverId,
+      replacement_start:new Date(Date.parse(visit.scheduled_start)+2*3600000).toISOString(),
+    }],
+    rationale:"Synthetic caregiver schedule-change test.",
+  };
+  const root=`/v1/care-plans/${own.planId}`;
+  const preview=await call<{can_apply:boolean;snapshot_token:string}>(root+"/rota-edit-preview",{token:own.ownerToken,method:"POST",body});
+  if(!preview.can_apply)throw new Error("Synthetic assigned move blocked");
+  await call(root+"/rota-edit-apply",{token:own.ownerToken,method:"POST",body:{
+    ...body,request_reference:crypto.randomUUID(),snapshot_token:preview.snapshot_token,acknowledge_assignment_release:true,
+  }});
+}
+
+export async function unreadScheduleChanges(token:string):Promise<{items:{notice_id:string}[];more:boolean}> {
+  return call("/v1/my-schedule-changes",{token});
+}

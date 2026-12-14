@@ -819,3 +819,21 @@ Desktop subscription controls and delivery review use a two-column layout,
 with stacked mobile fallback. New API and browser tests cover cursor ties,
 foreign subscription/tenant exclusion and exact lookup. Fresh visual
 verification and production-scale query profiling remain required.
+
+
+## Caregiver schedule change notices (candidate)
+
+Released and replaced assignments issue a recipient-scoped, immutable notice
+in the same transaction as the schedule mutation. No client name, address,
+new caregiver identity or reason is included in the caregiver projection.
+Only original visit times, change type and issue timestamp are shown. Up to
+50 unread records are returned oldest first; further notices remain unread.
+Acknowledgment is an explicit idempotent caregiver action, serialized on the
+recipient row; it records reading, not care delivery or shift acceptance.
+The app keeps notices in memory only, marks failed refreshes stale, and
+requires connectivity for acknowledgment. Foreground refresh checks the
+schedule and notices each minute, and schedule response ordering is guarded
+against stale concurrent responses. No push, SMS, email, receipt of an alert
+while the app is closed, or staff follow-up dashboard is claimed. Pre-existing
+historic changes are not backfilled. Production-scale audit query profiling
+and independent regression/visual verification remain required.

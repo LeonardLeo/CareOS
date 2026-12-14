@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ConnectionBar } from "@/components/ConnectionBar";
 import { ApiError, type MyVisit, api } from "@/lib/api";
 import { type Locale, detectLocale, storeLocale, translatorFor } from "@/lib/i18n";
@@ -33,19 +33,23 @@ export function App() {
   const [visits, setVisits] = useState<MyVisit[]>([]);
   const [cachedAt, setCachedAt] = useState<string | null>(null);
   const [openVisitId, setOpenVisitId] = useState<string | null>(null);
+  const loadSequence=useRef(0);
 
   const load = useCallback(async () => {
     const token = readToken();
     const owner = queueOwner(token);
     if (!token || !owner) return;
+    const revision=++loadSequence.current;
+    const current=()=>revision===loadSequence.current&&token===readToken()&&owner===queueOwner();
     try {
       const fresh = await api.myVisits(token);
-      if (owner !== queueOwner()) return;
+      if (!current()) return;
       setVisits(fresh);
+      setOpenVisitId(id=>id&&fresh.some(v=>v.id===id)?id:null);
       setCachedAt(null);
       await cacheSchedule(fresh, owner);
     } catch (error) {
-      if (owner !== queueOwner()) return;
+      if (!current()) return;
       if (error instanceof ApiError && error.status === 401) {
         // Cached PHI goes with the session, per the remote-wipe requirement in
         // `08_Security_Architecture.md` Section 6. The outbox deliberately survives.
@@ -56,7 +60,7 @@ export function App() {
       }
       // Any other failure is treated as "no network right now", which is the common case.
       const cached = await readCachedSchedule<MyVisit[]>(owner);
-      if (cached && owner === queueOwner()) {
+      if (cached && current()) {
         setVisits(cached.payload);
         setCachedAt(cached.cachedAt);
       }
@@ -78,8 +82,9 @@ export function App() {
     const owner = queueOwner();
     if (!owner) return;
     void (async () => {
+      const revision=loadSequence.current;
       const cached = await readCachedSchedule<MyVisit[]>(owner);
-      if (cached && !cancelled && owner === queueOwner()) {
+      if (cached && !cancelled && revision===loadSequence.current && owner === queueOwner()) {
         setVisits(cached.payload);
         setCachedAt(cached.cachedAt);
       }
@@ -93,10 +98,12 @@ export function App() {
   useEffect(() => {
     if (!signedIn) return;
     const refresh = () => { void load(); };
-    const visible = () => { if (document.visibilityState === "visible") refresh(); };
+    const visible = () => { if (document.visibilityState === "visible"&&navigator.onLine) refresh(); };
+    const timer=window.setInterval(visible,60000);
     window.addEventListener("online", refresh);
     document.addEventListener("visibilitychange", visible);
     return () => {
+      window.clearInterval(timer);
       window.removeEventListener("online", refresh);
       document.removeEventListener("visibilitychange", visible);
     };
@@ -141,6 +148,7 @@ export function App() {
           onRefresh={load}
           onOpen={(visit) => setOpenVisitId(visit.id)}
           onSignOut={async () => {
+            ++loadSequence.current;
             await endSession();
             setSignedIn(false);
             setVisits([]);

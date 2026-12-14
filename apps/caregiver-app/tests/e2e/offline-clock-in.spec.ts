@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { type SeededCaregiver, caregiverToken, evvStatus, replayClockIn, seedCaregiver } from "./seed";
+import { type SeededCaregiver, caregiverToken, evvStatus, replayClockIn, seedCaregiver, releaseFutureAssignment, unreadScheduleChanges } from "./seed";
 
 /**
  * The guarantee this whole surface exists for: a clock-in taken with no network reaches the
@@ -269,4 +269,30 @@ test("the primary action is reachable and large enough to hit one-handed", async
   expect(box!.width).toBeGreaterThan(viewport.width * 0.8);
   // Pinned to the bottom of the viewport, in the thumb's reach.
   expect(box!.y + box!.height).toBeGreaterThan(viewport.height - 60);
+});
+
+
+test("released future assignment is shown as a durable notice until acknowledged", async ({page,context})=>{
+  const own=await seedCaregiver(1);
+  await signIn(page,own);
+  await expect(page.getByText(own.clientName)).toBeVisible();
+  await releaseFutureAssignment(own);
+  const token=await caregiverToken(own.email,own.password);
+  const unread=await unreadScheduleChanges(token);
+  expect(unread.items).toHaveLength(1);
+  await page.getByRole("button",{name:"Refresh schedule",exact:true}).click();
+  const notice=page.getByRole("region",{name:"Schedule changes"});
+  await expect(notice.getByText("This previous assignment was cancelled and released.")).toBeVisible();
+  await expect(page.getByText(own.clientName)).toHaveCount(0);
+  await context.setOffline(true);
+  await expect(notice.getByRole("button",{name:"Acknowledge notice"})).toBeDisabled();
+  await context.setOffline(false);
+  await expect(notice.getByRole("button",{name:"Acknowledge notice"})).toBeEnabled();
+  await page.screenshot({path:"test-results/schedule-change-notice.png",fullPage:true});
+  await notice.getByRole("button",{name:"Acknowledge notice"}).click();
+  await expect.poll(async()=> (await unreadScheduleChanges(token)).items.length).toBe(0);
+  await expect(notice.getByText("This previous assignment was cancelled and released.")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("heading",{name:/today/i})).toBeVisible();
+  await expect(page.getByText("This previous assignment was cancelled and released.")).toHaveCount(0);
 });

@@ -339,6 +339,10 @@ async def test_reviewed_replacement_preserves_visit_and_invalidates_old_confirma
     assert receipt["changes"][0]["replacement_visit_id"] is None
     retry = await client.post(apply_url, headers=headers, json=body)
     assert retry.json() == receipt
+    notices = await client.get("/v1/my-schedule-changes", headers=tenant_a.headers(Role.caregiver))
+    assert notices.status_code == 200, notices.text
+    assert len(notices.json()["items"]) == 1
+    assert notices.json()["items"][0]["kind"] == "assignment_replaced"
     async with tenant_session(tenant_a.agency_id) as session:
         visit = await session.get(ScheduledVisit, visit_id)
         assert visit is not None
@@ -492,6 +496,30 @@ async def test_assigned_move_releases_assignment_and_preserves_disputed_evidence
     assert submitted.status_code == 202, submitted.text
     duplicate = await client.post(old_url + "/offline-evidence", headers=caregiver, json=evidence)
     assert duplicate.json() == submitted.json()
+    notices_url = "/v1/my-schedule-changes"
+    inbox = await client.get(notices_url, headers=caregiver)
+    assert inbox.status_code == 200, inbox.text
+    assert len(inbox.json()["items"]) == 1
+    notice = inbox.json()["items"][0]
+    assert notice["kind"] == "assignment_released"
+    assert datetime.fromisoformat(notice["scheduled_start"]) == original_start
+    assert set(notice) == {"notice_id", "kind", "scheduled_start", "scheduled_end", "issued_at"}
+    assert not inbox.json()["more"]
+    assert (await client.get(notices_url, headers=headers)).status_code == 403
+    foreign_headers = tenant_b.headers(Role.caregiver)
+    foreign = await client.get(notices_url, headers=foreign_headers)
+    assert foreign.json() == {"items": [], "more": False}
+    ack_url = notices_url + "/" + notice["notice_id"] + "/acknowledge"
+    assert (await client.post(ack_url, headers=foreign_headers)).status_code == 404
+    assert (await client.post(ack_url, headers=headers)).status_code == 403
+    first_ack, second_ack = await asyncio.gather(
+        client.post(ack_url, headers=caregiver),
+        client.post(ack_url, headers=caregiver),
+    )
+    assert first_ack.status_code == second_ack.status_code == 200, first_ack.text
+    assert first_ack.json() == second_ack.json()
+    empty = await client.get(notices_url, headers=caregiver)
+    assert empty.json() == {"items": [], "more": False}
     async with tenant_session(tenant_a.agency_id) as session:
         old = await session.get(ScheduledVisit, visit_id)
         new = await session.get(ScheduledVisit, replacement_id)
