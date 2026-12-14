@@ -167,7 +167,10 @@ async def _snapshot(
     targets: list[tuple[uuid.UUID, datetime, datetime]] = []
     for edit in payload["edits"]:
         visit = visits[uuid.UUID(edit["visit_id"])]
-        blocker = _blocked(visit, evv, now)
+        releasing = edit.get("expected_caregiver_id") is not None
+        blocker = _replacement_blocked(visit, evv, now) if releasing else _blocked(visit, evv, now)
+        if releasing and str(visit.caregiver_id) != edit["expected_caregiver_id"]:
+            blocker = blocker or "assignment_changed"
         raw = edit["replacement_start"]
         try:
             start = datetime.fromisoformat(raw).astimezone(UTC) if raw else None
@@ -204,6 +207,10 @@ async def _snapshot(
                 **_row(visit),
                 "replacement_start": start.isoformat() if start else None,
                 "replacement_end": end.isoformat() if end else None,
+                "assignment_released": releasing,
+                "assignment_epoch": (
+                    await assignment_epoch.current_epoch(session, visit) if releasing else None
+                ),
                 "blocked": blocker,
             }
         )
@@ -501,6 +508,12 @@ async def apply(
                 }
             )
             continue
+        prior_status = visit.status.value
+        released_id = str(visit.caregiver_id) if item.get("assignment_released") else None
+        if released_id:
+            # Clearing the assignment prevents stale offline actions against the
+            # cancelled identity. The old caregiver remains in the immutable receipt.
+            visit.caregiver_id = None
         visit.status = VisitStatus.cancelled
         replacement_id = None
         if item["replacement_start"]:
@@ -528,14 +541,21 @@ async def apply(
             action=AuditAction.visit_cancelled,
             entity_type="scheduled_visit",
             entity_id=visit.id,
-            before_state={"status": "open"},
+            before_state={"status": prior_status, "caregiver_id": released_id},
             after_state={
                 "status": "cancelled",
                 "replacement_visit_id": replacement_id,
+                "caregiver_id": None,
                 "rationale": payload["rationale"],
             },
         )
-        replacements.append({"visit_id": str(visit.id), "replacement_visit_id": replacement_id})
+        replacements.append(
+            {
+                "visit_id": str(visit.id),
+                "replacement_visit_id": replacement_id,
+                "released_caregiver_id": released_id,
+            }
+        )
     last = (
         await session.execute(
             select(AuditLog)

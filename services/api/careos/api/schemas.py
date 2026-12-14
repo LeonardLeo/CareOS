@@ -376,8 +376,8 @@ class RotaEditItem(BaseModel):
                 or self.expected_caregiver_id == self.replacement_caregiver_id
             ):
                 raise ValueError("Replacement requires a distinct current and new caregiver")
-        elif self.expected_caregiver_id is not None:
-            raise ValueError("Current caregiver is only accepted for caregiver replacement")
+        elif self.expected_caregiver_id is not None and self.replacement_start is None:
+            raise ValueError("Releasing an assignment requires a new visit time")
         return self
 
 
@@ -390,10 +390,17 @@ class RotaEditRequest(BaseModel):
     def unique_visits(self) -> RotaEditRequest:
         if len({item.visit_id for item in self.edits}) != len(self.edits):
             raise ValueError("Select each visit only once")
-        kinds = {item.replacement_caregiver_id is not None for item in self.edits}
+        kinds = {
+            "replace"
+            if item.replacement_caregiver_id is not None
+            else "release_move"
+            if item.expected_caregiver_id is not None
+            else "unassigned"
+            for item in self.edits
+        }
         if len(kinds) != 1:
-            raise ValueError("Review caregiver replacements separately from cancellations or moves")
-        if True in kinds and len(self.rationale) > 500:
+            raise ValueError("Review each kind of rota edit in a separate batch")
+        if "replace" in kinds and len(self.rationale) > 500:
             raise ValueError("Caregiver replacement reason cannot exceed 500 characters")
         self.edits.sort(key=lambda item: item.visit_id)
         return self
@@ -404,14 +411,27 @@ class RotaEditApply(RotaEditRequest):
     snapshot_token: str = Field(pattern=r"^[a-f0-9]{64}$")
     acknowledge_cancellation: Literal[True] | None = None
     acknowledge_replacement: Literal[True] | None = None
+    acknowledge_assignment_release: Literal[True] | None = None
 
     @model_validator(mode="after")
     def acknowledge_operation(self) -> RotaEditApply:
-        if self.edits[0].replacement_caregiver_id is not None:
-            if self.acknowledge_replacement is not True or self.acknowledge_cancellation:
-                raise ValueError("Acknowledge caregiver replacement and new confirmation")
-        elif self.acknowledge_cancellation is not True or self.acknowledge_replacement:
-            raise ValueError("Acknowledge cancellation and replacement visit creation")
+        first = self.edits[0]
+        required = (
+            "acknowledge_replacement"
+            if first.replacement_caregiver_id is not None
+            else "acknowledge_assignment_release"
+            if first.expected_caregiver_id is not None
+            else "acknowledge_cancellation"
+        )
+        acknowledgements = {
+            "acknowledge_replacement": self.acknowledge_replacement,
+            "acknowledge_assignment_release": self.acknowledge_assignment_release,
+            "acknowledge_cancellation": self.acknowledge_cancellation,
+        }
+        if acknowledgements[required] is not True or sum(
+            value is True for value in acknowledgements.values()
+        ) != 1:
+            raise ValueError("Explicitly acknowledge the selected rota operation")
         return self
 
 
@@ -436,6 +456,7 @@ class RotaEditPreviewItem(RotaEditCandidate):
     replacement_end: AwareDatetime | None
     replacement_caregiver_id: uuid.UUID | None = None
     assignment_epoch: int | None = None
+    assignment_released: bool = False
 
 
 class RotaEditPreview(BaseModel):
@@ -449,6 +470,7 @@ class RotaEditChange(BaseModel):
     visit_id: uuid.UUID
     replacement_visit_id: uuid.UUID | None
     replacement_caregiver_id: uuid.UUID | None = None
+    released_caregiver_id: uuid.UUID | None = None
 
 
 class RotaEditReceipt(BaseModel):

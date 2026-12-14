@@ -820,7 +820,7 @@ export interface RotaEditRequest {
 export interface RotaEditPreview {
   snapshot_token: string;
   timezone: string;
-  items: (RotaEditCandidate & {replacement_start:string|null;replacement_end:string|null;replacement_caregiver_id:string|null;assignment_epoch:number|null})[];
+  items: (RotaEditCandidate & {replacement_start:string|null;replacement_end:string|null;replacement_caregiver_id:string|null;assignment_epoch:number|null;assignment_released:boolean})[];
   can_apply: boolean;
 }
 export interface RotaEditReceipt {
@@ -829,7 +829,7 @@ export interface RotaEditReceipt {
   actor_user_id: string;
   request: RotaEditRequest;
   snapshot: RotaEditPreview;
-  changes: {visit_id:string;replacement_visit_id:string|null;replacement_caregiver_id:string|null}[];
+  changes: {visit_id:string;replacement_visit_id:string|null;replacement_caregiver_id:string|null;released_caregiver_id:string|null}[];
 }
 export interface RotaEditHistory {
   items: {batch_id:string;sequence:number;recorded_at:string;count:number}[];

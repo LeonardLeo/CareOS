@@ -4,9 +4,9 @@ import { useRef, useState } from "react";
 import type { RotaEditCandidate, RotaEditPreview, RotaEditReceipt, RotaEditRequest } from "@/lib/api";
 import { Card, ErrorNote, InfoNote } from "./ui";
 
-export function RotaEditWorkspace({plan,items,zone,locale,canWrite,receiptUrl,replacementMode,caregivers}:{
+export function RotaEditWorkspace({plan,items,zone,locale,canWrite,receiptUrl,replacementMode,releaseMode,caregivers}:{
   plan:string;items:RotaEditCandidate[];zone:string;locale:string;canWrite:boolean;receiptUrl:string;
-  replacementMode:boolean;caregivers:{id:string;legal_name:string}[];
+  replacementMode:boolean;releaseMode:boolean;caregivers:{id:string;legal_name:string}[];
 }) {
   const es=locale==="es";
   const tr=(en:string,sp:string)=>es?sp:en;
@@ -43,13 +43,13 @@ export function RotaEditWorkspace({plan,items,zone,locale,canWrite,receiptUrl,re
   };
   const blocker=(code:string|null)=>blockerLabels[code??""]??code??tr("Eligible","Elegible");
   const name=(id:string|null)=>caregivers.find(c=>c.id===id)?.legal_name??id??"—";
-  const protection=(item:RotaEditCandidate)=>replacementMode?item.replacement_blocked:item.blocked;
+  const protection=(item:RotaEditCandidate)=>replacementMode||releaseMode?item.replacement_blocked:item.blocked;
   function invalidate(){setPreview(null);setReviewed(null);setAck(false);setError("");}
   function toggle(id:string,checked:boolean){
     invalidate();
     setSelected(old=>{
       const next={...old};
-      if(checked)next[id]={mode:"cancel",minutes:"60",caregiver:""};else delete next[id];
+      if(checked)next[id]={mode:releaseMode?"move":"cancel",minutes:"60",caregiver:""};else delete next[id];
       return next;
     });
   }
@@ -80,8 +80,10 @@ export function RotaEditWorkspace({plan,items,zone,locale,canWrite,receiptUrl,re
         const minutes=Number(edit.minutes);
         if(edit.mode==="move"&&(!Number.isInteger(minutes)||minutes===0||Math.abs(minutes)>44640))
           throw new Error(tr("Use a nonzero whole-minute shift within 31 days.","Use un cambio de minutos enteros distinto de cero dentro de 31 días."));
+        if(releaseMode&&!item.caregiver_id)throw new Error(tr("Assignment missing; reload.","Falta la asignación; recargue."));
         return {visit_id:item.visit_id,replacement_start:edit.mode==="cancel"?null:
-          new Date(Date.parse(item.start)+minutes*60000).toISOString()};
+          new Date(Date.parse(item.start)+minutes*60000).toISOString(),
+          ...(releaseMode?{expected_caregiver_id:item.caregiver_id??undefined}:{})};
       });
       const body={edits,rationale:rationale.trim()};
       const result:RotaEditPreview=await send("preview",body);
@@ -95,7 +97,7 @@ export function RotaEditWorkspace({plan,items,zone,locale,canWrite,receiptUrl,re
     try{
       const result:RotaEditReceipt=await send("apply",{
         ...reviewed,request_reference:reference,snapshot_token:preview.snapshot_token,
-        ...(replacementMode?{acknowledge_replacement:true}:{acknowledge_cancellation:true}),
+        ...(replacementMode?{acknowledge_replacement:true}:releaseMode?{acknowledge_assignment_release:true}:{acknowledge_cancellation:true}),
       });
       setReceipt(result);
     }catch(e){setError(e instanceof Error?e.message:tr("Apply failed","No se aplicaron los cambios"));}
@@ -103,7 +105,7 @@ export function RotaEditWorkspace({plan,items,zone,locale,canWrite,receiptUrl,re
   }
   return <>
     {!preview&&!receipt&&<Card title={tr("Select visits to edit","Seleccione las visitas a editar")}>
-      <p className="small muted">{replacementMode?tr("Replace caregivers on future assigned visits. Times remain unchanged, and the new caregiver must confirm. Confirmed availability and compliance checks are required.","Reemplace cuidadores en visitas futuras asignadas. Las horas no cambian y el nuevo cuidador debe confirmar. Se requieren disponibilidad confirmada y controles de cumplimiento."):tr("Only future unassigned visits may be changed. Moving a visit cancels the original and creates an unassigned replacement of the same duration. Offsets are elapsed minutes, not wall-clock arithmetic.","Solo se pueden cambiar visitas futuras sin asignar. Mover una visita cancela la original y crea otra sin asignar de igual duración. Los cambios son minutos transcurridos, no horas locales.")}</p>
+      <p className="small muted">{releaseMode?tr("Move future assigned visits by cancelling their original occurrence and releasing the caregiver. The new visit is unassigned and requires fresh assignment and confirmation.","Mueva visitas futuras asignadas cancelando la original y liberando al cuidador. La nueva visita queda sin asignar y requiere nueva asignación y confirmación."):replacementMode?tr("Replace caregivers on future assigned visits. Times remain unchanged, and the new caregiver must confirm. Confirmed availability and compliance checks are required.","Reemplace cuidadores en visitas futuras asignadas. Las horas no cambian y el nuevo cuidador debe confirmar. Se requieren disponibilidad confirmada y controles de cumplimiento."):tr("Only future unassigned visits may be changed. Moving a visit cancels the original and creates an unassigned replacement of the same duration. Offsets are elapsed minutes, not wall-clock arithmetic.","Solo se pueden cambiar visitas futuras sin asignar. Mover una visita cancela la original y crea otra sin asignar de igual duración. Los cambios son minutos transcurridos, no horas locales.")}</p>
       {!items.length&&<InfoNote title={tr("No persisted visits in this window.","No hay visitas guardadas en este período.")}/>}
       <fieldset disabled={locked||!canWrite} style={{border:0,padding:0,margin:0,minWidth:0}} className="stack">
         {items.map(item=>{
@@ -113,7 +115,7 @@ export function RotaEditWorkspace({plan,items,zone,locale,canWrite,receiptUrl,re
               <input type="checkbox" checked={!!edit} disabled={!!protection(item)||(!edit&&count>=50)} onChange={e=>toggle(item.visit_id,e.target.checked)}/>
               <span>{show(item.start)} – {show(item.end)}</span>
             </label>
-            {replacementMode&&<p>{tr("Current caregiver","Cuidador actual")}: {name(item.caregiver_id)}</p>}
+            {(replacementMode||releaseMode)&&<p>{tr("Current caregiver","Cuidador actual")}: {name(item.caregiver_id)}</p>}
             <p className="small muted">{blocker(protection(item))}</p>
             {edit&&replacementMode&&<div>
               <label className="field__label" htmlFor={"replacement-"+item.visit_id}>{tr("New caregiver","Nuevo cuidador")}</label>
@@ -123,10 +125,10 @@ export function RotaEditWorkspace({plan,items,zone,locale,canWrite,receiptUrl,re
               </select>
             </div>}
             {edit&&!replacementMode&&<div className="rota-fields">
-              <div><label className="field__label" htmlFor={"edit-"+item.visit_id}>{tr("Action","Acción")}</label>
+              {!releaseMode&&<div><label className="field__label" htmlFor={"edit-"+item.visit_id}>{tr("Action","Acción")}</label>
                 <select className="field__input" id={"edit-"+item.visit_id} value={edit.mode} onChange={e=>update(item.visit_id,{...edit,mode:e.target.value==="move"?"move":"cancel"})}>
                   <option value="cancel">{tr("Cancel","Cancelar")}</option><option value="move">{tr("Move","Mover")}</option>
-                </select></div>
+                </select></div>}
               {edit.mode==="move"&&<div><label className="field__label" htmlFor={"shift-"+item.visit_id}>{tr("Shift by minutes (+ later, − earlier)","Cambio en minutos (+ después, − antes)")}</label>
                 <input className="field__input" id={"shift-"+item.visit_id} type="number" min="-44640" max="44640" step="1" value={edit.minutes} onChange={e=>update(item.visit_id,{...edit,minutes:e.target.value})}/></div>}
             </div>}
@@ -149,10 +151,11 @@ export function RotaEditWorkspace({plan,items,zone,locale,canWrite,receiptUrl,re
       {preview.items.map(item=><div className="suggestion" key={item.visit_id}>
         <p>{show(item.start)} – {show(item.end)}</p>
         <strong>{item.replacement_caregiver_id?name(item.caregiver_id)+" → "+name(item.replacement_caregiver_id):item.replacement_start&&item.replacement_end?show(item.replacement_start)+" – "+show(item.replacement_end):tr("Cancel without replacement","Cancelar sin reemplazo")}</strong>
+        {item.assignment_released&&<p>{tr("Assignment released","Asignación liberada")}: {name(item.caregiver_id)} · {tr("New visit unassigned","Nueva visita sin asignar")}</p>}
         <p className="small muted">{blocker(item.blocked)}</p>
       </div>)}
       {!preview.can_apply?<InfoNote title={tr("Resolve every blocked row before applying.","Resuelva todas las filas bloqueadas antes de aplicar.")}/>:<>
-        <label className="handover-confirmation"><input type="checkbox" checked={ack} disabled={busy} onChange={e=>setAck(e.target.checked)}/><span>{replacementMode?tr("I reviewed all changes. New caregivers must confirm; visit times are unchanged.","Revisé todos los cambios. Los nuevos cuidadores deben confirmar; las horas no cambian."):tr("I reviewed all changes. Originals will be cancelled and any replacements will be unassigned.","Revisé todos los cambios. Las originales se cancelarán y los reemplazos quedarán sin asignar.")}</span></label>
+        <label className="handover-confirmation"><input type="checkbox" checked={ack} disabled={busy} onChange={e=>setAck(e.target.checked)}/><span>{releaseMode?tr("I reviewed all changes. Original assignments will be released and new visits require fresh assignment.","Revisé todos los cambios. Se liberarán las asignaciones originales y las nuevas visitas requieren nueva asignación."):replacementMode?tr("I reviewed all changes. New caregivers must confirm; visit times are unchanged.","Revisé todos los cambios. Los nuevos cuidadores deben confirmar; las horas no cambian."):tr("I reviewed all changes. Originals will be cancelled and any replacements will be unassigned.","Revisé todos los cambios. Las originales se cancelarán y los reemplazos quedarán sin asignar.")}</span></label>
         <button type="button" className="button" disabled={!ack||busy} onClick={apply}>{tr("Apply reviewed edits","Aplicar cambios revisados")}</button>
       </>}
     </Card>}

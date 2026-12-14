@@ -801,6 +801,8 @@ async def clock_in(
     await require_current_epoch(
         session, visit=visit, principal=principal, captured_epoch=assignment_epoch
     )
+    if visit.status is VisitStatus.cancelled:
+        raise ConflictError("Cancelled visit; preserve offline evidence for office review")
     if visit.caregiver_id is None:
         raise ConflictError("Cannot clock in to a visit with no assigned caregiver")
 

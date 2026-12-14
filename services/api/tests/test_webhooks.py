@@ -908,9 +908,7 @@ async def test_removing_event_subscription_stops_previously_queued_delivery(
         assert delivery.status is DeliveryStatus.abandoned
 
 
-async def test_reviewed_status_update_detects_stale_state(
-    client, tenant_a: TenantFixture
-) -> None:
+async def test_reviewed_status_update_detects_stale_state(client, tenant_a: TenantFixture) -> None:
     created = await _subscribe(client, tenant_a)
     url = f"/v1/webhooks/{created['id']}"
     headers = tenant_a.headers()
