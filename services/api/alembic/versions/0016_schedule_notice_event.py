@@ -1,7 +1,7 @@
 """Add the opt-in schedule notice gateway event.
 
-Revision ID: 0015_schedule_notice_event
-Revises: 0014_caregiver_availability
+Revision ID: 0016_schedule_notice_event
+Revises: 0015_recovery_evidence
 
 PostgreSQL permits adding an enum label without rewriting existing records.
 Downgrade retains the inert label; older code must not see rows using it.
@@ -10,8 +10,8 @@ Downgrade retains the inert label; older code must not see rows using it.
 from alembic import op
 from sqlalchemy import text
 
-revision = "0015_schedule_notice_event"
-down_revision = "0014_caregiver_availability"
+revision = "0016_schedule_notice_event"
+down_revision = "0015_recovery_evidence"
 branch_labels = None
 depends_on = None
 
