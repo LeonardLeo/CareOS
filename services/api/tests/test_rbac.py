@@ -49,6 +49,7 @@ EXPECTED_ACCESS: dict[str, list[str]] = {
         "owner_admin",
         "scheduler",
     ],
+    "POST /v1/caregivers/{caregiver_id}/schedule-changes/backfill": ["owner_admin"],
     "GET /v1/caregivers/{caregiver_id}/schedule-changes": [
         "auditor",
         "clinical_supervisor",

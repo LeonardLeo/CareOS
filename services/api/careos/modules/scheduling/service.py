@@ -753,7 +753,7 @@ async def assign_caregiver(
     visit.status = VisitStatus.assigned
     await session.flush()
 
-    await record_audit(
+    assignment_audit = await record_audit(
         session,
         principal=principal,
         agency_id=visit.agency_id,
@@ -780,6 +780,7 @@ async def assign_caregiver(
             start=visit.scheduled_start,
             end=visit.scheduled_end,
             kind="assignment_replaced",
+            source_audit_id=assignment_audit.id,
         )
     return visit
 

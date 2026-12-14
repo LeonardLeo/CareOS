@@ -119,6 +119,27 @@ async def caregiver_schedule_changes(
     return schemas.ScheduleChangeHistoryPage.model_validate(result)
 
 
+@router.post(
+    "/caregivers/{caregiver_id}/schedule-changes/backfill",
+    response_model=schemas.ScheduleChangeBackfillResult,
+)
+async def backfill_schedule_changes(
+    caregiver_id: uuid.UUID,
+    payload: schemas.ScheduleChangeBackfillRequest,
+    principal: Principal = Depends(requires(Role.owner_admin)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.ScheduleChangeBackfillResult:
+    result = await schedule_notices.backfill(
+        session,
+        principal,
+        caregiver_id,
+        start=payload.start,
+        end=payload.end,
+        expected_token=payload.expected_token,
+    )
+    return schemas.ScheduleChangeBackfillResult.model_validate(result)
+
+
 async def _lock_caregiver(session: AsyncSession, caregiver_id: uuid.UUID) -> Caregiver:
     caregiver = (
         await session.execute(

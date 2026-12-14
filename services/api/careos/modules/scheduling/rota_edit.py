@@ -534,7 +534,7 @@ async def apply(
             session.add(replacement)
             await session.flush()
             replacement_id = str(replacement.id)
-        await record_audit(
+        cancellation_audit = await record_audit(
             session,
             principal=principal,
             agency_id=principal.agency_id,
@@ -558,6 +558,7 @@ async def apply(
                 start=visit.scheduled_start,
                 end=visit.scheduled_end,
                 kind="assignment_released",
+                source_audit_id=cancellation_audit.id,
             )
         replacements.append(
             {

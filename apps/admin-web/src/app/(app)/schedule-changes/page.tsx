@@ -8,7 +8,7 @@ export const dynamic="force-dynamic";
 interface Notice {
   notice_id:string;visit_id:string;kind:"assignment_replaced"|"assignment_released";
   scheduled_start:string;scheduled_end:string;issued_at:string;
-  receipt_id:string|null;acknowledged_at:string|null;
+  receipt_id:string|null;acknowledged_at:string|null;historical_only:boolean;original_change_at:string|null;
 }
 export default async function ScheduleChangePage({searchParams}:{
   searchParams:Promise<{caregiver?:string;filter?:string;before_at?:string;before_id?:string}>;
@@ -46,10 +46,11 @@ export default async function ScheduleChangePage({searchParams}:{
         </div>
         {!page.items.length&&<EmptyState title={tr("No notices match this filter","No hay avisos para este filtro")}/>}
         {page.items.map(row=><div className="suggestion" key={row.notice_id} data-schedule-notice={row.notice_id}>
-          <p><SeverityBadge severity={row.acknowledged_at?"neutral":"warning"}>{row.acknowledged_at?tr("Acknowledged","Lectura confirmada"):tr("Not acknowledged","Lectura pendiente")}</SeverityBadge></p>
+          <p><SeverityBadge severity={row.acknowledged_at||row.historical_only?"neutral":"warning"}>{row.historical_only?tr("Reconstructed history","Historial reconstruido"):row.acknowledged_at?tr("Acknowledged","Lectura confirmada"):tr("Not acknowledged","Lectura pendiente")}</SeverityBadge></p>
           <strong>{row.kind==="assignment_replaced"?tr("Caregiver replaced","Cuidador reemplazado"):tr("Assignment released","Asignación liberada")}</strong>
           <p>{date(row.scheduled_start)} – {date(row.scheduled_end)}</p>
-          <p className="small">{tr("Issued","Emitido")}: {date(row.issued_at)}</p>
+          <p className="small">{row.historical_only?tr("Reconstructed","Reconstruido"):tr("Issued","Emitido")}: {date(row.issued_at)}</p>
+          {row.original_change_at&&<p className="small">{tr("Original change","Cambio original")}: {date(row.original_change_at)}</p>}
           {row.acknowledged_at&&<p className="small">{tr("Acknowledged","Lectura confirmada")}: {date(row.acknowledged_at)}</p>}
           <p className="small muted" style={{overflowWrap:"anywhere"}}>{tr("Original visit reference","Referencia original de visita")}: {row.visit_id}</p>
           {row.receipt_id&&<p className="small muted" style={{overflowWrap:"anywhere"}}>{tr("Receipt","Comprobante")}: {row.receipt_id}</p>}

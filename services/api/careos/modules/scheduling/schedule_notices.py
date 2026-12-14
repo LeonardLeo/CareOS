@@ -6,7 +6,7 @@ that a new assignment, care delivery or EVV record was accepted.
 """
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from sqlalchemy import and_, or_, select
@@ -14,11 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from careos.core.audit import AuditAction, record_audit
-from careos.core.errors import NotFoundError, PermissionDeniedError, ValidationError
+from careos.core.errors import ConflictError, NotFoundError, PermissionDeniedError, ValidationError
+from careos.core.idempotency import hash_request
 from careos.core.security import Principal
 from careos.modules.agency.models import Role
 from careos.modules.audit.models import AuditLog
 from careos.modules.credentialing.models import Caregiver
+from careos.modules.scheduling.models import ScheduledVisit
 
 ISSUED = AuditAction.caregiver_schedule_change_issued
 ACKNOWLEDGED = AuditAction.caregiver_schedule_change_acknowledged
@@ -36,6 +38,7 @@ async def issue(
     start: datetime,
     end: datetime,
     kind: Literal["assignment_replaced", "assignment_released"],
+    source_audit_id: uuid.UUID,
 ) -> None:
     await record_audit(
         session,
@@ -49,6 +52,7 @@ async def issue(
             "kind": kind,
             "scheduled_start": start.isoformat(),
             "scheduled_end": end.isoformat(),
+            "source_audit_id": str(source_audit_id),
         },
     )
 
@@ -82,6 +86,7 @@ async def list_unread(session: AsyncSession, principal: Principal) -> dict[str, 
                     AuditLog.entity_id == recipient,
                     AuditLog.action == ISSUED.value,
                     ~acknowledged,
+                    AuditLog.after_state["historical_only"].as_boolean().is_not(True),
                 )
                 .order_by(AuditLog.occurred_at, AuditLog.id)
                 .limit(PAGE_SIZE + 1)
@@ -125,6 +130,7 @@ async def acknowledge(
                 AuditLog.entity_id == recipient,
                 AuditLog.action == ISSUED.value,
                 AuditLog.id == notice_id,
+                AuditLog.after_state["historical_only"].as_boolean().is_not(True),
             )
         )
     ).scalar_one_or_none()
@@ -200,7 +206,9 @@ async def history(
         )
     )
     if unread_only:
-        query = query.where(ack.id.is_(None))
+        query = query.where(
+            ack.id.is_(None), AuditLog.after_state["historical_only"].as_boolean().is_not(True)
+        )
     if before_at is not None and before_id is not None:
         query = query.where(
             or_(
@@ -231,10 +239,153 @@ async def history(
                 "scheduled_start": (row.after_state or {})["scheduled_start"],
                 "scheduled_end": (row.after_state or {})["scheduled_end"],
                 "issued_at": row.occurred_at,
+                "historical_only": (row.after_state or {}).get("historical_only", False),
+                "original_change_at": (row.after_state or {}).get("original_change_at"),
                 "receipt_id": str(receipt.id) if receipt else None,
                 "acknowledged_at": receipt.occurred_at if receipt else None,
             }
             for row, receipt in rows[:PAGE_SIZE]
         ],
         "more": len(rows) > PAGE_SIZE,
+    }
+
+
+async def backfill(
+    session: AsyncSession,
+    principal: Principal,
+    caregiver_id: uuid.UUID,
+    *,
+    start: datetime,
+    end: datetime,
+    expected_token: str | None = None,
+) -> dict[str, Any]:
+    """Review a bounded historical interval; reconstruct records, never send old alerts."""
+    if principal.role is not Role.owner_admin:
+        raise PermissionDeniedError("Only an owner may reconstruct notice history")
+    if start.utcoffset() is None or end.utcoffset() is None:
+        raise ValidationError("Use offset-bearing timestamps")
+    if not start < end <= datetime.now(UTC) or end - start > timedelta(days=31):
+        raise ValidationError("Choose a completed interval of at most 31 days")
+    caregiver = await session.get(
+        Caregiver, caregiver_id, with_for_update=expected_token is not None
+    )
+    if caregiver is None or caregiver.agency_id != principal.agency_id:
+        raise NotFoundError("Caregiver not found")
+    source = AuditLog
+    rows = (
+        await session.execute(
+            select(source, ScheduledVisit)
+            .outerjoin(
+                ScheduledVisit,
+                and_(
+                    ScheduledVisit.id == source.entity_id,
+                    ScheduledVisit.agency_id == source.agency_id,
+                ),
+            )
+            .where(
+                source.agency_id == principal.agency_id,
+                source.entity_type == "scheduled_visit",
+                source.before_state["caregiver_id"].as_string() == str(caregiver_id),
+                source.before_state["status"].as_string().in_(["assigned", "confirmed"]),
+                source.occurred_at >= start,
+                source.occurred_at < end,
+                or_(
+                    and_(
+                        source.action == AuditAction.visit_assigned.value,
+                        source.after_state["caregiver_id"].as_string().is_not(None),
+                        source.after_state["caregiver_id"].as_string() != str(caregiver_id),
+                    ),
+                    and_(
+                        source.action == AuditAction.visit_cancelled.value,
+                        source.after_state["replacement_visit_id"].as_string().is_not(None),
+                        source.after_state["caregiver_id"].as_string().is_(None),
+                    ),
+                ),
+            )
+            .order_by(source.occurred_at, source.id)
+            .limit(501)
+        )
+    ).all()
+    if len(rows) > 500:
+        raise ValidationError("More than 500 source changes; choose a shorter interval")
+    existing = (
+        (
+            await session.execute(
+                select(AuditLog).where(
+                    AuditLog.agency_id == principal.agency_id,
+                    AuditLog.entity_type == ENTITY,
+                    AuditLog.entity_id == caregiver_id,
+                    AuditLog.action == ISSUED.value,
+                    or_(
+                        and_(AuditLog.occurred_at >= start, AuditLog.occurred_at < end),
+                        AuditLog.after_state["source_audit_id"].as_string().in_(
+                            [str(row.id) for row, _ in rows]
+                        ),
+                    ),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    linked = {(row.after_state or {}).get("source_audit_id") for row in existing}
+    # Older live notices had no source ID but were issued in the same transaction.
+    legacy = {
+        (
+            (row.after_state or {}).get("visit_id"),
+            (row.after_state or {}).get("kind"),
+            row.occurred_at,
+        )
+        for row in existing
+        if not (row.after_state or {}).get("source_audit_id")
+    }
+    candidates: list[dict[str, Any]] = []
+    skipped = 0
+    for row, visit in rows:
+        kind = (
+            "assignment_replaced"
+            if row.action == AuditAction.visit_assigned.value
+            else "assignment_released"
+        )
+        if str(row.id) in linked or (str(row.entity_id), kind, row.occurred_at) in legacy:
+            continue
+        if (
+            visit is None
+            or visit.scheduled_start <= row.occurred_at
+            or visit.scheduled_end <= visit.scheduled_start
+        ):
+            skipped += 1
+            continue
+        candidates.append(
+            {
+                "source_audit_id": str(row.id),
+                "visit_id": str(visit.id),
+                "kind": kind,
+                "original_change_at": row.occurred_at.isoformat(),
+                "scheduled_start": visit.scheduled_start.isoformat(),
+                "scheduled_end": visit.scheduled_end.isoformat(),
+                "historical_only": True,
+            }
+        )
+    token = hash_request(
+        {"caregiver_id": str(caregiver_id), "start": start, "end": end, "items": candidates}
+    )
+    if expected_token is not None:
+        if expected_token != token:
+            raise ConflictError("Historical reconstruction changed; review again")
+        for item in candidates:
+            await record_audit(
+                session,
+                principal=principal,
+                agency_id=principal.agency_id,
+                action=ISSUED,
+                entity_type=ENTITY,
+                entity_id=caregiver_id,
+                after_state=item,
+            )
+    return {
+        "items": candidates,
+        "snapshot_token": token,
+        "unverifiable": skipped,
+        "created": len(candidates) if expected_token is not None else 0,
     }

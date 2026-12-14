@@ -570,6 +570,8 @@ class ScheduleChangeReceipt(BaseModel):
 
 
 class ScheduleChangeHistoryItem(ScheduleChangeNotice):
+    historical_only: bool = False
+    original_change_at: AwareDatetime | None = None
     visit_id: uuid.UUID
     receipt_id: uuid.UUID | None
     acknowledged_at: AwareDatetime | None
@@ -578,6 +580,30 @@ class ScheduleChangeHistoryItem(ScheduleChangeNotice):
 class ScheduleChangeHistoryPage(BaseModel):
     items: list[ScheduleChangeHistoryItem]
     more: bool
+
+
+class ScheduleChangeBackfillRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    start: AwareDatetime
+    end: AwareDatetime
+    expected_token: str | None = Field(default=None, min_length=64, max_length=64)
+
+
+class ScheduleChangeBackfillItem(BaseModel):
+    source_audit_id: uuid.UUID
+    visit_id: uuid.UUID
+    kind: Literal["assignment_replaced", "assignment_released"]
+    original_change_at: AwareDatetime
+    scheduled_start: AwareDatetime
+    scheduled_end: AwareDatetime
+    historical_only: Literal[True]
+
+
+class ScheduleChangeBackfillResult(BaseModel):
+    items: list[ScheduleChangeBackfillItem]
+    snapshot_token: str
+    unverifiable: int
+    created: int
 
 
 class ClockInRequest(BaseModel):
