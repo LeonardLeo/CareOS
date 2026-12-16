@@ -3,6 +3,7 @@
 import asyncio
 import os
 import sys
+import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -552,9 +553,44 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                         "available": True,
                     },
                 ]
+                # Synthetic pre-notice release, outside the rota editing window.
+                # Backdated audit fixture represents an imported historical event.
+                historical_start = rota_start + timedelta(days=10)
+                historical_visit = ScheduledVisit(
+                    agency_id=tenant_a.agency_id,
+                    care_plan_id=rota_plan,
+                    scheduled_start=historical_start,
+                    scheduled_end=historical_start + timedelta(hours=1),
+                    status=VisitStatus.cancelled,
+                    required_tasks=[],
+                )
+                session.add(historical_visit)
+                await session.flush()
+                historical_source = AuditLog(
+                    agency_id=tenant_a.agency_id,
+                    action=AuditAction.visit_cancelled.value,
+                    entity_type="scheduled_visit",
+                    entity_id=historical_visit.id,
+                    occurred_at=datetime.now(UTC) - timedelta(hours=2),
+                    before_state={
+                        "status": "assigned",
+                        "caregiver_id": str(alternative_id),
+                        "scheduled_start": historical_start.isoformat(),
+                        "scheduled_end": (historical_start + timedelta(hours=1)).isoformat(),
+                    },
+                    after_state={
+                        "status": "cancelled",
+                        "caregiver_id": None,
+                        "replacement_visit_id": str(uuid.uuid4()),
+                    },
+                )
+                session.add(historical_source)
+                await session.flush()
+                historical_source_id = str(historical_source.id)
             env["ROTA_EDIT_VISIT"] = str(edited_id)
             env["ROTA_REPLACE_VISIT"] = str(replace_id)
             env["ROTA_REPLACE_CAREGIVER"] = str(alternative_id)
+            env["ROTA_HISTORICAL_SOURCE"] = historical_source_id
             edit_browser = await asyncio.create_subprocess_exec(
                 "node", "scripts/check-rota-edit-browser.mjs", cwd=WEB, env=env
             )
@@ -593,6 +629,27 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                 assert moved_assignment.status == VisitStatus.open
                 assert moved_assignment.caregiver_id is None
                 assert moved_assignment.scheduled_end == rota_start + timedelta(hours=2, minutes=45)
+                reconstructed = (
+                    await session.execute(
+                        select(AuditLog).where(
+                            AuditLog.action
+                            == AuditAction.caregiver_schedule_change_issued.value,
+                            AuditLog.after_state["source_audit_id"].as_string()
+                            == historical_source_id,
+                        )
+                    )
+                ).scalar_one()
+                assert reconstructed.after_state["historical_only"] is True
+                assert reconstructed.after_state["time_basis"] == "source_audit"
+                assert reconstructed.entity_id == alternative_id
+                assert (
+                    await session.execute(
+                        select(WebhookDelivery).where(
+                            WebhookDelivery.payload["notice_id"].as_string()
+                            == str(reconstructed.id)
+                        )
+                    )
+                ).scalar_one_or_none() is None
                 subscription = WebhookSubscription(
                     agency_id=tenant_a.agency_id,
                     url="https://synthetic.example.test/receiver",

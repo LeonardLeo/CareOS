@@ -255,6 +255,8 @@ async def history(
                 "issued_at": row.occurred_at,
                 "historical_only": (row.after_state or {}).get("historical_only", False),
                 "original_change_at": (row.after_state or {}).get("original_change_at"),
+                "source_audit_id": (row.after_state or {}).get("source_audit_id"),
+                "time_basis": (row.after_state or {}).get("time_basis"),
                 "receipt_id": str(receipt.id) if receipt else None,
                 "acknowledged_at": receipt.occurred_at if receipt else None,
             }
@@ -322,26 +324,35 @@ async def backfill(
     ).all()
     if len(rows) > 500:
         raise ValidationError("More than 500 source changes; choose a shorter interval")
+    source_ids = [str(row.id) for row, _ in rows]
+    visit_ids = [str(row.entity_id) for row, _ in rows]
     existing = (
         (
             await session.execute(
-                select(AuditLog).where(
+                select(AuditLog)
+                .where(
                     AuditLog.agency_id == principal.agency_id,
                     AuditLog.entity_type == ENTITY,
                     AuditLog.entity_id == caregiver_id,
                     AuditLog.action == ISSUED.value,
                     or_(
-                        and_(AuditLog.occurred_at >= start, AuditLog.occurred_at < end),
-                        AuditLog.after_state["source_audit_id"]
-                        .as_string()
-                        .in_([str(row.id) for row, _ in rows]),
+                        and_(
+                            AuditLog.occurred_at >= start,
+                            AuditLog.occurred_at < end,
+                            AuditLog.after_state["source_audit_id"].as_string().is_(None),
+                            AuditLog.after_state["visit_id"].as_string().in_(visit_ids),
+                        ),
+                        AuditLog.after_state["source_audit_id"].as_string().in_(source_ids),
                     ),
                 )
+                .limit(1001)
             )
         )
         .scalars()
         .all()
     )
+    if len(existing) > 1000:
+        raise ValidationError("More than 1000 matching notices; choose a shorter interval")
     linked = {(row.after_state or {}).get("source_audit_id") for row in existing}
     # Older live notices had no source ID but were issued in the same transaction.
     legacy = {
@@ -354,7 +365,8 @@ async def backfill(
         if not (row.after_state or {}).get("source_audit_id")
     }
     candidates: list[dict[str, Any]] = []
-    skipped = 0
+    skipped: list[str] = []
+    already_recorded: list[str] = []
     for row, visit in rows:
         kind = (
             "assignment_replaced"
@@ -362,27 +374,53 @@ async def backfill(
             else "assignment_released"
         )
         if str(row.id) in linked or (str(row.entity_id), kind, row.occurred_at) in legacy:
+            already_recorded.append(str(row.id))
             continue
-        if (
-            visit is None
-            or visit.scheduled_start <= row.occurred_at
-            or visit.scheduled_end <= visit.scheduled_start
-        ):
-            skipped += 1
+        before = row.before_state or {}
+        # New events preserve the original time pair in append-only audit data.
+        # Legacy moves retain the cancelled visit identity and its original times.
+        # Do not silently fall back if a partial or malformed explicit snapshot exists.
+        time_basis = "source_audit"
+        try:
+            if "scheduled_start" in before or "scheduled_end" in before:
+                original_start = datetime.fromisoformat(before["scheduled_start"])
+                original_end = datetime.fromisoformat(before["scheduled_end"])
+            elif visit is not None:
+                time_basis = "retained_visit"
+                original_start, original_end = visit.scheduled_start, visit.scheduled_end
+            else:
+                raise ValueError("Missing original times")
+            if (
+                original_start.utcoffset() is None
+                or original_end.utcoffset() is None
+                or original_start <= row.occurred_at
+                or original_end <= original_start
+            ):
+                raise ValueError("Invalid original times")
+        except (KeyError, TypeError, ValueError):
+            skipped.append(str(row.id))
             continue
         candidates.append(
             {
                 "source_audit_id": str(row.id),
-                "visit_id": str(visit.id),
+                "visit_id": str(row.entity_id),
                 "kind": kind,
                 "original_change_at": row.occurred_at.isoformat(),
-                "scheduled_start": visit.scheduled_start.isoformat(),
-                "scheduled_end": visit.scheduled_end.isoformat(),
+                "scheduled_start": original_start.isoformat(),
+                "scheduled_end": original_end.isoformat(),
+                "time_basis": time_basis,
                 "historical_only": True,
             }
         )
     token = hash_request(
-        {"caregiver_id": str(caregiver_id), "start": start, "end": end, "items": candidates}
+        {
+            "caregiver_id": str(caregiver_id),
+            "start": start,
+            "end": end,
+            "items": candidates,
+            "unverifiable_source_ids": skipped,
+            "already_recorded_source_ids": already_recorded,
+        }
     )
     if expected_token is not None:
         if expected_token != token:
@@ -397,9 +435,26 @@ async def backfill(
                 entity_id=caregiver_id,
                 after_state=item,
             )
+    await record_audit(
+        session,
+        principal=principal,
+        agency_id=principal.agency_id,
+        action=AuditAction.caregiver_schedule_change_backfill_reviewed,
+        entity_type="caregiver",
+        entity_id=caregiver_id,
+        after_state={
+            "start": start.isoformat(),
+            "end": end.isoformat(),
+            "snapshot_token": token,
+            "mode": "record" if expected_token is not None else "preview",
+            "eligible": len(candidates),
+            "unverifiable": len(skipped),
+            "already_recorded": len(already_recorded),
+        },
+    )
     return {
         "items": candidates,
         "snapshot_token": token,
-        "unverifiable": skipped,
+        "unverifiable": len(skipped),
         "created": len(candidates) if expected_token is not None else 0,
     }

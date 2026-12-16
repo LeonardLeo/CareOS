@@ -572,6 +572,8 @@ class ScheduleChangeReceipt(BaseModel):
 class ScheduleChangeHistoryItem(ScheduleChangeNotice):
     historical_only: bool = False
     original_change_at: AwareDatetime | None = None
+    source_audit_id: uuid.UUID | None = None
+    time_basis: Literal["source_audit", "retained_visit"] | None = None
     visit_id: uuid.UUID
     receipt_id: uuid.UUID | None
     acknowledged_at: AwareDatetime | None
@@ -597,6 +599,7 @@ class ScheduleChangeBackfillItem(BaseModel):
     scheduled_start: AwareDatetime
     scheduled_end: AwareDatetime
     historical_only: Literal[True]
+    time_basis: Literal["source_audit", "retained_visit"]
 
 
 class ScheduleChangeBackfillResult(BaseModel):

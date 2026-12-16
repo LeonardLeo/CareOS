@@ -872,3 +872,30 @@ The staff register includes an owner-only reconstruction panel: UTC interval,
 review of original source references and counts, explicit history-only
 acknowledgment, and reviewed application. Staff cannot send or acknowledge
 old records. A stale or uncertain apply response requires a fresh preview.
+
+## Historical reconstruction integrity review (16 December 2026)
+
+Verified predecessor 8241b89: run 49228695835 passed 687 backend tests,
+ten technical CI jobs and the real workforce browser (37.89 seconds).
+The migration upgrade/downgrade/upgrade and model check passed; independent
+destructive-migration sign-off alone failed. Artifact 16723378784 contains
+86 files. The mobile live register and empty reconstruction preview were
+visually inspected at 390px; no horizontal overflow was visible.
+
+Candidate hardening:
+- New assignment/release source audits preserve the original time pair.
+  Historical review explicitly prefers this immutable snapshot, labels
+  legacy retained-visit times separately, and refuses partial/invalid times.
+  Existing reconstructed records without provenance display an unknown source.
+- All source dispositions are bound to the reviewed token, including skipped
+  and already-recorded sources. Matching existing history is bounded; owners'
+  previews and recording operations leave a metadata-only PHI-read audit.
+- Positive browser journey covers explicit confirmation, reconstructed
+  history, replay, unread exclusion and source linkage. Database tests
+  exercise a changed unverifiable set, legacy transaction-time matching,
+  snapshot precedence and both populated gateway downgrade refusal paths.
+
+These changes are candidates until current CI and screenshots are verified.
+Retained-visit times are not independently authenticated historical
+snapshots. No real historical data, external delivery, operational
+deployment or independent approval is implied.

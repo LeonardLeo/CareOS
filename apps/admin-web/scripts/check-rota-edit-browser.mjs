@@ -86,8 +86,25 @@ try{
   await page.getByLabel("Interval start (UTC)",{exact:true}).fill(earlier.toISOString().slice(0,16));
   await page.getByLabel("Interval end (UTC, exclusive)",{exact:true}).fill(now.toISOString().slice(0,16));
   await page.getByRole("button",{name:"Preview missing history"}).click();
+  await page.getByText(/Records eligible for reconstruction: 1/).waitFor();
+  await page.getByText("Times from original audit",{exact:true}).waitFor();
+  await page.getByText("Source audit: "+process.env.ROTA_HISTORICAL_SOURCE,{exact:true}).waitFor();
+  assert.equal(await page.getByRole("button",{name:"Record reconstructed history"}).isEnabled(),false);
+  await fit();await shot("schedule-notice-backfill-review-mobile");
+  await page.getByLabel(/I reviewed these records/).check();
+  await page.getByRole("button",{name:"Record reconstructed history"}).click();
+  await page.getByText("Historical records created: 1",{exact:true}).waitFor();
+  assert.equal(await page.getByText("Reconstructed history",{exact:true}).count(),0);
+  await page.getByRole("button",{name:"Preview missing history"}).click();
   await page.getByText(/Records eligible for reconstruction: 0/).waitFor();
   assert.equal(await page.getByRole("button",{name:"Record reconstructed history"}).count(),0);
-  await fit();await shot("schedule-notice-backfill-review-mobile");
+  await page.getByRole("link",{name:"All notices"}).click();
+  const historical=page.locator("[data-schedule-notice]").filter({hasText:"Reconstructed history"});
+  await historical.getByText("Times from original audit",{exact:true}).waitFor();
+  await historical.getByText("Source audit: "+process.env.ROTA_HISTORICAL_SOURCE,{exact:true}).waitFor();
+  assert.equal(await historical.getByText("Not acknowledged",{exact:true}).count(),0);
+  await fit();await shot("schedule-notice-backfill-recorded-mobile");
+  await page.setViewportSize({width:1440,height:960});
+  await fit();await shot("schedule-notice-backfill-recorded-desktop");
   assert.deepEqual(errors,[]);
 }catch(e){await shot("failure");throw e;}finally{await browser.close();}

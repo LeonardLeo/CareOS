@@ -541,7 +541,12 @@ async def apply(
             action=AuditAction.visit_cancelled,
             entity_type="scheduled_visit",
             entity_id=visit.id,
-            before_state={"status": prior_status, "caregiver_id": released_id},
+            before_state={
+                "status": prior_status,
+                "caregiver_id": released_id,
+                "scheduled_start": visit.scheduled_start.isoformat(),
+                "scheduled_end": visit.scheduled_end.isoformat(),
+            },
             after_state={
                 "status": "cancelled",
                 "replacement_visit_id": replacement_id,

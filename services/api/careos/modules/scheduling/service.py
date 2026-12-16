@@ -748,6 +748,8 @@ async def assign_caregiver(
     before = {
         "caregiver_id": str(visit.caregiver_id) if visit.caregiver_id else None,
         "status": visit.status.value,
+        "scheduled_start": visit.scheduled_start.isoformat(),
+        "scheduled_end": visit.scheduled_end.isoformat(),
     }
     visit.caregiver_id = caregiver.id
     visit.status = VisitStatus.assigned

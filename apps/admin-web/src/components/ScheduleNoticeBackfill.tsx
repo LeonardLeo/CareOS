@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 interface Candidate {
   source_audit_id:string;visit_id:string;kind:"assignment_replaced"|"assignment_released";
   original_change_at:string;scheduled_start:string;scheduled_end:string;historical_only:true;
+  time_basis:"source_audit"|"retained_visit";
 }
 interface Review {
   items:Candidate[];snapshot_token:string;unverifiable:number;created:number;
@@ -55,6 +56,7 @@ export function ScheduleNoticeBackfill({caregiver,locale}:{
             <strong>{item.kind==="assignment_replaced"?tr("Caregiver replaced","Cuidador reemplazado"):tr("Assignment released","Asignación liberada")}</strong>
             <p>{date(item.scheduled_start)} – {date(item.scheduled_end)}</p>
             <p className="small">{tr("Original change","Cambio original")}: {date(item.original_change_at)}</p>
+            <p className="small">{item.time_basis==="source_audit"?tr("Times from original audit","Horario de la auditoría original"):tr("Times from retained visit; not a source snapshot","Horario de la visita conservada; no es una captura original")}</p>
             <p className="small muted" style={{overflowWrap:"anywhere"}}>{tr("Source audit","Auditoría original")}: {item.source_audit_id}</p>
           </div>)}
         </div>

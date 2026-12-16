@@ -10,6 +10,7 @@ interface Notice {
   notice_id:string;visit_id:string;kind:"assignment_replaced"|"assignment_released";
   scheduled_start:string;scheduled_end:string;issued_at:string;
   receipt_id:string|null;acknowledged_at:string|null;historical_only:boolean;original_change_at:string|null;
+  source_audit_id:string|null;time_basis:"source_audit"|"retained_visit"|null;
 }
 export default async function ScheduleChangePage({searchParams}:{
   searchParams:Promise<{caregiver?:string;filter?:string;before_at?:string;before_id?:string}>;
@@ -53,6 +54,8 @@ export default async function ScheduleChangePage({searchParams}:{
           <p>{date(row.scheduled_start)} – {date(row.scheduled_end)}</p>
           <p className="small">{row.historical_only?tr("Reconstructed","Reconstruido"):tr("Issued","Emitido")}: {date(row.issued_at)}</p>
           {row.original_change_at&&<p className="small">{tr("Original change","Cambio original")}: {date(row.original_change_at)}</p>}
+          {row.historical_only&&<p className="small">{row.time_basis==="source_audit"?tr("Times from original audit","Horario de la auditoría original"):row.time_basis==="retained_visit"?tr("Times from retained visit; not a source snapshot","Horario de la visita conservada; no es una captura original"):tr("Time source not recorded","Fuente del horario no registrada")}</p>}
+          {row.historical_only&&row.source_audit_id&&<p className="small muted" style={{overflowWrap:"anywhere"}}>{tr("Source audit","Auditoría original")}: {row.source_audit_id}</p>}
           {row.acknowledged_at&&<p className="small">{tr("Acknowledged","Lectura confirmada")}: {date(row.acknowledged_at)}</p>}
           <p className="small muted" style={{overflowWrap:"anywhere"}}>{tr("Original visit reference","Referencia original de visita")}: {row.visit_id}</p>
           {row.receipt_id&&<p className="small muted" style={{overflowWrap:"anywhere"}}>{tr("Receipt","Comprobante")}: {row.receipt_id}</p>}

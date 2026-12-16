@@ -155,6 +155,7 @@ class AuditAction(enum.StrEnum):
     caregiver_schedule_change_issued = "caregiver.schedule_change_issued"
     caregiver_schedule_change_acknowledged = "caregiver.schedule_change_acknowledged"
     caregiver_schedule_change_history_viewed = "caregiver.schedule_change_history_viewed"
+    caregiver_schedule_change_backfill_reviewed = "caregiver.schedule_change_backfill_reviewed"
 
 
 #: Actions that constitute access to another person's PHI and are therefore recorded even
@@ -169,6 +170,7 @@ _PHI_READ_ACTIONS: frozenset[AuditAction] = frozenset(
         AuditAction.rota_edit_viewed,
         AuditAction.caregiver_schedule_viewed,
         AuditAction.caregiver_schedule_change_history_viewed,
+        AuditAction.caregiver_schedule_change_backfill_reviewed,
         AuditAction.evv_offline_viewed,
         AuditAction.evv_recovery_viewed,
         AuditAction.evv_recovery_association_viewed,

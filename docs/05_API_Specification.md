@@ -496,7 +496,14 @@ reviewed snapshot token it records missing historical entries. Historical
 records are excluded from caregiver unread notices and acknowledgment,
 and no gateway event is emitted. Unverifiable source records are counted,
 not invented. Reconstructed records include source change time separately
-from reconstruction time.
+from reconstruction time. The staff register exposes source_audit_id and time_basis;
+source_audit uses the immutable original time pair, retained_visit uses the
+preserved original visit for legacy events without a snapshot, and null denotes
+older reconstructed records without recorded provenance. Partial or invalid
+source time pairs are unverifiable. The review token includes all source
+dispositions (eligible, already recorded, and unverifiable); a changed
+disposition requires a new preview. Review and recording are audited.
+Matching existing notices are bounded to 1,000 rows.
 
 Opt-in webhook event caregiver.schedule_changed is generated only for live
 assignment releases/replacements. Payload is exactly notice_id, caregiver_id
