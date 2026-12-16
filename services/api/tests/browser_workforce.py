@@ -632,8 +632,7 @@ async def test_workforce_browser(tenant_a: TenantFixture, tmp_path: Path, monkey
                 reconstructed = (
                     await session.execute(
                         select(AuditLog).where(
-                            AuditLog.action
-                            == AuditAction.caregiver_schedule_change_issued.value,
+                            AuditLog.action == AuditAction.caregiver_schedule_change_issued.value,
                             AuditLog.after_state["source_audit_id"].as_string()
                             == historical_source_id,
                         )

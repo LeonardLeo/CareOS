@@ -153,7 +153,6 @@ async def test_gateway_opt_in_and_transactional_notice(client, tenant_a: TenantF
     assert inbox.json()["items"][0]["notice_id"] == delivery.payload["notice_id"]
 
 
-
 async def test_backfill_binds_unverifiable_sources_and_uses_original_times(
     client, tenant_a: TenantFixture
 ) -> None:
