@@ -691,3 +691,15 @@ Every defect fixed in the last four increments was found by running the feature,
 it and not by adding tests to green code. In each case the suite was passing and the code read
 correctly. Stand the feature up, use it as a person would, then write the test from what
 happened. It is cheap, and its hit rate is better than review.
+
+
+### Offline financial fixture review increment (18 December 2026)
+
+The synthetic lab now has versioned row-group dispositions, multiplicity-aware
+input fingerprints, deterministic report JSON, categorized findings, included
+totals and conservation checks. Ambiguous full reversal references are rejected
+before filtering invalid source rows. Fixed example reports are generated in
+CI; browser checks remain Phase 1 regressions, not financial UI verification.
+No operational financial API, migration, billing state, X12 ingestion or
+payment movement has been introduced. The specialist and existing migration
+approval gates remain unchanged. See FINANCIAL_RECONCILIATION_LAB.md.

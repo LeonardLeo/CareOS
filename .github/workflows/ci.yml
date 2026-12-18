@@ -143,6 +143,15 @@ jobs:
         with:
           name: test-results
           path: services/api/test-results.xml
+      - name: Generate offline synthetic reconciliation evidence
+        working-directory: services/api
+        run: |
+          python -m careos.modules.billing.synthetic_batch_demo > synthetic-reconciliation.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-reconciliation-evidence
+          path: services/api/synthetic-reconciliation.json
+          if-no-files-found: error
 
   tenant-isolation:
     name: Multi-tenant isolation (required)

@@ -5,7 +5,7 @@ The result is a discrepancy inventory, not an approved balance or payment.
 """
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, Protocol, TypeVar
 
 MAX_ROWS = 5000
@@ -63,7 +63,7 @@ class Allocation:
         _cents(self.cents)
         if self.cents == 0:
             raise ValueError("Allocation must be positive")
-        if self.kind not in {"payment", "adjustment", "reversal"}:
+        if not isinstance(self.kind, str) or self.kind not in {"payment", "adjustment", "reversal"}:
             raise ValueError("Unsupported synthetic allocation kind")
         if self.kind == "reversal":
             if self.reverses is None or self.reverses == self.reference:
@@ -102,10 +102,10 @@ class Review:
     deposits: tuple[DepositReview, ...]
     findings: tuple[Finding, ...]
     excluded_allocation_references: tuple[str, ...]
-    synthetic_only: bool = True
-    currency: str = "USD"
-    payment_authorized: bool = False
-    payer_rules_validated: bool = False
+    synthetic_only: bool = field(default=True, init=False)
+    currency: str = field(default="USD", init=False)
+    payment_authorized: bool = field(default=False, init=False)
+    payer_rules_validated: bool = field(default=False, init=False)
 
     @property
     def arithmetic_balanced(self) -> bool:
@@ -141,8 +141,13 @@ def reconcile(
     deposits: tuple[Deposit, ...],
     allocations: tuple[Allocation, ...],
 ) -> Review:
+    if not all(type(rows) is tuple for rows in (charges, deposits, allocations)):
+        raise ValueError("Use tuples of the declared synthetic row types")
     if not charges or not deposits or len(charges) + len(deposits) + len(allocations) > MAX_ROWS:
         raise ValueError("Provide synthetic charges and deposits within the total row limit")
+    for rows, expected in ((charges, Charge), (deposits, Deposit), (allocations, Allocation)):
+        if any(type(row) is not expected for row in rows):
+            raise ValueError("Use tuples of the declared synthetic row types")
     findings: set[Finding] = set()
     charge_map = _unique(charges, "charge", findings)
     deposit_map = _unique(deposits, "deposit", findings)
@@ -161,7 +166,18 @@ def reconcile(
 
     # A reversal references an original valid payment, not a reversal or adjustment.
     # Reject every competing reversal of one payment, rather than select one by order.
-    reversals = Counter(row.reverses for row in valid.values() if row.kind == "reversal")
+    # Use raw claims to reversal identity, before filtering unusable rows. Otherwise a
+    # competing reference with a bad deposit (or conflicting duplicate) disappears and
+    # incorrectly permits the remaining contender. Exact duplicates are one contender.
+    reversals: dict[str, set[str]] = defaultdict(set)
+    for row in allocations:
+        if row.kind == "reversal" and row.reverses is not None:
+            reversals[row.reverses].add(row.reference)
+    for contenders in reversals.values():
+        if len(contenders) > 1:
+            for reference in contenders:
+                findings.add(Finding("competing_reversals", reference))
+                excluded.add(reference)
     for reference, row in valid.items():
         if row.kind != "reversal":
             continue
@@ -173,9 +189,6 @@ def reconcile(
             or original.cents != row.cents
         ):
             findings.add(Finding("invalid_full_reversal", reference))
-            excluded.add(reference)
-        if reversals[row.reverses] > 1:
-            findings.add(Finding("competing_reversals", reference))
             excluded.add(reference)
 
     cash: Counter[str] = Counter()
