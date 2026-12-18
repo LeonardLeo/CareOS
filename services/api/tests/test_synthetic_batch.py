@@ -166,9 +166,7 @@ class SyntheticBatchTests(unittest.TestCase):
         # A generous regression guard, not a production latency SLA.
         self.assertLess(time.perf_counter() - started, 10.0)
         with self.assertRaises(ValueError):
-            build_batch_report(
-                "SYN-MAX", tuple(charges), tuple(deposits), (*payments, payments[0])
-            )
+            build_batch_report("SYN-MAX", tuple(charges), tuple(deposits), (*payments, payments[0]))
 
     def test_large_competing_reversal_group_is_entirely_excluded(self) -> None:
         rows = (_payment(), *(_reversal(f"SYN-R{i}") for i in range(4996)))
