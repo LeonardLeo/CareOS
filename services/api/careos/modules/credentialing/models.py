@@ -79,6 +79,11 @@ class Caregiver(Base, PrimaryKeyMixin, TenantMixin, TimestampMixin):
     geo_lat: Mapped[float | None] = mapped_column(Numeric(9, 6), nullable=True)
     geo_lng: Mapped[float | None] = mapped_column(Numeric(9, 6), nullable=True)
 
+    # Explicit time intervals; absence of evidence is not confirmed availability.
+    availability_windows: Mapped[list[dict]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
+
     @property
     def is_exclusion_cleared(self) -> bool:
         return self.exclusion_check_status is ExclusionCheckStatus.cleared

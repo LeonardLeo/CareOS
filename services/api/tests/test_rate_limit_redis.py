@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import os
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from redis.asyncio import Redis
@@ -335,16 +336,18 @@ async def test_clock_in_is_never_throttled_on_the_shared_store(
 
     headers = tenant_a.headers(Role.owner_admin)
     _client_id, plan_id = await make_client_with_plan(tenant_a)
+    today = datetime.now(UTC).date()
     generated = await client.post(
         f"/v1/care-plans/{plan_id}/generate-visits",
         headers=headers,
         json={
-            "window_start": "2026-08-03",
-            "window_end": "2026-08-05",
+            "window_start": today.isoformat(),
+            "window_end": (today + timedelta(days=2)).isoformat(),
             "duration_minutes": 60,
         },
     )
     assert generated.status_code == 201, generated.text
+    assert generated.json(), "Expected generated visits within the effective care-plan dates"
     visit_id = generated.json()[0]["id"]
 
     # Spend the entire standard budget, and set the anomaly ceiling below one clock-in so the
@@ -363,7 +366,7 @@ async def test_clock_in_is_never_throttled_on_the_shared_store(
         f"/v1/visits/{visit_id}/clock-in",
         headers={**headers, "Idempotency-Key": f"ci-{uuid.uuid4()}"},
         json={
-            "timestamp": "2026-08-03T09:00:00Z",
+            "timestamp": generated.json()[0]["scheduled_start"],
             "capture_method": "mobile_gps",
             "client_local_uuid": str(uuid.uuid4()),
         },

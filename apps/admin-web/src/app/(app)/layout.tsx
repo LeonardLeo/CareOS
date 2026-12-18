@@ -27,6 +27,7 @@ const NAV_GROUPS = [
         area: "scheduling",
         countKey: "gaps" as const,
       },
+      { href: "/assignment-risks", labelKey: "navAssignmentRisks", area: "assignmentRisks" },
       { href: "/clients", labelKey: "navClients", area: "scheduling" },
       {
         href: "/exceptions",
@@ -40,6 +41,8 @@ const NAV_GROUPS = [
     labelKey: "navGroupWorkforce",
     items: [
       { href: "/recruiting", labelKey: "navRecruiting", area: "recruiting" },
+      { href: "/availability", labelKey: "navAvailability", area: "availability" },
+      { href: "/schedule-changes", labelKey: "navScheduleChanges", area: "availability" },
       {
         href: "/credentialing",
         labelKey: "navCredentialing",
@@ -53,6 +56,7 @@ const NAV_GROUPS = [
     labelKey: "navGroupAdmin",
     items: [
       { href: "/users", labelKey: "navUsers", area: "users" },
+      { href: "/webhooks", labelKey: "navWebhooks", area: "webhooks" },
       // Reachable by every role, unlike the rest of this list: MFA is required for three roles
       // and available to all of them, and a user held on the enrolment screen must be able to
       // navigate to it.
@@ -147,7 +151,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </span>
         </div>
 
-        <AppNav groups={groups} ariaLabel={t("navMain")} />
+        <AppNav groups={groups} ariaLabel={t("navMain")} menuLabel={t("navMenu")} />
 
         <div className="sidebar__footer">
           <div className="sidebar__role">{roleLabel(locale, session.role)}</div>

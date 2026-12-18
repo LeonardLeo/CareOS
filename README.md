@@ -12,8 +12,8 @@ explains how the document set fits together and what to verify before writing co
 
 ## Current state
 
-**Phase 1 (AI Workforce Engine) — M0 through M4 complete on the backend, with a working
-agency admin web app and a working caregiver app.** Offline EVV clock-in is built and verified
+**Phase 1 (workforce engine) — substantial backend implementation across M0–M4, with an
+agency admin web app and caregiver PWA.** Offline EVV clock-in is built and verified
 against a real API with the browser's network genuinely cut. The caregiver app is an installable
 PWA rather than a React Native build — a deviation from `03_Technical_Architecture.md` Section 2
 that is explained in BUILD_STATUS. Remaining before launch: real-device testing, telephony
@@ -142,6 +142,10 @@ fails on any user-facing string that is not going through the translator, and no
 it existed for an increment without anything calling it, which made it documentation rather
 than a check. Route handlers redirect with a *code* rather than a sentence for the same reason:
 an English message in a query string renders in English no matter what the reader chose.
+
+The dashboard obtains visit totals and upcoming coverage from an agency-scoped aggregate,
+not from the first page of the visit list. The 14-day series uses UTC calendar days and
+excludes cancelled visits. Upcoming coverage includes open, assigned and confirmed visits.
 
 Screens: dashboard, scheduling board with gap queue and ranked suggestions (Flow A, the
 highest-frequency flow), recruiting funnel and applicant pipeline, credentialing renewal
@@ -441,10 +445,9 @@ the 7-day one is a different horizon, so it is announced again, which is the ent
 having three. Deduplication is keyed per subscription, so an integration added next month still
 receives the notice the first one already got.
 
-Two of the five events have no producer yet: `background_check.completed` waits on a screening
-vendor and `claim.status_changed` is Phase 3. They are in the enum anyway — the contract is
-published, a receiver may reasonably subscribe in advance, and adding them later would be a
-migration.
+The background-screening workflow produces `background_check.completed` when its adapter
+returns a verdict. A real screening vendor is not connected. `claim.status_changed` remains
+reserved for Phase 3; there is no claims workflow yet.
 
 Delivery is driven by `careos.workers.runner` — see *Background workers* below. Until that
 existed, everything in this section described code that ran only in tests: the queue was
@@ -538,8 +541,7 @@ the person who most needs to pair a new device is the one whose phone is gone.
 
 Caregivers are excluded from enrolling at all, and that is a guard rather than a policy: the
 caregiver app has no field to type a code into, so a caregiver who enrolled through the API
-would be locked out of the phone they clock in with — discovered at a client's door. Extending
-this to schedulers, which Section 1 asks for next, is one line in `MFA_ELIGIBLE_ROLES`.
+would be locked out of the phone they clock in with — discovered at a client's door. Schedulers are already included in the required MFA roles.
 
 ## Ending sessions vs disabling an account
 

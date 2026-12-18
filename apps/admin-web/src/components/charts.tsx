@@ -22,6 +22,7 @@ import type { ReactNode } from "react";
 import type { Translator } from "@/lib/i18n";
 
 import { TimelineMark } from "@/components/timeline-mark";
+import { layoutDays } from "@/lib/schedule-layout";
 
 /* --- Meter: one ratio against a limit ------------------------------------------------ */
 
@@ -271,100 +272,63 @@ export interface TimelineVisit {
 export function ScheduleTimeline({
   visits,
   days = 7,
+  startDate,
   selectedId,
+  locale = "en",
   t,
 }: {
   visits: TimelineVisit[];
   days?: number;
+  startDate?: string;
   selectedId?: string;
+  locale?: string;
   t: Translator;
 }) {
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
-
-  const dayBuckets = Array.from({ length: days }, (_, i) => {
-    const day = new Date(start);
-    day.setDate(day.getDate() + i);
-    return {
-      date: day,
-      visits: visits.filter((v) => {
-        const vd = new Date(v.start);
-        return vd.toDateString() === day.toDateString();
-      }),
-    };
-  });
-
-  // 6am–10pm covers the realistic span of home-care visits; anything outside is clamped
-  // to the edge rather than dropped, so an unusual overnight visit still appears.
-  const dayStartHour = 6;
-  const dayEndHour = 22;
-  const span = dayEndHour - dayStartHour;
+  const date = startDate ?? new Date().toISOString().slice(0, 10);
+  const dayBuckets = layoutDays(visits, date, days);
+  const hours = [0, 6, 12, 18, 24];
+  const utcTime = (stamp: number) => new Date(stamp).toISOString().slice(11, 16);
 
   return (
     <div className="timeline">
       <div className="timeline__hours" aria-hidden="true">
-        {[6, 10, 14, 18, 22].map((h) => (
-          <span
-            key={h}
-            className="timeline__hour"
-            style={{ left: `${((h - dayStartHour) / span) * 100}%` }}
-          >
-            {h === 12 ? "12p" : h < 12 ? `${h}a` : `${h - 12}p`}
+        {hours.map((h) => (
+          <span key={h} className="timeline__hour"
+            style={{ left: `${h / 24 * 100}%` }}>
+            {String(h).padStart(2, "0")}:00
           </span>
         ))}
       </div>
-
       {dayBuckets.map((bucket) => (
-        <div key={bucket.date.toISOString()} className="timeline__row">
+        <div key={bucket.date.toISOString()} className="timeline__row" data-date={bucket.date.toISOString().slice(0, 10)}>
           <div className="timeline__day">
             <span className="timeline__dow">
-              {bucket.date.toLocaleDateString(undefined, { weekday: "short" })}
+              {bucket.date.toLocaleDateString(locale, { weekday: "short", timeZone: "UTC" })}
             </span>
             <span className="timeline__date">
-              {bucket.date.toLocaleDateString(undefined, { day: "numeric", month: "short" })}
+              {bucket.date.toLocaleDateString(locale, { day: "numeric", month: "short", timeZone: "UTC" })}
             </span>
           </div>
-
-          <div className="timeline__lane">
-            {/* Hairline gridlines, solid — dashing reads as "threshold" when it is just a grid. */}
-            {[10, 14, 18].map((h) => (
-              <div
-                key={h}
-                className="timeline__gridline"
-                style={{ left: `${((h - dayStartHour) / span) * 100}%` }}
-                aria-hidden="true"
+          <div className="timeline__lane" style={{ height: 8 + 26 * bucket.lanes }}>
+            {[6, 12, 18].map((h) => (
+              <div key={h} className="timeline__gridline" style={{ left: `${h / 24 * 100}%` }} aria-hidden="true" />
+            ))}
+            {bucket.segments.length === 0 && <span className="timeline__quiet">{t("noVisits")}</span>}
+            {bucket.segments.map(({ visit, from, to, lane, left, width }) => (
+              <TimelineMark
+                key={visit.id}
+                className={[
+                  "timeline__visit",
+                  visit.assigned ? "timeline__visit--assigned" : "timeline__visit--open",
+                  selectedId === visit.id ? "timeline__visit--selected" : "",
+                ].filter(Boolean).join(" ")}
+                style={{ left: `${left}%`, width: `${width}%`, top: 6 + lane * 26 }}
+                label={`${bucket.date.toISOString().slice(0, 10)} ${utcTime(from)}–${to === bucket.date.getTime() + 86400000 ? "24:00" : utcTime(to)} UTC`}
+                detail={visit.detail}
+                tooltipAlign={left + width / 2 < 35 ? "start" : left + width / 2 > 65 ? "end" : "center"}
+                visitId={visit.id}
               />
             ))}
-
-            {bucket.visits.length === 0 && (
-              <span className="timeline__quiet">{t("noVisits")}</span>
-            )}
-
-            {bucket.visits.map((visit) => {
-              const s = new Date(visit.start);
-              const e = new Date(visit.end);
-              const startPct =
-                ((s.getHours() + s.getMinutes() / 60 - dayStartHour) / span) * 100;
-              const widthPct = ((e.getTime() - s.getTime()) / 3600000 / span) * 100;
-              return (
-                <TimelineMark
-                  key={visit.id}
-                  className={[
-                    "timeline__visit",
-                    visit.assigned ? "timeline__visit--assigned" : "timeline__visit--open",
-                    selectedId === visit.id ? "timeline__visit--selected" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                  style={{
-                    left: `${Math.max(0, Math.min(startPct, 98))}%`,
-                    width: `${Math.max(widthPct, 2)}%`,
-                  }}
-                  label={visit.label}
-                  detail={visit.detail}
-                />
-              );
-            })}
           </div>
         </div>
       ))}

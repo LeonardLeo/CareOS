@@ -152,9 +152,7 @@ def issue_operator_tokens(operator: PlatformOperator) -> tuple[str, str]:
     )
 
 
-async def record_operator_login(
-    session: AsyncSession, *, operator: PlatformOperator
-) -> None:
+async def record_operator_login(session: AsyncSession, *, operator: PlatformOperator) -> None:
     operator.last_login_at = datetime.now(UTC)
     await session.flush()
     await record_platform_audit(
@@ -362,11 +360,7 @@ async def set_operator_status(
 
 async def list_operators(session: AsyncSession) -> list[PlatformOperator]:
     return list(
-        (
-            await session.execute(
-                select(PlatformOperator).order_by(PlatformOperator.created_at)
-            )
-        )
+        (await session.execute(select(PlatformOperator).order_by(PlatformOperator.created_at)))
         .scalars()
         .all()
     )
@@ -602,9 +596,7 @@ async def reinstate_agency(
     """
     current_status, previous_reason = await _agency_status(session, agency_id)
     if current_status != AgencyStatus.suspended.value:
-        raise ConflictError(
-            "This agency is not suspended.", details={"agency_id": str(agency_id)}
-        )
+        raise ConflictError("This agency is not suspended.", details={"agency_id": str(agency_id)})
 
     result = await session.execute(
         update(Agency)
@@ -613,9 +605,7 @@ async def reinstate_agency(
         .returning(Agency.id)
     )
     if result.first() is None:
-        raise ConflictError(
-            "This agency is not suspended.", details={"agency_id": str(agency_id)}
-        )
+        raise ConflictError("This agency is not suspended.", details={"agency_id": str(agency_id)})
 
     await _write_tenant_audit(
         session,

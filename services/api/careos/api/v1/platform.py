@@ -61,9 +61,7 @@ def _to_health_out(health: platform_service.AgencyHealth) -> schemas.AgencyHealt
     return schemas.AgencyHealthOut(**asdict(health))
 
 
-@router.post(
-    "/auth/login", response_model=schemas.TokenPair, dependencies=[Depends(public())]
-)
+@router.post("/auth/login", response_model=schemas.TokenPair, dependencies=[Depends(public())])
 async def platform_login(payload: schemas.PlatformLoginRequest) -> schemas.TokenPair:
     """Exchange operator credentials for a token pair.
 
@@ -111,9 +109,7 @@ async def platform_login(payload: schemas.PlatformLoginRequest) -> schemas.Token
     )
 
 
-@router.post(
-    "/auth/refresh", response_model=schemas.TokenPair, dependencies=[Depends(public())]
-)
+@router.post("/auth/refresh", response_model=schemas.TokenPair, dependencies=[Depends(public())])
 async def platform_refresh(payload: schemas.RefreshRequest) -> schemas.TokenPair:
     """Renew an operator session.
 
@@ -273,9 +269,7 @@ async def get_agency_health(
 async def suspend_agency(
     agency_id: uuid.UUID,
     payload: schemas.SuspendAgencyRequest,
-    principal: PlatformPrincipal = Depends(
-        requires_platform(PlatformRole.platform_admin)
-    ),
+    principal: PlatformPrincipal = Depends(requires_platform(PlatformRole.platform_admin)),
     session: AsyncSession = Depends(platform_db_session),
 ) -> schemas.AgencyHealthOut:
     """Take an agency offline: nobody in it can sign in, and tokens already issued stop working.
@@ -300,9 +294,7 @@ async def suspend_agency(
 async def reinstate_agency(
     agency_id: uuid.UUID,
     payload: schemas.ReinstateAgencyRequest,
-    principal: PlatformPrincipal = Depends(
-        requires_platform(PlatformRole.platform_admin)
-    ),
+    principal: PlatformPrincipal = Depends(requires_platform(PlatformRole.platform_admin)),
     session: AsyncSession = Depends(platform_db_session),
 ) -> schemas.AgencyHealthOut:
     """Return a suspended agency to service. A note is required and recorded in both trails."""

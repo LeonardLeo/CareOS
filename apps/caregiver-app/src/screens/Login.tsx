@@ -73,6 +73,7 @@ export function Login({
 
       <div className="page">
         <h1 className="page__title">{t("signIn")}</h1>
+        <p className="small">{t("recoverySignInHelp")}</p>
 
         <form onSubmit={submit}>
           <div className="field">

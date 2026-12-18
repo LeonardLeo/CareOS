@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { type SeededCaregiver, evvStatus, replayClockIn, seedCaregiver } from "./seed";
+import { type SeededCaregiver, caregiverToken, evvStatus, replayClockIn, seedCaregiver, releaseFutureAssignment, unreadScheduleChanges } from "./seed";
 
 /**
  * The guarantee this whole surface exists for: a clock-in taken with no network reaches the
@@ -111,7 +111,7 @@ test("replaying the same queued clock-in does not create a second EVV record", a
   await expect(page.getByText(/will send when you have signal|se enviará cuando/i)).toBeVisible();
 
   // Read the queued action's dedup key out of IndexedDB — the same key the device will use.
-  const queued = await page.evaluate<{ clientLocalUuid: string; timestamp: string } | null>(
+  const queued = await page.evaluate<{ clientLocalUuid: string; timestamp: string; assignmentEpoch?: number } | null>(
     () =>
       new Promise((resolve) => {
         const open = indexedDB.open("careos-caregiver");
@@ -119,7 +119,7 @@ test("replaying the same queued clock-in does not create a second EVV record", a
           const db = open.result;
           const all = db.transaction("outbox", "readonly").objectStore("outbox").getAll();
           all.onsuccess = () => {
-            const rows = all.result as { clientLocalUuid: string; timestamp: string }[];
+            const rows = all.result as { clientLocalUuid: string; timestamp: string; assignmentEpoch?: number }[];
             resolve(rows.length > 0 ? rows[rows.length - 1]! : null);
           };
           all.onerror = () => resolve(null);
@@ -128,8 +128,18 @@ test("replaying the same queued clock-in does not create a second EVV record", a
       }),
   );
   expect(queued).not.toBeNull();
-
+  expect(queued!.assignmentEpoch).toBe(0);
+  // Replay the actual wire body, not a hand-built approximation of the offline request.
+  const delivered = page.waitForRequest((request) =>
+    request.method() === "POST" && request.url().endsWith(`/v1/visits/${own.visitId}/clock-in`),
+  );
   await context.setOffline(false);
+  const wire = await delivered;
+  const body = wire.postDataJSON();
+  expect(body.assignment_epoch).toBe(queued!.assignmentEpoch);
+  expect(body.client_local_uuid).toBe(queued!.clientLocalUuid);
+  expect(body.timestamp).toBe(queued!.timestamp);
+  expect(wire.headers()["idempotency-key"]).toBe(queued!.clientLocalUuid);
   await expect
     .poll(async () => (await evvStatus(own.visitId, own.ownerToken))?.clock_in_time ?? null, {
       timeout: 30_000,
@@ -140,19 +150,10 @@ test("replaying the same queued clock-in does not create a second EVV record", a
   const first = await evvStatus(own.visitId, own.ownerToken);
   expect(first).not.toBeNull();
 
-  // Replay the identical request, twice more.
-  const replayA = await replayClockIn(
-    own.visitId,
-    own.ownerToken,
-    queued!.clientLocalUuid,
-    queued!.timestamp,
-  );
-  const replayB = await replayClockIn(
-    own.visitId,
-    own.ownerToken,
-    queued!.clientLocalUuid,
-    queued!.timestamp,
-  );
+  // Replay the identical request as the caregiver, not as an agency administrator.
+  const token = await caregiverToken(own.email, own.password);
+  const replayA = await replayClockIn(own.visitId, token, queued!.clientLocalUuid, body);
+  const replayB = await replayClockIn(own.visitId, token, queued!.clientLocalUuid, body);
 
   // Same record, same clock-in time. One visit, one EVV record, three deliveries.
   expect(replayA.id).toBe(first!.id);
@@ -168,8 +169,33 @@ test("reloading while offline still shows the day, from cache", async ({ page, c
   await signIn(page);
   await expect(page.getByText(seeded.clientName)).toBeVisible();
 
+  // A cold start is promised after the complete shell has installed. Check
+  // actual cache contents, not a sleep or a mocked response.
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  const assets = await page.evaluate(async () => {
+    const keys = (await caches.keys()).filter((key) => key.startsWith("careos-caregiver-shell-"));
+    const cache = await caches.open(keys[0]!);
+    return (await cache.keys()).map((request) => new URL(request.url).pathname);
+  });
+  expect(assets).toContain("/index.html");
+  expect(assets.some((path) => path.endsWith(".js"))).toBe(true);
+  expect(assets.some((path) => path.endsWith(".css"))).toBe(true);
+  // An unrelated cache must not be used to satisfy a non-shell request.
+  await page.evaluate(async () => {
+    const unrelated = await caches.open("unrelated-app-test");
+    await unrelated.put("/not-in-shell", new Response("not a shell asset"));
+  });
   await context.setOffline(true);
-  await page.reload();
+  const response = await page.reload();
+  expect(response?.status()).toBe(200);
+  const isolation = await page.evaluate(async () => {
+    const foreign = await caches.open("unrelated-app-test");
+    const preserved = Boolean(await foreign.match("/not-in-shell"));
+    const intercepted = await fetch("/not-in-shell").then(() => true, () => false);
+    const queryIntercepted = await fetch("/index.html?private=1").then(() => true, () => false);
+    return { preserved, intercepted, queryIntercepted };
+  });
+  expect(isolation).toEqual({ preserved: true, intercepted: false, queryIntercepted: false });
 
   // The service worker serves the shell and IndexedDB serves the schedule, so a cold start with
   // no signal opens onto a usable day rather than an error page.
@@ -243,4 +269,30 @@ test("the primary action is reachable and large enough to hit one-handed", async
   expect(box!.width).toBeGreaterThan(viewport.width * 0.8);
   // Pinned to the bottom of the viewport, in the thumb's reach.
   expect(box!.y + box!.height).toBeGreaterThan(viewport.height - 60);
+});
+
+
+test("released future assignment is shown as a durable notice until acknowledged", async ({page,context})=>{
+  const own=await seedCaregiver(1);
+  await signIn(page,own);
+  await expect(page.getByText(own.clientName)).toBeVisible();
+  await releaseFutureAssignment(own);
+  const token=await caregiverToken(own.email,own.password);
+  const unread=await unreadScheduleChanges(token);
+  expect(unread.items).toHaveLength(1);
+  await page.getByRole("button",{name:"Refresh schedule",exact:true}).click();
+  const notice=page.getByRole("region",{name:"Schedule changes"});
+  await expect(notice.getByText("This previous assignment was cancelled and released.")).toBeVisible();
+  await expect(page.getByText(own.clientName)).toHaveCount(0);
+  await context.setOffline(true);
+  await expect(notice.getByRole("button",{name:"Acknowledge notice"})).toBeDisabled();
+  await context.setOffline(false);
+  await expect(notice.getByRole("button",{name:"Acknowledge notice"})).toBeEnabled();
+  await page.screenshot({path:"test-results/schedule-change-notice.png",fullPage:true});
+  await notice.getByRole("button",{name:"Acknowledge notice"}).click();
+  await expect.poll(async()=> (await unreadScheduleChanges(token)).items.length).toBe(0);
+  await expect(notice.getByText("This previous assignment was cancelled and released.")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("heading",{name:/today/i})).toBeVisible();
+  await expect(page.getByText("This previous assignment was cancelled and released.")).toHaveCount(0);
 });

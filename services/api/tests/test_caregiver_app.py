@@ -66,7 +66,7 @@ async def _assigned_visit(
                 {"code": "meal_prep", "label": "Meal preparation"},
             ],
             visit_frequency_rule={"rrule": "FREQ=DAILY;COUNT=1", "start_hour": 9},
-            effective_start=(datetime.now(UTC) - timedelta(days=1)).date(),
+            effective_start=tomorrow,
             default_service_type_code="T1019",
         )
         session.add(plan)

@@ -22,15 +22,20 @@ import io
 import json
 import uuid
 import zipfile
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
 
-from careos.db.models import TENANT_ROOT_TABLE, TENANT_TABLES
+from careos.core.crypto import encrypt_field
+from careos.db.models import TENANT_ROOT_TABLE, TENANT_TABLES, Base
 from careos.db.session import tenant_session
-from careos.modules.agency.models import Role
+from careos.modules.agency.models import AppUser, Role
 from careos.modules.audit.models import AuditLog
+from careos.modules.billing.models import PayerContract
+from careos.modules.credentialing.models import Caregiver
 from careos.modules.reporting import export_service
+from careos.modules.webhooks.models import WebhookSubscription
 from tests.conftest import TenantFixture, make_client_with_plan
 
 
@@ -204,6 +209,7 @@ async def test_the_manifest_and_readme_say_what_is_in_the_file(
     assert manifest["format_version"] == export_service.EXPORT_FORMAT_VERSION
     assert set(manifest["row_counts"]) == set(export_service.exported_table_names())
     assert manifest["excluded_tables"] == export_service.EXCLUDED_TABLES
+    assert manifest["excluded_columns"] == export_service.EXCLUDED_COLUMNS
 
     readme = archive.read("README.txt").decode()
     assert "PROTECTED HEALTH INFORMATION" in readme
@@ -276,3 +282,65 @@ async def test_a_refused_export_writes_no_audit_row_and_no_archive(
             .all()
         )
     assert entries == []
+
+
+def test_export_excluded_columns_are_real_and_never_selected() -> None:
+    for table, columns in export_service.EXCLUDED_COLUMNS.items():
+        assert set(columns) <= set(Base.metadata.tables[table].columns.keys())
+        assert set(columns).isdisjoint(c.name for c in export_service.export_columns(table))
+        assert all(columns.values())
+
+
+async def test_portable_export_retains_availability_but_not_auth_material(
+    client, tenant_a: TenantFixture
+) -> None:
+    start = datetime.now(UTC)
+    windows = [
+        {
+            "start": start.isoformat(),
+            "end": (start + timedelta(hours=1)).isoformat(),
+            "available": False,
+        }
+    ]
+    markers = [
+        "synthetic-password-verifier-marker",
+        "synthetic-authenticator-seed-marker",
+        "synthetic-recovery-verifier-marker",
+        "synthetic-webhook-signing-marker",
+        "synthetic-edi-configuration-marker",
+    ]
+    async with tenant_session(tenant_a.agency_id) as session:
+        user = await session.get(AppUser, tenant_a.owner_id)
+        caregiver = await session.get(Caregiver, tenant_a.caregiver_id)
+        assert user is not None and caregiver is not None
+        user.password_hash = markers[0]
+        user.mfa_secret_encrypted = encrypt_field(markers[1])
+        user.mfa_recovery_hashes = [markers[2]]
+        user.mfa_last_counter = 12345
+        caregiver.availability_windows = windows
+        session.add_all(
+            [
+                WebhookSubscription(
+                    agency_id=tenant_a.agency_id,
+                    url="https://example.invalid/webhook",
+                    signing_secret=markers[3],
+                ),
+                PayerContract(
+                    agency_id=tenant_a.agency_id,
+                    payer_name="Synthetic payer",
+                    payer_type="private_pay",
+                    edi_connection_config={"fixture": markers[4]},
+                ),
+            ]
+        )
+
+    archive = await _export(client, tenant_a)
+    contents = "\n".join(archive.read(name).decode() for name in archive.namelist())
+    assert all(marker not in contents for marker in markers)
+    exported_user = _rows(archive, "app_user")[0]
+    assert exported_user["email"] == tenant_a.owner.email
+    assert "mfa_secret" not in exported_user
+    assert set(export_service.EXCLUDED_COLUMNS["app_user"]).isdisjoint(exported_user)
+    assert "signing_secret" not in _rows(archive, "webhook_subscription")[0]
+    assert "edi_connection_config" not in _rows(archive, "payer_contract")[0]
+    assert json.loads(_rows(archive, "caregiver")[0]["availability_windows"]) == windows

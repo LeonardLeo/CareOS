@@ -53,9 +53,7 @@ def _read_password() -> str:
 async def _create(*, email: str, name: str, role: PlatformRole, force: bool) -> None:
     password = _read_password()
     if len(password) < MIN_PASSWORD_LENGTH:
-        raise SystemExit(
-            f"Password must be at least {MIN_PASSWORD_LENGTH} characters."
-        )
+        raise SystemExit(f"Password must be at least {MIN_PASSWORD_LENGTH} characters.")
 
     async with platform_session() as session:
         existing = (

@@ -14,7 +14,7 @@ from careos.api.deps import db_session
 from careos.core import idempotency
 from careos.core.audit import AuditAction, record_audit
 from careos.core.crypto import encrypt_field
-from careos.core.errors import NotFoundError
+from careos.core.errors import ConflictError, NotFoundError
 from careos.core.rbac import requires
 from careos.core.security import Principal
 from careos.integrations.screening.base import DEFAULT_ONBOARDING_CHECKS, ScreeningCheck
@@ -30,6 +30,7 @@ from careos.modules.credentialing.models import (
     ScreeningRequest,
     VerificationStatus,
 )
+from careos.modules.scheduling import schedule_notices
 
 router = APIRouter(tags=["caregivers"])
 
@@ -93,6 +94,115 @@ async def get_caregiver(
     return schemas.CaregiverOut.model_validate(caregiver)
 
 
+@router.get(
+    "/caregivers/{caregiver_id}/schedule-changes",
+    response_model=schemas.ScheduleChangeHistoryPage,
+)
+async def caregiver_schedule_changes(
+    caregiver_id: uuid.UUID,
+    unread_only: bool = Query(default=True),
+    before_at: datetime | None = Query(default=None),
+    before_id: uuid.UUID | None = Query(default=None),
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.ScheduleChangeHistoryPage:
+    result = await schedule_notices.history(
+        session,
+        principal,
+        caregiver_id,
+        unread_only=unread_only,
+        before_at=before_at,
+        before_id=before_id,
+    )
+    return schemas.ScheduleChangeHistoryPage.model_validate(result)
+
+
+@router.post(
+    "/caregivers/{caregiver_id}/schedule-changes/backfill",
+    response_model=schemas.ScheduleChangeBackfillResult,
+)
+async def backfill_schedule_changes(
+    caregiver_id: uuid.UUID,
+    payload: schemas.ScheduleChangeBackfillRequest,
+    principal: Principal = Depends(requires(Role.owner_admin)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.ScheduleChangeBackfillResult:
+    result = await schedule_notices.backfill(
+        session,
+        principal,
+        caregiver_id,
+        start=payload.start,
+        end=payload.end,
+        expected_token=payload.expected_token,
+    )
+    return schemas.ScheduleChangeBackfillResult.model_validate(result)
+
+
+async def _lock_caregiver(session: AsyncSession, caregiver_id: uuid.UUID) -> Caregiver:
+    caregiver = (
+        await session.execute(
+            select(Caregiver)
+            .where(Caregiver.id == caregiver_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if caregiver is None:
+        raise NotFoundError("Caregiver not found")
+    return caregiver
+
+
+@router.get("/caregivers/{caregiver_id}/availability", response_model=schemas.AvailabilityUpdate)
+async def get_availability(
+    caregiver_id: uuid.UUID,
+    principal: Principal = Depends(
+        requires(Role.owner_admin, Role.scheduler, Role.clinical_supervisor, Role.auditor)
+    ),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.AvailabilityUpdate:
+    caregiver = await session.get(Caregiver, caregiver_id)
+    if caregiver is None:
+        raise NotFoundError("Caregiver not found")
+    return schemas.AvailabilityUpdate.model_validate({"windows": caregiver.availability_windows})
+
+
+@router.patch("/caregivers/{caregiver_id}/availability", response_model=schemas.AvailabilityUpdate)
+async def update_availability(
+    caregiver_id: uuid.UUID,
+    payload: schemas.AvailabilityReplace,
+    principal: Principal = Depends(requires(Role.owner_admin, Role.scheduler)),
+    session: AsyncSession = Depends(db_session),
+) -> schemas.AvailabilityUpdate:
+    """Replace recorded availability without altering existing assignments or EVV."""
+    caregiver = await _lock_caregiver(session, caregiver_id)
+    before = list(caregiver.availability_windows)
+    current = schemas.AvailabilityUpdate.model_validate({"windows": before})
+    if current.windows != sorted(payload.expected_windows, key=lambda window: window.start):
+        raise ConflictError("Availability changed since you opened it. Reload before saving.")
+    caregiver.availability_windows = [
+        {
+            "start": window.start.astimezone(UTC).isoformat(),
+            "end": window.end.astimezone(UTC).isoformat(),
+            "available": window.available,
+        }
+        for window in payload.windows
+    ]
+    await session.flush()
+    await record_audit(
+        session,
+        principal=principal,
+        agency_id=principal.agency_id,
+        action=AuditAction.caregiver_availability_updated,
+        entity_type="caregiver",
+        entity_id=caregiver.id,
+        before_state={"windows": before},
+        after_state={"windows": caregiver.availability_windows},
+    )
+    return schemas.AvailabilityUpdate.model_validate({"windows": caregiver.availability_windows})
+
+
 @router.post(
     "/caregivers/{caregiver_id}/exclusion-check",
     response_model=schemas.CaregiverOut,
@@ -124,9 +234,7 @@ async def record_exclusion_check(
     if outcome.is_replay:
         return schemas.CaregiverOut.model_validate(outcome.replayed_body)
 
-    caregiver = await session.get(Caregiver, caregiver_id)
-    if caregiver is None:
-        raise NotFoundError("Caregiver not found")
+    caregiver = await _lock_caregiver(session, caregiver_id)
 
     before = {
         "exclusion_check_status": caregiver.exclusion_check_status.value,
@@ -136,7 +244,10 @@ async def record_exclusion_check(
     }
     caregiver.exclusion_check_status = ExclusionCheckStatus(payload.status)
     caregiver.exclusion_checked_at = datetime.now(UTC)
-    if caregiver.exclusion_check_status is ExclusionCheckStatus.cleared:
+    if (
+        caregiver.exclusion_check_status is ExclusionCheckStatus.cleared
+        and caregiver.employment_status is EmploymentStatus.onboarding
+    ):
         caregiver.employment_status = EmploymentStatus.active
 
     session.add(
@@ -273,12 +384,10 @@ async def terminate_caregiver(
     caregiver who is not `active`, so this also removes them from scheduling.
 
     Existing visits are left alone on purpose. Unassigning them here would silently empty a
-    day's schedule with no one told; they surface in the gap queue for a scheduler to refill,
+    day's schedule with no one told; they surface in the assignment-risk review,
     which is a decision a person should make.
     """
-    caregiver = await session.get(Caregiver, caregiver_id)
-    if caregiver is None:
-        raise NotFoundError("Caregiver not found")
+    caregiver = await _lock_caregiver(session, caregiver_id)
 
     before = {"employment_status": caregiver.employment_status.value}
     caregiver.employment_status = EmploymentStatus.terminated

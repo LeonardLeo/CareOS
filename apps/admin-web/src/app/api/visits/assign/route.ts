@@ -21,7 +21,7 @@ export async function POST(request: Request) {
   const caregiverId = String(form.get("caregiver_id") ?? "");
 
   try {
-    await api.assign(session.token, visitId, caregiverId);
+    await api.assign(session.token, visitId, caregiverId, true);
     return NextResponse.redirect(new URL("/scheduling?assigned=1", request.url), { status: 303 });
   } catch (error) {
     const message =

@@ -66,12 +66,13 @@ async def test_generate_visits_materializes_from_the_rrule(
     _client_id, plan_id = await make_client_with_plan(tenant_a)
     async with tenant_session(tenant_a.agency_id) as session:
         plan = await session.get(CarePlan, plan_id)
+        assert plan is not None
         visits = await scheduling.generate_visits(
             session,
             principal=tenant_a.principal(),
             care_plan=plan,
             window=scheduling.GenerationWindow(
-                start=datetime.now(UTC).date(),
+                start=plan.effective_start,
                 end=(datetime.now(UTC) + timedelta(days=7)).date(),
             ),
             duration_minutes=90,
@@ -97,6 +98,10 @@ async def test_regenerating_the_same_window_does_not_duplicate(
     )
     async with tenant_session(tenant_a.agency_id) as session:
         plan = await session.get(CarePlan, plan_id)
+        assert plan is not None
+        window = scheduling.GenerationWindow(
+            start=plan.effective_start, end=plan.effective_start + timedelta(days=7)
+        )
         first = await scheduling.generate_visits(
             session,
             principal=tenant_a.principal(),
