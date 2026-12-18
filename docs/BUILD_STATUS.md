@@ -703,3 +703,16 @@ CI; browser checks remain Phase 1 regressions, not financial UI verification.
 No operational financial API, migration, billing state, X12 ingestion or
 payment movement has been introduced. The specialist and existing migration
 approval gates remain unchanged. See FINANCIAL_RECONCILIATION_LAB.md.
+
+### Synthetic report reconstruction and revision comparison (18 December 2026)
+
+The offline lab v2 candidate carries source variants, separate absolute
+discrepancy summaries, canonical reconstruction with bounded JSON parsing,
+and before/after comparison of one synthetic fixture. Original v1 input
+fingerprints remain stable. Prior run 50348277363 at 35335d8 passed 708
+backend tests and the real workforce browser; the lint job failed on
+adversarial-test formatting (corrected in this candidate). The migration
+approval remains outstanding. Candidate local validation: 52 focused
+tests, Ruff and mypy on the retrieved billing modules. Final same-commit
+CI remains necessary. No operational financial API, database changes,
+payment authorization, or specialist approval. See FINANCIAL_RECONCILIATION_LAB.md.

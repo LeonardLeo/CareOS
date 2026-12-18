@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Literal
 
 from careos.modules.billing.synthetic_reconciliation import (
+    MAX_ROWS,
     Allocation,
     Charge,
     Deposit,
@@ -19,7 +20,10 @@ from careos.modules.billing.synthetic_reconciliation import (
     reconcile,
 )
 
-REPORT_VERSION = "careos.synthetic-reconciliation.v1"
+# Keep the input fingerprint contract stable across report presentation revisions.
+INPUT_VERSION = "careos.synthetic-reconciliation.v1"
+REPORT_VERSION = "careos.synthetic-reconciliation.v2"
+MAX_REPORT_BYTES = 8 * 1024 * 1024
 Row = Charge | Deposit | Allocation
 Category = Literal["charge", "deposit", "allocation"]
 Disposition = Literal["included", "deduplicated", "excluded"]
@@ -39,6 +43,7 @@ def _digest(value: object) -> str:
 class RowVariant:
     sha256: str
     occurrences: int
+    row: Row
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +80,24 @@ class Totals:
 
 
 @dataclass(frozen=True, slots=True)
+class DiscrepancySummary:
+    """Signed differences cannot cancel their individual magnitude."""
+
+    positive_cents: int
+    negative_magnitude_cents: int
+    absolute_cents: int
+    affected_records: int
+
+
+def _discrepancy(values: tuple[int, ...]) -> DiscrepancySummary:
+    positive = sum(value for value in values if value > 0)
+    negative = -sum(value for value in values if value < 0)
+    return DiscrepancySummary(
+        positive, negative, positive + negative, sum(value != 0 for value in values)
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class BatchReport:
     fixture_reference: str
     input_sha256: str
@@ -83,6 +106,9 @@ class BatchReport:
     totals: Totals
     finding_counts: tuple[tuple[str, int], ...]
     review: Review
+    charge_discrepancies: DiscrepancySummary
+    deposit_discrepancies: DiscrepancySummary
+    has_findings: bool
     schema_version: str = field(default=REPORT_VERSION, init=False)
     synthetic_only: bool = field(default=True, init=False)
     payment_authorized: bool = field(default=False, init=False)
@@ -104,8 +130,13 @@ def _groups(
     findings: dict[str, set[str]],
 ) -> tuple[RowGroup, ...]:
     variants: dict[str, Counter[str]] = defaultdict(Counter)
+    contents: dict[str, Row] = {}
     for row in rows:
-        variants[row.reference][_digest({"category": category, "row": asdict(row)})] += 1
+        digest = _digest({"category": category, "row": asdict(row)})
+        if digest in contents and contents[digest] != row:
+            raise RuntimeError("Synthetic row fingerprint collision")
+        contents[digest] = row
+        variants[row.reference][digest] += 1
     result = []
     for reference, group in sorted(variants.items()):
         count = sum(group.values())
@@ -121,7 +152,9 @@ def _groups(
             RowGroup(
                 category,
                 reference,
-                tuple(RowVariant(digest, n) for digest, n in sorted(group.items())),
+                tuple(
+                    RowVariant(digest, n, contents[digest]) for digest, n in sorted(group.items())
+                ),
                 disposition,
                 count,
                 accepted,
@@ -194,9 +227,14 @@ def build_batch_report(
     # Preserve duplicate multiplicity in the input digest, independent of order.
     input_sha256 = _digest(
         {
-            "schema_version": REPORT_VERSION,
+            "schema_version": INPUT_VERSION,
             "rows": [
-                [row.category, row.reference, [asdict(v) for v in row.variants]] for row in groups
+                [
+                    row.category,
+                    row.reference,
+                    [{"sha256": v.sha256, "occurrences": v.occurrences} for v in row.variants],
+                ]
+                for row in groups
             ],
         }
     )
@@ -236,4 +274,60 @@ def build_batch_report(
         totals,
         tuple(sorted(Counter(finding.code for finding in review.findings).items())),
         review,
+        _discrepancy(tuple(row.arithmetic_residual_cents for row in review.charges)),
+        _discrepancy(tuple(row.difference_cents for row in review.deposits)),
+        bool(review.findings),
     )
+
+
+def verify_batch_report_json(report_json: str, *, expected_sha256: str | None = None) -> bool:
+    """Rebuild canonical v2 evidence from its synthetic row variants.
+
+    Detects inconsistent evidence, not source authenticity. A fabricated but internally
+    consistent report can pass without an independently held expected digest. This
+    is a bounded offline check, not an operational import or an approval mechanism.
+    """
+    if type(report_json) is not str or len(report_json) > MAX_REPORT_BYTES:
+        return False
+    try:
+        encoded = report_json.encode("ascii")
+        if expected_sha256 is not None and hashlib.sha256(encoded).hexdigest() != expected_sha256:
+            return False
+        payload = json.loads(report_json)
+        if not isinstance(payload, dict) or payload.get("schema_version") != REPORT_VERSION:
+            return False
+        groups = payload.get("rows")
+        if not isinstance(groups, list) or not 1 <= len(groups) <= MAX_ROWS:
+            return False
+        charges: list[Charge] = []
+        deposits: list[Deposit] = []
+        allocations: list[Allocation] = []
+        count = 0
+        for group in groups:
+            variants = group["variants"]
+            if not isinstance(variants, list) or not 1 <= len(variants) <= MAX_ROWS - count:
+                return False
+            for variant in variants:
+                n = variant["occurrences"]
+                if type(n) is not int or not 1 <= n <= MAX_ROWS - count:
+                    return False
+                row = variant["row"]
+                if not isinstance(row, dict):
+                    return False
+                if group["category"] == "charge":
+                    charges.extend([Charge(**row)] * n)
+                elif group["category"] == "deposit":
+                    deposits.extend([Deposit(**row)] * n)
+                elif group["category"] == "allocation":
+                    allocations.extend([Allocation(**row)] * n)
+                else:
+                    return False
+                count += n
+        rebuilt = build_batch_report(
+            payload["fixture_reference"], tuple(charges), tuple(deposits), tuple(allocations)
+        )
+        # Exact comparison also rejects duplicate keys, extra fields, changed metadata,
+        # noncanonical encoding and unauthorised changes to safety flags.
+        return rebuilt.to_json() == report_json
+    except (KeyError, TypeError, ValueError, RuntimeError, RecursionError):
+        return False

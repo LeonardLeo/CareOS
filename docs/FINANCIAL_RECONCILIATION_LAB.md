@@ -93,3 +93,54 @@ production latency or throughput promises.
 
 Operational reconciliation, clinical records, X12 and real financial data
 remain out of scope, subject to the specialist review described above.
+
+## Version 2 evidence and revision comparison (18 December 2026)
+
+The v2 report retains the complete immutable synthetic row for each distinct
+variant, including charge/deposit references and original payment reference
+on reversal rows. This enables replay of the exact input multiset, including
+excluded groups. The input fingerprint deliberately retains the v1 contract;
+the report version and report digest change. The fixed v1 input digests are
+pinned by regression tests. Version 1 reports do not carry enough row data
+to reconstruct; regenerate from the original synthetic inputs instead.
+
+Charge residuals and cash differences each have a separate discrepancy
+summary: positive cents, magnitude of negative cents, absolute cents and
+affected record count. These describe included arithmetic only. They do
+not value excluded rows or combine distinct financial concepts. The
+has_findings flag is explicit even when signed and absolute discrepancies
+are zero (for example, a balanced payment duplicated in the input).
+
+`verify_batch_report_json` checks a canonical v2 report by rebuilding it
+from its row variants. It rejects malformed JSON, altered report content,
+unsupported report versions, oversized documents and excessive row
+multiplicity. Supply an independently retained expected SHA-256 to bind the
+check to a known report. A self-consistent fabricated report can still
+verify; this is not a signature, trusted custody or approval. The JSON
+check is offline and synthetic-only; it is not an operational ingestion
+interface. The document cap is 8 MiB and the input row cap stays 5,000.
+
+`compare_batch_reports` compares two internally consistent reports with
+the same synthetic fixture reference. It preserves before/after input
+and report hashes, totals, discrepancy summaries, source variants,
+dispositions and findings, and every changed included charge/deposit
+balance. When a balance is excluded or removed it appears as absent,
+not as zero or paid. A changed finding or disposition can be visible even
+when the original row itself did not change. The same reference is only
+a caller convention; it does not establish identity or authorized correction.
+
+The generated v2 fixture suite retains the three separate examples and
+adds one explicitly synthetic duplicate-removal revision example. Each
+fixed report is reconstructed before publication to the CI artifact.
+Do not add real patient, payer, bank or payroll records to the lab.
+
+Validation for the candidate: 52 focused tests (including 11 mutation
+subtests) passed on Python 3.12 with the retrieved source modules in the
+local workspace. Ruff 0.17.8 lint and format checks and mypy 2.5.0 for the
+four retrieved billing files passed. The complete application and real
+browser/database regression require the subsequent branch CI run.
+The prior run 50348277363 at 35335d8 passed 708 backend tests and the
+real workforce browser; Ruff rejected formatting in the adversarial
+test file. That formatting was corrected. The independent migration
+sign-off remains an outstanding gate, and no financial specialist approval
+has been recorded.

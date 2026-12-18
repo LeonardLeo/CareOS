@@ -16,7 +16,7 @@ from careos.modules.billing.synthetic_reconciliation import (
 
 
 class AdversarialReconciliationTests(unittest.TestCase):
-    def test_competing_reversals_with_conflicting_original_are_quarantined(self) -> None:
+    def test_competing_reversals_of_valid_original_are_quarantined(self) -> None:
         charges = (Charge("SYN-C1", 100),)
         deposits = (
             Deposit("SYN-D1", 80),
@@ -28,9 +28,7 @@ class AdversarialReconciliationTests(unittest.TestCase):
         second = Allocation("SYN-R2", "SYN-C1", "SYN-D3", "reversal", 80, "SYN-P1")
         for order in permutations((payment, first, second)):
             report = build_batch_report("SYN-CASE", charges, deposits, order)
-            self.assertEqual(
-                report.review.excluded_allocation_references, ("SYN-R1", "SYN-R2")
-            )
+            self.assertEqual(report.review.excluded_allocation_references, ("SYN-R1", "SYN-R2"))
             self.assertEqual(report.totals.full_reversal_cents, 0)
             self.assertEqual(dict(report.finding_counts)["competing_reversals"], 2)
             self.assertFalse(report.review.arithmetic_balanced)
@@ -44,9 +42,7 @@ class AdversarialReconciliationTests(unittest.TestCase):
         report = build_batch_report(
             "SYN-CASE", charges, deposits, (original, conflicting, reversal)
         )
-        self.assertEqual(
-            report.review.excluded_allocation_references, ("SYN-P1", "SYN-R1")
-        )
+        self.assertEqual(report.review.excluded_allocation_references, ("SYN-P1", "SYN-R1"))
         self.assertEqual(report.totals.net_payment_cents, 0)
         self.assertIn("invalid_full_reversal", dict(report.finding_counts))
 
@@ -57,9 +53,7 @@ class AdversarialReconciliationTests(unittest.TestCase):
         bad = Allocation("SYN-R1", "SYN-C1", "SYN-D1", "reversal", 20, "SYN-A1")
         chained = Allocation("SYN-R2", "SYN-C1", "SYN-D1", "reversal", 20, "SYN-R1")
         report = build_batch_report("SYN-CASE", charges, deposits, (adjustment, bad, chained))
-        self.assertEqual(
-            report.review.excluded_allocation_references, ("SYN-R1", "SYN-R2")
-        )
+        self.assertEqual(report.review.excluded_allocation_references, ("SYN-R1", "SYN-R2"))
         self.assertEqual(report.totals.full_reversal_cents, 0)
 
     def test_cross_category_same_reference_keeps_distinct_provenance(self) -> None:
@@ -82,9 +76,7 @@ class AdversarialReconciliationTests(unittest.TestCase):
         payment = Allocation("SYN-P1", "SYN-C1", "SYN-D1", "payment", 80)
         invalid = Allocation("SYN-BAD", "SYN-C1", "SYN-MISSING", "payment", 7)
         first = build_batch_report("SYN-CASE", charges, deposits, (payment, invalid))
-        repeated = build_batch_report(
-            "SYN-CASE", charges, deposits, (invalid, payment, invalid)
-        )
+        repeated = build_batch_report("SYN-CASE", charges, deposits, (invalid, payment, invalid))
         self.assertEqual(first.totals, repeated.totals)
         self.assertNotEqual(first.input_sha256, repeated.input_sha256)
         self.assertNotEqual(first.report_sha256, repeated.report_sha256)
