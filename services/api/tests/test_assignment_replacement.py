@@ -112,7 +112,12 @@ async def test_replacement_is_atomic_and_audited(
             .all()
         )
         assert len(entries) == 1
-        assert entries[0].before_state == {"caregiver_id": str(original_id), "status": "confirmed"}
+        assert entries[0].before_state == {
+            "caregiver_id": str(original_id),
+            "status": "confirmed",
+            "scheduled_start": start.isoformat(),
+            "scheduled_end": (start + timedelta(hours=1)).isoformat(),
+        }
         assert entries[0].after_state == {
             "caregiver_id": str(alternative_id),
             "status": "assigned",
