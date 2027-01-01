@@ -716,3 +716,26 @@ approval remains outstanding. Candidate local validation: 52 focused
 tests, Ruff and mypy on the retrieved billing modules. Final same-commit
 CI remains necessary. No operational financial API, database changes,
 payment authorization, or specialist approval. See FINANCIAL_RECONCILIATION_LAB.md.
+
+
+### Reliability checkpoint (1 January 2027)
+
+Predecessor b5ed906 (run 50404140054) completed 721 backend tests and 11
+subtests, all ten technical jobs and the real workforce browser; independent
+migration sign-off is the sole failed check. The historical Next.js 15.1.6
+warning above has been superseded at this checkpoint: admin and public
+site use Next.js 16.5.1; the dependency job reported zero vulnerabilities for
+the three JavaScript apps and no known Python vulnerabilities in those scans.
+This is neither an independent penetration test nor a guarantee of security.
+
+The synthetic lab adds independently source-bound replay, ordered revision
+manifests and detached archive verification; exact digest and row boundary
+validation are hardened. The retrieved local modules passed 68 focused tests,
+44 subtests, Ruff and mypy. Final combined CI remains required. No operational
+billing or financial authority has been introduced.
+
+INCIDENT_RESPONSE_RUNBOOK.md is a review draft and does not satisfy an
+approved incident response or recovery exercise. RELIABILITY_ACCEPTANCE.md
+records the explicit 20-point evidence rubric and the path to 18/20.
+Independent migration approval, applicable specialist review, deployment
+and main-branch merge restrictions remain unchanged.
