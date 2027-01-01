@@ -14,7 +14,7 @@ MAX_CENTS = 999_999_999_999
 
 def _reference(value: str) -> None:
     if (
-        not isinstance(value, str)
+        type(value) is not str
         or not 5 <= len(value) <= 80
         or not value.startswith("SYN-")
         or not value.isascii()
@@ -63,7 +63,7 @@ class Allocation:
         _cents(self.cents)
         if self.cents == 0:
             raise ValueError("Allocation must be positive")
-        if not isinstance(self.kind, str) or self.kind not in {"payment", "adjustment", "reversal"}:
+        if type(self.kind) is not str or self.kind not in {"payment", "adjustment", "reversal"}:
             raise ValueError("Unsupported synthetic allocation kind")
         if self.kind == "reversal":
             if self.reverses is None or self.reverses == self.reference:
@@ -148,6 +148,13 @@ def reconcile(
     for rows, expected in ((charges, Charge), (deposits, Deposit), (allocations, Allocation)):
         if any(type(row) is not expected for row in rows):
             raise ValueError("Use tuples of the declared synthetic row types")
+        # Recheck constructor invariants at the arithmetic boundary. Frozen
+        # dataclasses can still be populated without calling their constructors.
+        for row in rows:
+            try:
+                row.__post_init__()
+            except AttributeError as exc:
+                raise ValueError("Incomplete synthetic row") from exc
     findings: set[Finding] = set()
     charge_map = _unique(charges, "charge", findings)
     deposit_map = _unique(deposits, "deposit", findings)
