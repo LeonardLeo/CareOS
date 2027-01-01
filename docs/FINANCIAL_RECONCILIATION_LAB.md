@@ -144,3 +144,49 @@ real workforce browser; Ruff rejected formatting in the adversarial
 test file. That formatting was corrected. The independent migration
 sign-off remains an outstanding gate, and no financial specialist approval
 has been recorded.
+
+
+## Source-bound and ordered evidence (1 January 2027)
+
+The new `synthetic_evidence` module adds three checks without changing the
+v2 report or v1 input fingerprint schema:
+
+- `verify_against_source` compares exact canonical bytes to an independently
+  supplied synthetic input multiset and a separately retained lowercase
+  SHA-256 digest. A self-consistent substitute report does not match the
+  original source. Duplication and excluded variants are covered.
+- `build_revision_manifest` records an ordered sequence with each previous
+  entry digest, report and input digest, row count, findings flag and an
+  explicit unchanged-input flag. Repeats and restores are retained, not
+  mistaken for proof of chronology or authorised correction.
+- `verify_revision_manifest` checks in-memory reports.
+  `verify_revision_archive_json` reconstructs directly from the exact saved
+  v2 JSON reports. Both require an externally retained manifest digest and
+  reject changed order, omission, substitution and extension.
+
+The manifest is limited to 12 revisions, 20,000 cumulative input rows,
+32 MiB cumulative report bytes and a 64 KiB manifest. Each report remains
+limited to 5,000 rows and 8 MiB. The fixture suite includes the manifest and
+digest under the existing revision example and verifies the detached JSON
+archive before emitting it. The suite's existing fields and v2 report
+contract are preserved; the archive field is additive.
+
+The arithmetic boundary revalidates every exact row type, including rows
+populated without its constructor; plain bounded identifiers and exact
+integer cents are required. Digest anchors must be exact lowercase hex
+strings, not subclasses with customised equality.
+
+Validation on the retrieved local source: 68 focused tests and 44 subtests
+passed; Ruff lint/format passed on all 11 retrieved synthetic source/test
+files; mypy passed on the five synthetic source modules. The generated
+fixture suite was byte-identical across two independent executions.
+The maximum-revision-row workload and over-limit rejection were exercised.
+Full application/database/browser CI on the combined candidate is a separate
+gate. Predecessor b5ed906, run 50404140054, passed 721 backend tests and
+11 subtests, all ten technical jobs, and failed only independent migration
+sign-off.
+
+These checks provide reproducible content linkage, not source authentication,
+a signature, a trusted timestamp, operational provenance, or a financial
+approval. No financial business logic, clinical workflow, API, migration,
+database write or vendor action is introduced.
