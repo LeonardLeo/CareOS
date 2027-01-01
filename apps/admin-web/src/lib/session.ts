@@ -113,12 +113,15 @@ export const NAV_ACCESS: Record<string, readonly string[]> = {
   scheduling: ["owner_admin", "scheduler", "clinical_supervisor", "auditor"],
   recruiting: ["owner_admin", "scheduler", "auditor"],
   credentialing: ["owner_admin", "scheduler", "clinical_supervisor", "auditor"],
+  availability: ["owner_admin", "scheduler", "clinical_supervisor", "auditor"],
+  assignmentRisks: ["owner_admin", "scheduler"],
   exceptions: ["owner_admin", "scheduler", "clinical_supervisor", "auditor"],
   compliance: ["owner_admin", "auditor"],
   // An auditor can see who has access — that is a standing question in any access review —
   // but the screen only offers the invite and revoke controls to an owner_admin, matching the
   // API, which refuses them to everyone else regardless of what the UI renders.
   users: ["owner_admin", "auditor"],
+  webhooks: ["owner_admin", "auditor"],
   // Every role: MFA is required for three of them and available to all, and a user held on
   // the enrolment screen has to be able to reach it from the nav.
   security: [

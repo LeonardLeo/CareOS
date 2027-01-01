@@ -28,10 +28,9 @@ import {
   ErrorNote,
   FactorList,
   SeverityBadge,
-  Table,
   formatDateTime,
 } from "@/components/ui";
-import { ApiError, api } from "@/lib/api";
+import { ApiError, api, visitWindow } from "@/lib/api";
 import { translatorFor } from "@/lib/i18n";
 import { getLocale } from "@/lib/locale";
 import { getSession } from "@/lib/session";
@@ -39,7 +38,7 @@ import { getSession } from "@/lib/session";
 export const dynamic = "force-dynamic";
 
 function timeOnly(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
 }
 
 export default async function SchedulingPage({
@@ -50,31 +49,40 @@ export default async function SchedulingPage({
   const session = await getSession();
   if (!session) return null;
   const { visit: selectedVisitId, error, assigned } = await searchParams;
-  const t = translatorFor(await getLocale());
+  const locale = await getLocale();
+  const t = translatorFor(locale);
 
   try {
     // Two weeks of gaps for the queue; all visits in the window for the timeline, so the
     // gaps are seen against the schedule they sit in rather than in isolation.
+    const start = new Date();
+    start.setUTCHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setUTCDate(end.getUTCDate() + 6);
+    const startDate = start.toISOString().slice(0, 10);
     const [gaps, allVisits] = await Promise.all([
       api.gaps(session.token, 24 * 14),
-      api.visits(session.token, "?page_size=200"),
+      visitWindow(session.token, startDate, end.toISOString().slice(0, 10), true),
     ]);
+
+    const awaitingConfirmation = allVisits.filter((v) => v.status === "assigned" && v.caregiver_id && new Date(v.scheduled_start).getTime() >= Date.now());
+    const caregiverNames = new Map((await api.caregivers(session.token)).map((c) => [c.id, c.legal_name]));
 
     const selected = selectedVisitId
       ? (gaps.find((v) => v.id === selectedVisitId) ?? null)
       : null;
     const suggestions = selected ? await api.suggestions(session.token, selected.id) : [];
 
-    const timeline: TimelineVisit[] = allVisits.items.map((v) => ({
+    const timeline: TimelineVisit[] = allVisits.filter((v) => !["cancelled", "missed"].includes(v.status)).map((v) => ({
       id: v.id,
       start: v.scheduled_start,
       end: v.scheduled_end,
       assigned: v.caregiver_id !== null,
       label: `${timeOnly(v.scheduled_start)}–${timeOnly(v.scheduled_end)}`,
       detail: [
-        v.caregiver_id ? "Caregiver assigned" : "Unfilled",
-        v.service_type_code ?? "No service code",
-        v.payer_type?.replace(/_/g, " ") ?? "No payer",
+        v.caregiver_id ? (caregiverNames.get(v.caregiver_id) ?? t("scheduleUnknownCaregiver")) : t("unfilled"),
+        v.service_type_code ?? t("noServiceCode"),
+        v.payer_type?.replace(/_/g, " ") ?? t("scheduleNoPayer"),
       ].join(" · "),
     }));
 
@@ -89,7 +97,7 @@ export default async function SchedulingPage({
           </div>
           <div className="row">
             <SeverityBadge severity={gaps.length ? "critical" : "good"}>
-              {gaps.length} unfilled
+              {gaps.length} {t("unfilled")}
             </SeverityBadge>
           </div>
         </header>
@@ -111,10 +119,38 @@ export default async function SchedulingPage({
         )}
 
         <Card
-          title={t("next7Days")}
+          title={`${t("next7Days")} (UTC)`}
           subtitle={t("next7DaysSubtitle")}
         >
-          <ScheduleTimeline visits={timeline} days={7} selectedId={selected?.id} t={t} />
+          <ScheduleTimeline visits={timeline} days={7} startDate={startDate} selectedId={selected?.id} locale={locale} t={t} />
+          <details className="schedule-details">
+            <summary>{t("scheduleVisitDetails")} <span className="muted small">{t("scheduleVisibleVisits", { count: timeline.length })}</span></summary>
+            <ul className="schedule-details__list">
+              {timeline.map((v) => (
+                <li key={v.id} className="schedule-details__item">
+                  <div><strong>{v.start.slice(0, 10)} · {new Date(v.start).toISOString().slice(11, 16)}–{new Date(v.end).toISOString().slice(0, 16).replace("T", " ")} UTC</strong>
+                  <p className="muted small">{v.detail}</p></div>
+                  <SeverityBadge severity={v.assigned ? "neutral" : "critical"}>{t(v.assigned ? "assigned" : "unfilled")}</SeverityBadge>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </Card>
+
+        <Card title={t("pendingConfirmationTitle")} subtitle={t("pendingConfirmationSubtitle")}>
+          {awaitingConfirmation.length === 0 ? <EmptyState title={t("pendingConfirmationEmpty")} /> : (
+            <ul className="confirmation-list" aria-label={t("pendingConfirmationTitle")}>
+              {awaitingConfirmation.map((visit) => (
+                <li key={visit.id} className="confirmation-list__item">
+                  <div className="confirmation-list__details">
+                    <strong>{caregiverNames.get(visit.caregiver_id ?? "") ?? visit.caregiver_id}</strong>
+                    <span className="muted small">{formatDateTime(visit.scheduled_start)}</span>
+                  </div>
+                  <Link className="button button--secondary button--small" href={`/assignment-risks/${visit.id}`}>{t("pendingConfirmationAction")}</Link>
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
 
         <div className="grid-2">
@@ -125,36 +161,24 @@ export default async function SchedulingPage({
                 detail={t("everyVisitAssigned2Weeks")}
               />
             ) : (
-              <Table
-                headers={[t("colWhen"), t("colService"), t("colPayer"), ""]}
-                caption={t("unfilledShifts2WeeksCaption")}
-              >
+              <ul className="gap-list" aria-label={t("unfilledShifts2WeeksCaption")}>
                 {gaps.map((visit) => (
-                  <tr key={visit.id} data-selected={selected?.id === visit.id}>
-                    <td>{formatDateTime(visit.scheduled_start)}</td>
-                    <td>
-                      {visit.service_type_code ?? (
-                        <SeverityBadge severity="warning">{t("noServiceCode")}</SeverityBadge>
-                      )}
-                    </td>
-                    <td className="muted small">
-                      {visit.payer_type?.replace(/_/g, " ") ?? "—"}
-                    </td>
-                    <td>
-                      <Link
-                        className={
-                          selected?.id === visit.id
-                            ? "button button--small"
-                            : "button button--secondary button--small"
-                        }
-                        href={`/scheduling?visit=${visit.id}`}
-                      >
-                        {selected?.id === visit.id ? t("viewing") : t("fill")}
-                      </Link>
-                    </td>
-                  </tr>
+                  <li key={visit.id} className="gap-list__item" data-selected={selected?.id === visit.id}>
+                    <div className="gap-list__info">
+                      <strong>{formatDateTime(visit.scheduled_start)}</strong>
+                      <span className="muted small">{formatDateTime(visit.scheduled_end)}</span>
+                      <div className="row gap-list__meta">
+                        {visit.service_type_code ?? <SeverityBadge severity="warning">{t("noServiceCode")}</SeverityBadge>}
+                        <span className="muted small">{visit.payer_type?.replace(/_/g, " ") ?? t("scheduleNoPayer")}</span>
+                      </div>
+                    </div>
+                    <Link className={selected?.id === visit.id ? "button button--small" : "button button--secondary button--small"}
+                      href={`/scheduling?visit=${visit.id}`}>
+                      {selected?.id === visit.id ? t("viewing") : t("fill")}
+                    </Link>
+                  </li>
                 ))}
-              </Table>
+              </ul>
             )}
           </Card>
 

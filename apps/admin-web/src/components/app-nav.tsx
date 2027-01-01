@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useId, useState } from "react";
 import { usePathname } from "next/navigation";
 
 export type AppNavItem = {
@@ -24,11 +25,18 @@ export type AppNavGroup = {
  * `[aria-current="page"]`; neither attribute was ever set on the links, so the rail
  * looked like a plain list with no location signal.
  */
-export function AppNav({ groups, ariaLabel }: { groups: AppNavGroup[]; ariaLabel: string }) {
+export function AppNav({ groups, ariaLabel, menuLabel }: { groups: AppNavGroup[]; ariaLabel: string; menuLabel?: string }) {
   const pathname = usePathname();
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const activeLabel = groups.flatMap((g) => g.items).find((item) => linkIsActive(pathname, item.href))?.label;
 
   return (
-    <nav className="nav" aria-label={ariaLabel}>
+    <>
+      {menuLabel && <button className="nav-toggle button button--secondary" type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        <span>{menuLabel}</span><span>{activeLabel ?? ariaLabel}</span><span aria-hidden="true">{open ? "−" : "+"}</span>
+      </button>}
+      <nav id={id} className={`nav${menuLabel ? " nav--collapsible" : ""}`} data-open={open} aria-label={ariaLabel}>
       {groups.map((group) => (
         <div
           key={group.label ?? group.items.map((i) => i.href).join("|")}
@@ -42,6 +50,7 @@ export function AppNav({ groups, ariaLabel }: { groups: AppNavGroup[]; ariaLabel
                 key={item.href}
                 className="nav__link"
                 href={item.href}
+                onClick={() => setOpen(false)}
                 aria-current={active ? "page" : undefined}
                 data-active={active ? "true" : undefined}
               >
@@ -54,7 +63,8 @@ export function AppNav({ groups, ariaLabel }: { groups: AppNavGroup[]; ariaLabel
           })}
         </div>
       ))}
-    </nav>
+      </nav>
+    </>
   );
 }
 

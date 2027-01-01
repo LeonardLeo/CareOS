@@ -13,18 +13,18 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "react": "19.0.0",
-    "react-dom": "19.0.0"
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@playwright/test": "1.49.1",
-    "@types/node": "22.10.5",
+    "@playwright/test": "1.66.0",
+    "@types/node": "22.20.8",
     "@types/react": "19.0.7",
     "@types/react-dom": "19.0.3",
-    "@vitejs/plugin-react": "4.3.4",
+    "@vitejs/plugin-react": "6.3.1",
     "fake-indexeddb": "6.0.0",
-    "typescript": "5.7.3",
-    "vite": "6.0.7",
-    "vitest": "2.1.8"
+    "typescript": "5.9.3",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
   }
 }

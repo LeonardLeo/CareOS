@@ -11,9 +11,11 @@ should not have to learn the other.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from time import monotonic
 
 import httpx
 import structlog
@@ -22,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from careos.core import metrics
 from careos.db.session import tenant_session
-from careos.modules.webhooks import service
+from careos.modules.webhooks import alerts, service
 from careos.modules.webhooks.models import (
     DeliveryStatus,
     SubscriptionStatus,
@@ -35,6 +37,8 @@ logger = structlog.get_logger(__name__)
 #: A receiver gets this long to answer. Short on purpose: a webhook is a notification, and a
 #: receiver that needs ten seconds to acknowledge one should be queueing it themselves.
 DELIVERY_TIMEOUT_SECONDS = 10.0
+# Leave headroom below the runner's 120-second agency deadline.
+DRAIN_BUDGET_SECONDS = 90.0
 
 
 @dataclass
@@ -54,7 +58,7 @@ async def _select_due(session: AsyncSession, limit: int) -> list[WebhookDelivery
             WebhookDelivery.status.in_([DeliveryStatus.pending, DeliveryStatus.failing]),
             WebhookDelivery.next_attempt_at <= now,
         )
-        .order_by(WebhookDelivery.created_at)
+        .order_by(WebhookDelivery.next_attempt_at, WebhookDelivery.created_at, WebhookDelivery.id)
         .limit(limit)
         # Same lock the EVV worker takes, for the same reason: two workers draining one agency
         # would otherwise both select the same due rows and send the delivery twice. Receivers
@@ -74,7 +78,13 @@ async def _deliver_one(
     # Re-checked here, not only when the subscription was created. DNS is not a promise: a
     # name that resolved publicly then can resolve to 169.254.169.254 now, and the check that
     # matters is the one immediately before the connection.
-    if service.is_forbidden_target(subscription.url):
+    deadline = monotonic() + DELIVERY_TIMEOUT_SECONDS
+    try:
+        async with asyncio.timeout(DELIVERY_TIMEOUT_SECONDS):
+            forbidden = await asyncio.to_thread(service.is_forbidden_target, subscription.url)
+    except TimeoutError:
+        return False, None, "Target validation timed out"
+    if forbidden:
         return False, None, "URL resolves to a private or loopback address"
 
     body = service.canonical_body(delivery.payload)
@@ -88,17 +98,26 @@ async def _deliver_one(
     }
 
     try:
-        response = await client.post(
-            subscription.url, content=body, headers=headers, timeout=DELIVERY_TIMEOUT_SECONDS
-        )
-    except httpx.HTTPError as exc:
-        return False, None, f"{type(exc).__name__}: {exc}"
+        # A total deadline, not only httpx's per-read inactivity timeout.
+        # Do not buffer an arbitrary receiver-controlled response body.
+        async with asyncio.timeout(max(0, deadline - monotonic())):
+            async with client.stream(
+                "POST",
+                subscription.url,
+                content=body,
+                headers=headers,
+                timeout=DELIVERY_TIMEOUT_SECONDS,
+            ) as response:
+                status = response.status_code
+    except (httpx.HTTPError, TimeoutError) as exc:
+        # Exception strings can contain endpoint URLs and query credentials.
+        return False, None, type(exc).__name__
 
     # Any 2xx counts. Receivers legitimately answer 200, 202, or 204, and insisting on one of
     # them would fail integrations that are working.
-    if 200 <= response.status_code < 300:
-        return True, response.status_code, None
-    return False, response.status_code, f"receiver returned {response.status_code}"
+    if 200 <= status < 300:
+        return True, status, None
+    return False, status, f"receiver returned {status}"
 
 
 async def drain_agency(agency_id: uuid.UUID, *, limit: int = 100) -> DeliveryRun:
@@ -109,27 +128,40 @@ async def drain_agency(agency_id: uuid.UUID, *, limit: int = 100) -> DeliveryRun
     """
     run = DeliveryRun()
 
-    async with tenant_session(agency_id) as session:
-        due = await _select_due(session, limit)
-        if not due:
-            return run
-
-        subscriptions = {
-            s.id: s for s in (await session.execute(select(WebhookSubscription))).scalars().all()
-        }
-
-        async with httpx.AsyncClient(follow_redirects=False) as client:
-            # Redirects are not followed on purpose. A receiver that 302s to somewhere else
-            # turns a validated URL into an unvalidated one, which is the SSRF check undone at
-            # delivery time by the very party it constrains.
-            for delivery in due:
-                subscription = subscriptions.get(delivery.subscription_id)
-                if subscription is None or subscription.status is not SubscriptionStatus.active:
-                    # Paused or disabled between enqueue and now. Not an error and not a
-                    # retry: the agency has said they do not want these.
+    if not 1 <= limit <= 100:
+        raise ValueError("Webhook drain limit must be between 1 and 100")
+    deadline = monotonic() + DRAIN_BUDGET_SECONDS
+    async with httpx.AsyncClient(follow_redirects=False, trust_env=False) as client:
+        for _ in range(limit):
+            if monotonic() + DELIVERY_TIMEOUT_SECONDS > deadline:
+                break
+            # Commit each completed delivery independently. A later timeout or
+            # cancellation must not roll back earlier acknowledged outcomes.
+            async with tenant_session(agency_id) as session:
+                due = await _select_due(session, 1)
+                if not due:
+                    break
+                delivery = due[0]
+                subscription = (
+                    await session.execute(
+                        select(WebhookSubscription)
+                        .where(WebhookSubscription.id == delivery.subscription_id)
+                        .with_for_update(skip_locked=True)
+                    )
+                ).scalar_one_or_none()
+                if subscription is None:
+                    # The FK guarantees existence. A locked subscription means
+                    # another transaction is editing/delivering it; defer the row.
+                    break
+                if (
+                    subscription.status is not SubscriptionStatus.active
+                    or delivery.event.value not in subscription.events
+                ):
                     delivery.status = DeliveryStatus.abandoned
-                    delivery.last_error = "subscription is no longer active"
+                    delivery.next_attempt_at = None
+                    delivery.last_error = "subscription no longer active for this event"
                     run.abandoned += 1
+                    metrics.webhook_deliveries_total.labels(outcome="abandoned").inc()
                     continue
 
                 run.attempted += 1
@@ -145,6 +177,14 @@ async def drain_agency(agency_id: uuid.UUID, *, limit: int = 100) -> DeliveryRun
                     delivery.next_attempt_at = None
                     subscription.consecutive_failures = 0
                     subscription.last_success_at = datetime.now(UTC)
+                    if status_code is not None and 200 <= status_code < 300:
+                        await alerts.resolve_after_delivery(
+                            session,
+                            agency_id=agency_id,
+                            delivery_id=delivery.id,
+                            subscription_id=subscription.id,
+                            status_code=status_code,
+                        )
                     run.delivered += 1
                     metrics.webhook_deliveries_total.labels(outcome="delivered").inc()
                     continue
@@ -155,6 +195,14 @@ async def drain_agency(agency_id: uuid.UUID, *, limit: int = 100) -> DeliveryRun
                     delivery.next_attempt_at = None
                     run.abandoned += 1
                     metrics.webhook_deliveries_total.labels(outcome="abandoned").inc()
+                    await alerts.raise_alert(
+                        session,
+                        agency_id=agency_id,
+                        rule=alerts.DELIVERY_RULE,
+                        entity_id=delivery.id,
+                        subscription_id=subscription.id,
+                        failures=delivery.attempts,
+                    )
                     logger.warning(
                         "webhook.abandoned",
                         delivery_id=str(delivery.id),
@@ -181,6 +229,14 @@ async def drain_agency(agency_id: uuid.UUID, *, limit: int = 100) -> DeliveryRun
                     )
                     run.subscriptions_disabled += 1
                     metrics.webhook_subscriptions_disabled_total.inc()
+                    await alerts.raise_alert(
+                        session,
+                        agency_id=agency_id,
+                        rule=alerts.SUBSCRIPTION_RULE,
+                        entity_id=subscription.id,
+                        subscription_id=subscription.id,
+                        failures=subscription.consecutive_failures,
+                    )
                     logger.error(
                         "webhook.subscription_disabled",
                         subscription_id=str(subscription.id),

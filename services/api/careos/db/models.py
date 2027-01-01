@@ -17,6 +17,7 @@ from careos.modules.documentation import models as documentation_models
 from careos.modules.platform import models as platform_models
 from careos.modules.recruiting import models as recruiting_models
 from careos.modules.reference import models as reference_models
+from careos.modules.scheduling import evidence_models
 from careos.modules.scheduling import models as scheduling_models
 from careos.modules.webhooks import models as webhook_models
 
@@ -108,5 +109,6 @@ __all__ = [
     "recruiting_models",
     "reference_models",
     "scheduling_models",
+    "evidence_models",
     "webhook_models",
 ]

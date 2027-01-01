@@ -16,7 +16,7 @@ import socket
 import uuid
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import ParseResult, urlparse
 
 import structlog
 from sqlalchemy import select
@@ -114,72 +114,77 @@ def assert_payload_carries_no_phi(payload: Any, *, path: str = "") -> None:
 
 
 def _is_private_host(host: str) -> bool:
-    """Whether a hostname resolves only to addresses inside the deployment's own network.
+    """Fail closed unless every resolved address is globally routable unicast.
 
-    The URL comes from a form an agency administrator fills in, which makes an unrestricted
-    webhook a request forwarder: point it at `http://169.254.169.254/` and CareOS fetches cloud
-    instance credentials on their behalf, or at an internal admin service and it becomes a way
-    to reach one from outside. Resolving here narrows the window but does not close it — DNS can
-    answer differently at delivery time — so the worker checks again before it connects.
+    A DNS preflight is not connection pinning. Deployment egress policy must
+    still prevent connections to private networks if DNS changes after this check.
     """
     try:
-        infos = socket.getaddrinfo(host, None)
-    except socket.gaierror:
-        # Unresolvable now is not proof of anything; the delivery-time check is the backstop.
-        return False
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except OSError:
+        return True
+    if not infos:
+        return True
     for info in infos:
         address = info[4][0]
         try:
             parsed = ipaddress.ip_address(address)
         except ValueError:
-            continue
+            return True
         if (
-            parsed.is_private
-            or parsed.is_loopback
-            or parsed.is_link_local
+            not parsed.is_global
+            or parsed.is_multicast
             or parsed.is_reserved
             or parsed.is_unspecified
+            or (
+                isinstance(parsed, ipaddress.IPv6Address)
+                and (parsed.is_site_local or parsed.scope_id is not None)
+            )
         ):
             return True
     return False
 
 
+def _parse_target(url: str) -> ParseResult:
+    # Reject ambiguous authority syntax rather than depending on different URL
+    # parsers making identical choices. Never echo the raw URL in an error.
+    if not url or len(url) > 2048 or any(char.isspace() for char in url):
+        raise ValidationError("Invalid webhook URL")
+    if any(ord(char) < 32 or ord(char) == 127 for char in url) or "\\" in url:
+        raise ValidationError("Invalid webhook URL")
+    try:
+        parsed = urlparse(url)
+        port = parsed.port
+        host = parsed.hostname
+    except ValueError as exc:
+        raise ValidationError("Invalid webhook URL authority") from exc
+    if not host or not host.isascii() or "%" in host or port == 0:
+        raise ValidationError("Invalid webhook URL authority")
+    if parsed.username is not None or parsed.password is not None or parsed.fragment:
+        raise ValidationError("Webhook URL must not contain user credentials or fragments")
+    schemes = {"https"} if get_settings().is_production else {"https", "http"}
+    if parsed.scheme not in schemes:
+        raise ValidationError("Webhook URLs must use https in production")
+    return parsed
+
+
 def validate_subscription_url(url: str) -> str:
-    """Check a subscription URL, or raise a `ValidationError` explaining why not."""
-    parsed = urlparse(url)
-
-    settings = get_settings()
-    allowed_schemes = {"https"} if settings.is_production else {"https", "http"}
-    if parsed.scheme not in allowed_schemes:
+    parsed = _parse_target(url)
+    if get_settings().is_production and _is_private_host(parsed.hostname or ""):
         raise ValidationError(
-            "Webhook URLs must use https. Payloads are signed but not encrypted by the "
-            "signature, and plain http would put event identifiers on the wire in the clear.",
-            details={"url": url, "scheme": parsed.scheme},
-        )
-    if not parsed.hostname:
-        raise ValidationError("Webhook URL has no host.", details={"url": url})
-
-    if settings.is_production and _is_private_host(parsed.hostname):
-        raise ValidationError(
-            "Webhook URL resolves to a private or loopback address. CareOS will not deliver "
-            "to its own network on a customer's behalf.",
-            details={"url": url, "host": parsed.hostname},
+            "Webhook destination is unresolved or resolves to a private or loopback "
+            "or otherwise non-public address"
         )
     return url
 
 
 def is_forbidden_target(url: str) -> bool:
-    """Whether this URL must not be connected to, checked at delivery time.
-
-    Separate from `validate_subscription_url` because the two run at different moments and
-    only one of them can be trusted: subscription time is a courtesy that gives the agency a
-    clear error, delivery time is the check that actually prevents the request. Outside
-    production this returns False, or no local integration could ever be tested.
-    """
-    if not get_settings().is_production:
-        return False
-    host = urlparse(url).hostname
-    return host is not None and _is_private_host(host)
+    """Repeat syntax and address validation on stored destinations before delivery."""
+    try:
+        validate_subscription_url(url)
+    except ValidationError:
+        return True
+    return False
 
 
 def generate_signing_secret() -> str:

@@ -42,7 +42,7 @@ from careos.db.base import Base, PrimaryKeyMixin, TenantMixin, TimestampMixin
 class WebhookEvent(enum.StrEnum):
     """The events a subscription may ask for.
 
-    Exactly the four in `05_API_Specification.md` Section 7 — a closed set, so a typo in a
+    The published integration events form a closed set, so a typo in a
     subscription request is a 422 rather than a subscription that silently never fires.
 
     Two of them have no producer yet: `background_check.completed` needs a screening vendor
@@ -56,6 +56,7 @@ class WebhookEvent(enum.StrEnum):
     evv_transmission_rejected = "evv.transmission_rejected"
     claim_status_changed = "claim.status_changed"
     credential_expiring_soon = "credential.expiring_soon"
+    caregiver_schedule_changed = "caregiver.schedule_changed"
 
 
 class SubscriptionStatus(enum.StrEnum):

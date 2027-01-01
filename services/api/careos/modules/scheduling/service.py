@@ -10,28 +10,39 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
 
 from dateutil.rrule import rrulestr
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from careos.core.ratelimit import get_rate_limiter
 from careos.core.audit import AuditAction, record_audit
 from careos.core.errors import (
     ComplianceGateError,
     ConflictError,
     NotFoundError,
+    PermissionDeniedError,
     ValidationError,
 )
+from careos.core.idempotency import hash_request
+from careos.core.ratelimit import get_rate_limiter
 from careos.core.security import Principal
 from careos.integrations.evv import registry
 from careos.integrations.evv.base import EVVPayload, TransmissionOutcome
+from careos.modules.agency.models import Role
 from careos.modules.compliance_rules import engine as rules_engine
 from careos.modules.compliance_rules.engine import Finding, Severity
-from careos.modules.credentialing.models import Caregiver, Credential, ExclusionCheckStatus
+from careos.modules.credentialing.models import (
+    Caregiver,
+    Credential,
+    EmploymentStatus,
+    ExclusionCheckStatus,
+)
 from careos.modules.reference.models import PayerServiceCodeRef
+from careos.modules.scheduling import schedule_notices
+from careos.modules.scheduling.assignment_epoch import require_current_epoch
+from careos.modules.scheduling.availability import availability_for
 from careos.modules.scheduling.models import (
     CaptureMethod,
     CarePlan,
@@ -42,6 +53,7 @@ from careos.modules.scheduling.models import (
     TransmissionStatus,
     VisitStatus,
 )
+from careos.modules.scheduling.recurrence_time import plan_timezone, resolve_wall_time
 
 #: Payer types whose visits are publicly funded, and therefore subject to the OIG/GSA
 #: exclusion gate in PRD US-1.3.2.
@@ -51,6 +63,9 @@ PUBLICLY_FUNDED_PAYER_TYPES = frozenset({"medicaid_waiver", "medicare_advantage"
 #: generate an unbounded number of rows.
 MAX_GENERATED_VISITS = 500
 
+#: Bound the number of historical occurrences inspected while preserving the plan anchor.
+MAX_SCANNED_OCCURRENCES = 100_000
+
 #: Volume abuse signal from `05_API_Specification.md` Section 9. Clock-in/out are never
 #: refused for this — the exception is how a human learns about it.
 ANOMALOUS_VOLUME_RULE = "evv.anomalous_volume"
@@ -59,6 +74,34 @@ ANOMALOUS_VOLUME_RULE = "evv.anomalous_volume"
 # --------------------------------------------------------------------------------------
 # Compliance gates
 # --------------------------------------------------------------------------------------
+
+
+def required_credential_types(visit: ScheduledVisit) -> set[str]:
+    """Use the visit's task snapshot, not a subsequently edited care plan."""
+    required: set[str] = set()
+    for task in visit.required_tasks or []:
+        if not isinstance(task, dict) or "required_credential" not in task:
+            continue
+        code = task["required_credential"]
+        if not isinstance(code, str) or not code.strip():
+            raise ComplianceGateError("Visit has an invalid mandatory credential requirement")
+        required.add(code.strip().upper())
+    return required
+
+
+def credential_covers_visit(
+    credential: Credential, visit: ScheduledVisit, zone: tzinfo = UTC
+) -> bool:
+    """Conservatively require coverage in both UTC and the explicit plan timezone."""
+    start = visit.scheduled_start.astimezone(UTC)
+    end = visit.scheduled_end.astimezone(UTC) - timedelta(microseconds=1)
+    first = min(start.date(), start.astimezone(zone).date())
+    last = max(end.date(), end.astimezone(zone).date())
+    return (
+        credential.is_valid_on(first)
+        and credential.is_valid_on(last)
+        and (credential.issue_date is None or credential.issue_date <= first)
+    )
 
 
 async def assert_assignable(
@@ -77,11 +120,14 @@ async def assert_assignable(
     someone to a visit three weeks out whose certification lapses next week is exactly the
     error this is meant to catch.
     """
-    if caregiver.employment_status.value in {"terminated", "inactive"}:
+    if caregiver.employment_status not in {EmploymentStatus.active, EmploymentStatus.onboarding}:
         raise ComplianceGateError(
             "Caregiver is not in an active employment status",
             details={"employment_status": caregiver.employment_status.value},
         )
+
+    if availability_for(caregiver, visit) == "unavailable":
+        raise ComplianceGateError("Caregiver is recorded as unavailable during this visit")
 
     payer_type = visit.payer_type
     if payer_type in PUBLICLY_FUNDED_PAYER_TYPES and not caregiver.is_exclusion_cleared:
@@ -95,7 +141,13 @@ async def assert_assignable(
             },
         )
 
-    service_date = visit.scheduled_start.date()
+    plan = await session.get(CarePlan, visit.care_plan_id)
+    if plan is None or plan.agency_id != visit.agency_id:
+        raise NotFoundError("Visit care plan not found")
+    zone = plan_timezone(plan.visit_frequency_rule)
+    utc_date = visit.scheduled_start.astimezone(UTC).date()
+    service_date = visit.scheduled_start.astimezone(zone).date()
+    credential_start_check = max(utc_date, service_date)
     credentials = (
         (await session.execute(select(Credential).where(Credential.caregiver_id == caregiver.id)))
         .scalars()
@@ -107,7 +159,7 @@ async def assert_assignable(
     expired: list[tuple[str, date]] = [
         (c.credential_type, c.expiration_date)
         for c in credentials
-        if c.expiration_date is not None and c.expiration_date < service_date
+        if c.expiration_date is not None and c.expiration_date < credential_start_check
     ]
     if expired:
         raise ComplianceGateError(
@@ -119,6 +171,19 @@ async def assert_assignable(
                     for credential_type, expires in expired
                 ],
             },
+        )
+
+    required = required_credential_types(visit)
+    valid = {
+        credential.credential_type.upper()
+        for credential in credentials
+        if credential_covers_visit(credential, visit, zone)
+    }
+    missing = sorted(required - valid)
+    if missing:
+        raise ComplianceGateError(
+            "Caregiver lacks verified credentials required for this visit",
+            details={"missing_credentials": missing, "service_date": service_date.isoformat()},
         )
 
 
@@ -150,32 +215,276 @@ def _materialize_occurrences(
             details={"expected": "visit_frequency_rule.rrule (an iCalendar RRULE string)"},
         )
 
-    start_hour = int(rule.get("start_hour", 9))
-    start_minute = int(rule.get("start_minute", 0))
-    dtstart = datetime.combine(
-        max(window.start, plan_start),
-        datetime.min.time().replace(hour=start_hour, minute=start_minute),
-        tzinfo=UTC,
-    )
-    window_end = datetime.combine(window.end, datetime.max.time(), tzinfo=UTC)
+    zone = plan_timezone(rule)
+    local = zone.key != "UTC"
+    if local and (
+        not isinstance(rrule_text, str)
+        or "\n" in rrule_text
+        or "\r" in rrule_text
+        or not rrule_text.upper().removeprefix("RRULE:").startswith("FREQ=")
+    ):
+        raise ConflictError("Local recurrence requires one RRULE anchored to the care plan")
+    if window.end < window.start:
+        raise ValidationError("Visit generation window ends before it starts")
+    if window.end < plan_start:
+        return []
 
     try:
-        occurrences = list(
-            rrulestr(rrule_text, dtstart=dtstart).between(dtstart, window_end, inc=True)
+        start_hour = int(rule.get("start_hour", 9))
+        start_minute = int(rule.get("start_minute", 0))
+        clock = datetime.min.time().replace(hour=start_hour, minute=start_minute)
+        # Anchor recurrence to the care plan, not to the requested generation window.
+        # Otherwise COUNT and INTERVAL silently restart whenever the scheduler changes dates.
+        # Local recurrence is expanded in wall-clock time before conversion to UTC.
+        recurrence_zone = None if local else UTC
+        dtstart = datetime.combine(plan_start, clock, tzinfo=recurrence_zone)
+        window_start = datetime.combine(
+            max(window.start, plan_start), datetime.min.time(), recurrence_zone
         )
-    except (ValueError, TypeError) as exc:
+        window_end = datetime.combine(window.end, datetime.max.time(), recurrence_zone)
+        recurrence = rrulestr(rrule_text, dtstart=dtstart)
+        occurrences: list[datetime] = []
+        for index, occurrence in enumerate(recurrence):
+            if occurrence > window_end:
+                break
+            # A historical, high-frequency rule must not monopolise a request.
+            if index >= MAX_SCANNED_OCCURRENCES:
+                raise ConflictError(
+                    "Recurrence expansion exceeded the scan limit",
+                    details={"limit": MAX_SCANNED_OCCURRENCES},
+                )
+            if occurrence >= window_start:
+                occurrences.append(resolve_wall_time(occurrence, zone) if local else occurrence)
+                if len(occurrences) > MAX_GENERATED_VISITS:
+                    raise ConflictError(
+                        "Recurrence rule exceeds the visit limit for a single call",
+                        details={"limit": MAX_GENERATED_VISITS},
+                    )
+    except (ValueError, TypeError, OverflowError) as exc:
         raise ConflictError(
-            f"Care plan recurrence rule is not a valid RRULE: {exc}",
+            f"Care plan recurrence rule is not valid: {exc}",
             details={"rrule": rrule_text},
         ) from exc
 
-    if len(occurrences) > MAX_GENERATED_VISITS:
-        raise ConflictError(
-            f"Recurrence rule would generate {len(occurrences)} visits, above the "
-            f"{MAX_GENERATED_VISITS} limit for a single call",
-            details={"generated": len(occurrences), "limit": MAX_GENERATED_VISITS},
+    return sorted(occurrences)
+
+
+async def _generation_preview(
+    session: AsyncSession,
+    care_plan: CarePlan,
+    client: Client,
+    window: GenerationWindow,
+    duration_minutes: int,
+) -> dict[str, Any]:
+    if window.end < window.start:
+        raise ValidationError("Visit generation window ends before it starts")
+    if not 1 <= duration_minutes <= 1440:
+        raise ValidationError("Visit duration must be between 1 and 1440 minutes")
+    effective = window
+    if care_plan.effective_end is not None:
+        effective = GenerationWindow(window.start, min(window.end, care_plan.effective_end))
+    starts = (
+        _materialize_occurrences(
+            care_plan.visit_frequency_rule, effective, care_plan.effective_start
         )
-    return occurrences
+        if effective.start <= effective.end
+        else []
+    )
+    zone = plan_timezone(care_plan.visit_frequency_rule)
+    duration = timedelta(minutes=duration_minutes)
+    existing: list[ScheduledVisit] = []
+    other_plan_visits: list[ScheduledVisit] = []
+    if starts:
+        existing = list(
+            (
+                await session.execute(
+                    select(ScheduledVisit)
+                    .where(
+                        ScheduledVisit.agency_id == care_plan.agency_id,
+                        ScheduledVisit.care_plan_id == care_plan.id,
+                        ScheduledVisit.scheduled_start < starts[-1] + duration,
+                        ScheduledVisit.scheduled_end > starts[0],
+                    )
+                    .order_by(ScheduledVisit.scheduled_start, ScheduledVisit.id)
+                    .limit(2001)
+                )
+            ).scalars()
+        )
+    if starts:
+        other_plan_visits = list(
+            (
+                await session.execute(
+                    select(ScheduledVisit)
+                    .join(CarePlan, CarePlan.id == ScheduledVisit.care_plan_id)
+                    .where(
+                        ScheduledVisit.agency_id == care_plan.agency_id,
+                        CarePlan.agency_id == care_plan.agency_id,
+                        CarePlan.client_id == client.id,
+                        CarePlan.id != care_plan.id,
+                        ScheduledVisit.status.notin_([VisitStatus.cancelled, VisitStatus.missed]),
+                        ScheduledVisit.scheduled_start < starts[-1] + duration,
+                        ScheduledVisit.scheduled_end > starts[0],
+                    )
+                    .order_by(ScheduledVisit.scheduled_start, ScheduledVisit.id)
+                    .limit(2001)
+                )
+            ).scalars()
+        )
+    if len(existing) > 2000 or len(other_plan_visits) > 2000:
+        raise ConflictError("Generation review exceeds existing-visit limit; use a shorter window")
+    by_start: dict[datetime, list[ScheduledVisit]] = {}
+    for visit in existing:
+        by_start.setdefault(visit.scheduled_start, []).append(visit)
+    missing = [start for start in starts if start not in by_start]
+    planned_conflicts: set[datetime] = set()
+    for left, right in zip(missing, missing[1:], strict=False):
+        if left + duration > right:
+            planned_conflicts.update((left, right))
+    items: list[dict[str, Any]] = []
+    conflicts = 0
+    for start in starts:
+        end = start + duration
+        exact = by_start.get(start, [])
+        overlaps = [
+            str(visit.id)
+            for visit in existing
+            if visit.status != VisitStatus.cancelled
+            and visit.scheduled_start != start
+            and visit.scheduled_start < end
+            and visit.scheduled_end > start
+        ]
+        # Simultaneous care can be legitimate. Hold new overlapping visits for review.
+        if not exact:
+            overlaps.extend(
+                str(visit.id)
+                for visit in other_plan_visits
+                if visit.scheduled_start < end and visit.scheduled_end > start
+            )
+        # Detect collisions among not-yet-created recurrence occurrences too.
+        planned_overlap = start in planned_conflicts
+        if len(exact) > 1:
+            state = "conflict"
+        elif exact:
+            visit = exact[0]
+            if visit.status == VisitStatus.cancelled:
+                state = "cancelled"
+            elif visit.scheduled_end != end:
+                state = "duration_changed"
+            else:
+                state = "existing"
+        elif overlaps or planned_overlap:
+            state = "conflict"
+        else:
+            state = "new"
+        if state == "conflict":
+            conflicts += 1
+        items.append(
+            {
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+                "state": state,
+                "existing_visit_id": str(exact[0].id) if len(exact) == 1 else None,
+                "existing_status": exact[0].status.value if len(exact) == 1 else None,
+                "existing_end": exact[0].scheduled_end.isoformat() if len(exact) == 1 else None,
+                "overlap_visit_ids": overlaps[:20],
+                "overlap_count": len(overlaps),
+                "planned_overlap": planned_overlap,
+            }
+        )
+    code_known = True
+    if care_plan.default_service_type_code is not None:
+        code_known = (
+            await session.execute(
+                select(PayerServiceCodeRef.code).where(
+                    PayerServiceCodeRef.code == care_plan.default_service_type_code,
+                    PayerServiceCodeRef.state_code == client.service_state,
+                    PayerServiceCodeRef.payer_type == client.primary_payer_type,
+                )
+            )
+        ).scalar_one_or_none() is not None
+    blockers = []
+    if not code_known:
+        blockers.append("unknown_service_code")
+    if conflicts:
+        blockers.append("overlapping_occurrences")
+    counts = {
+        state: sum(item["state"] == state for item in items)
+        for state in ("new", "existing", "cancelled", "duration_changed", "conflict")
+    }
+    token = hash_request(
+        {
+            "plan_id": str(care_plan.id),
+            "plan_updated_at": care_plan.updated_at.isoformat(),
+            "client_id": str(client.id),
+            "service_state": client.service_state,
+            "payer_type": client.primary_payer_type,
+            "rule": care_plan.visit_frequency_rule,
+            "effective_start": care_plan.effective_start.isoformat(),
+            "effective_end": (
+                care_plan.effective_end.isoformat() if care_plan.effective_end else None
+            ),
+            "service_type_code": care_plan.default_service_type_code,
+            "tasks": care_plan.authorized_tasks,
+            "window": [window.start.isoformat(), window.end.isoformat()],
+            "duration_minutes": duration_minutes,
+            "existing": [
+                {
+                    "id": str(visit.id),
+                    "start": visit.scheduled_start.isoformat(),
+                    "end": visit.scheduled_end.isoformat(),
+                    "status": visit.status.value,
+                    "updated_at": visit.updated_at.isoformat(),
+                }
+                for visit in [*existing, *other_plan_visits]
+            ],
+            "items": items,
+            "blockers": blockers,
+        }
+    )
+    return {
+        "care_plan_id": str(care_plan.id),
+        "window_start": window.start,
+        "window_end": window.end,
+        "duration_minutes": duration_minutes,
+        "snapshot_token": token,
+        "items": items,
+        "counts": counts,
+        "blockers": blockers,
+        "timezone": zone.key,
+    }
+
+
+async def preview_generation(
+    session: AsyncSession,
+    *,
+    principal: Principal,
+    care_plan: CarePlan,
+    window: GenerationWindow,
+    duration_minutes: int,
+) -> dict[str, Any]:
+    if principal.role not in {
+        Role.owner_admin,
+        Role.scheduler,
+        Role.clinical_supervisor,
+        Role.auditor,
+    }:
+        raise PermissionDeniedError("Visit generation preview is not permitted")
+    if care_plan.agency_id != principal.agency_id:
+        raise NotFoundError("Care plan not found")
+    client = await session.get(Client, care_plan.client_id)
+    if client is None or client.agency_id != principal.agency_id:
+        raise NotFoundError("Care plan client not found")
+    result = await _generation_preview(session, care_plan, client, window, duration_minutes)
+    await record_audit(
+        session,
+        principal=principal,
+        agency_id=principal.agency_id,
+        action=AuditAction.visit_generation_previewed,
+        entity_type="care_plan",
+        entity_id=care_plan.id,
+        after_state={"counts": result["counts"], "blockers": result["blockers"]},
+    )
+    return result
 
 
 async def generate_visits(
@@ -185,13 +494,36 @@ async def generate_visits(
     care_plan: CarePlan,
     window: GenerationWindow,
     duration_minutes: int,
+    preview_token: str | None = None,
 ) -> list[ScheduledVisit]:
     """Materialize `scheduled_visit` rows from a care plan's recurrence rule.
 
     Visits inherit the plan's service code and the client's state and payer type at
     generation time. That denormalization is deliberate — see `ScheduledVisit`'s docstring.
     """
-    client = await session.get(Client, care_plan.client_id)
+    # Serialize generation for this plan through the tenant-scoped transaction.
+    # A second request cannot inspect existing visits until the first has committed.
+    locked_plan = (
+        await session.execute(
+            select(CarePlan)
+            .where(CarePlan.id == care_plan.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if locked_plan is None or locked_plan.agency_id != principal.agency_id:
+        raise NotFoundError("Care plan not found")
+    care_plan = locked_plan
+
+    # Share the client lock with recurring assignment review across care plans.
+    client = (
+        await session.execute(
+            select(Client)
+            .where(Client.id == care_plan.client_id, Client.agency_id == principal.agency_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
     if client is None:
         raise NotFoundError("Care plan references a client that does not exist")
 
@@ -225,29 +557,19 @@ async def generate_visits(
                 },
             )
 
-    occurrences = _materialize_occurrences(
-        care_plan.visit_frequency_rule, window, care_plan.effective_start
-    )
-
-    # A regenerate over an overlapping window must not duplicate visits already created.
-    existing_starts = set(
-        (
-            await session.execute(
-                select(ScheduledVisit.scheduled_start).where(
-                    ScheduledVisit.care_plan_id == care_plan.id
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
+    preview = await _generation_preview(session, care_plan, client, window, duration_minutes)
+    if preview["timezone"] != "UTC" and preview_token is None:
+        raise ConflictError("Local-time visit generation requires a reviewed preview")
+    if preview_token is not None and preview_token != preview["snapshot_token"]:
+        raise ConflictError("Visit generation preview changed; review the current schedule again")
+    if preview["blockers"]:
+        raise ConflictError("Overlapping occurrences block visit generation; review the schedule")
 
     created: list[ScheduledVisit] = []
-    for start in occurrences:
-        if care_plan.effective_end and start.date() > care_plan.effective_end:
+    for item in preview["items"]:
+        if item["state"] != "new":
             continue
-        if start in existing_starts:
-            continue
+        start = datetime.fromisoformat(item["start"])
         visit = ScheduledVisit(
             agency_id=care_plan.agency_id,
             care_plan_id=care_plan.id,
@@ -272,10 +594,89 @@ async def generate_visits(
         entity_id=care_plan.id,
         after_state={
             "generated_count": len(created),
+            "preview_confirmed": preview_token is not None,
+            "preview_counts": preview["counts"],
             "window": [window.start.isoformat(), window.end.isoformat()],
         },
     )
     return created
+
+
+async def _lock_visit(
+    session: AsyncSession, *, visit: ScheduledVisit, principal: Principal
+) -> ScheduledVisit:
+    """Serialize visit state changes and re-check caregiver access after acquiring the lock."""
+    locked = (
+        await session.execute(
+            select(ScheduledVisit)
+            .where(ScheduledVisit.id == visit.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if locked is None or locked.agency_id != principal.agency_id:
+        raise NotFoundError("Visit not found")
+    if principal.role is Role.caregiver and (
+        principal.caregiver_id is None or locked.caregiver_id != principal.caregiver_id
+    ):
+        raise PermissionDeniedError("You can only access visits assigned to you")
+    return locked
+
+
+async def confirm_assignment(
+    session: AsyncSession,
+    *,
+    principal: Principal,
+    visit: ScheduledVisit,
+    expected_updated_at: datetime,
+) -> ScheduledVisit:
+    """Record the assigned caregiver's acknowledgment of the current visit revision."""
+    if principal.role is not Role.caregiver:
+        raise PermissionDeniedError("Only the assigned caregiver can confirm a visit")
+    visit = await _lock_visit(session, visit=visit, principal=principal)
+    if visit.updated_at != expected_updated_at:
+        raise ConflictError("The assignment has changed. Refresh your schedule.")
+    if visit.status is VisitStatus.confirmed:
+        return visit
+    if visit.status is not VisitStatus.assigned or visit.scheduled_end <= datetime.now(UTC):
+        raise ConflictError("This visit cannot be confirmed")
+    visit.status = VisitStatus.confirmed
+    await session.flush()
+    await record_audit(
+        session,
+        principal=principal,
+        agency_id=visit.agency_id,
+        action=AuditAction.visit_confirmed,
+        entity_type="scheduled_visit",
+        entity_id=visit.id,
+        before_state={"status": "assigned"},
+        after_state={"status": "confirmed", "caregiver_id": str(visit.caregiver_id)},
+    )
+    return visit
+
+
+async def find_overlapping_visit(
+    session: AsyncSession, *, caregiver_id: uuid.UUID, visit: ScheduledVisit
+) -> uuid.UUID | None:
+    """Find a conflicting visit using the same rule as assignment and matching."""
+    return (
+        (
+            await session.execute(
+                select(ScheduledVisit.id)
+                .where(
+                    ScheduledVisit.caregiver_id == caregiver_id,
+                    ScheduledVisit.id != visit.id,
+                    ScheduledVisit.status.notin_([VisitStatus.cancelled, VisitStatus.missed]),
+                    ScheduledVisit.scheduled_start < visit.scheduled_end,
+                    ScheduledVisit.scheduled_end > visit.scheduled_start,
+                )
+                .order_by(ScheduledVisit.scheduled_start, ScheduledVisit.id)
+                .limit(1)
+            )
+        )
+        .scalars()
+        .first()
+    )
 
 
 async def assign_caregiver(
@@ -284,48 +685,77 @@ async def assign_caregiver(
     principal: Principal,
     visit: ScheduledVisit,
     caregiver: Caregiver,
+    expected_unassigned: bool = False,
+    expected_caregiver_id: uuid.UUID | None = None,
+    replacement_reason: str | None = None,
 ) -> ScheduledVisit:
     """Assign a caregiver to a visit, after the compliance gates pass."""
-    await assert_assignable(session, caregiver=caregiver, visit=visit)
-
-    if visit.status in {VisitStatus.completed, VisitStatus.cancelled}:
+    # Lock visit first, then caregiver. Concurrent assignments of distinct visits to the
+    # same caregiver must share a lock before checking overlap.
+    visit = await _lock_visit(session, visit=visit, principal=principal)
+    if expected_unassigned and visit.caregiver_id not in {None, caregiver.id}:
+        raise ConflictError("This visit has already been assigned. Refresh the schedule.")
+    if expected_caregiver_id is not None and visit.caregiver_id != expected_caregiver_id:
+        raise ConflictError("The assigned caregiver has changed. Refresh the schedule.")
+    replacing = visit.caregiver_id is not None and visit.caregiver_id != caregiver.id
+    if replacing:
+        if expected_caregiver_id is None or not (replacement_reason or "").strip():
+            raise ConflictError("Replacement requires the current caregiver and a reason")
+        if visit.scheduled_start <= datetime.now(UTC):
+            raise ConflictError("An already-started visit cannot be reassigned here")
+        evv_id = (
+            await session.execute(
+                select(EVVRecord.id).where(EVVRecord.scheduled_visit_id == visit.id)
+            )
+        ).scalar_one_or_none()
+        if evv_id is not None:
+            raise ConflictError("A visit with recorded EVV cannot be reassigned")
+    locked_caregiver = (
+        await session.execute(
+            select(Caregiver)
+            .where(Caregiver.id == caregiver.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if locked_caregiver is None or locked_caregiver.agency_id != principal.agency_id:
+        raise NotFoundError("Caregiver not found")
+    caregiver = locked_caregiver
+    if visit.status not in {VisitStatus.open, VisitStatus.assigned, VisitStatus.confirmed}:
         raise ConflictError(
-            "Cannot assign a caregiver to a visit that is already completed or cancelled",
+            "Cannot assign a caregiver to a visit in this status",
             details={"status": visit.status.value},
         )
+    await assert_assignable(session, caregiver=caregiver, visit=visit)
+
+    # A replay must not downgrade a confirmed visit or write another audit entry.
+    if visit.caregiver_id == caregiver.id and visit.status in {
+        VisitStatus.assigned,
+        VisitStatus.confirmed,
+    }:
+        return visit
 
     # Double-booking check. A caregiver physically cannot be in two homes at once, and a
     # schedule that claims otherwise produces two EVV records the state will reject.
-    overlapping = (
-        (
-            await session.execute(
-                select(ScheduledVisit.id).where(
-                    ScheduledVisit.caregiver_id == caregiver.id,
-                    ScheduledVisit.id != visit.id,
-                    ScheduledVisit.status.notin_([VisitStatus.cancelled, VisitStatus.missed]),
-                    ScheduledVisit.scheduled_start < visit.scheduled_end,
-                    ScheduledVisit.scheduled_end > visit.scheduled_start,
-                )
-            )
-        )
-        .scalars()
-        .first()
-    )
+    overlapping = await find_overlapping_visit(session, caregiver_id=caregiver.id, visit=visit)
     if overlapping is not None:
         raise ConflictError(
             "Caregiver is already assigned to an overlapping visit",
             details={"conflicting_visit_id": str(overlapping)},
         )
 
+    previous_caregiver = visit.caregiver_id
     before = {
         "caregiver_id": str(visit.caregiver_id) if visit.caregiver_id else None,
         "status": visit.status.value,
+        "scheduled_start": visit.scheduled_start.isoformat(),
+        "scheduled_end": visit.scheduled_end.isoformat(),
     }
     visit.caregiver_id = caregiver.id
     visit.status = VisitStatus.assigned
     await session.flush()
 
-    await record_audit(
+    assignment_audit = await record_audit(
         session,
         principal=principal,
         agency_id=visit.agency_id,
@@ -333,8 +763,27 @@ async def assign_caregiver(
         entity_type="scheduled_visit",
         entity_id=visit.id,
         before_state=before,
-        after_state={"caregiver_id": str(caregiver.id), "status": visit.status.value},
+        after_state={
+            "caregiver_id": str(caregiver.id),
+            "status": visit.status.value,
+            **(
+                {"replacement_reason": replacement_reason.strip()}
+                if replacing and replacement_reason
+                else {}
+            ),
+        },
     )
+    if replacing and previous_caregiver is not None:
+        await schedule_notices.issue(
+            session,
+            principal=principal,
+            caregiver_id=previous_caregiver,
+            visit_id=visit.id,
+            start=visit.scheduled_start,
+            end=visit.scheduled_end,
+            kind="assignment_replaced",
+            source_audit_id=assignment_audit.id,
+        )
     return visit
 
 
@@ -353,6 +802,7 @@ async def clock_in(
     lat: float | None = None,
     lng: float | None = None,
     client_local_uuid: str | None = None,
+    assignment_epoch: int | None = None,
 ) -> EVVRecord:
     """Record a clock-in, creating the visit's EVV record.
 
@@ -362,6 +812,12 @@ async def clock_in(
     standing in a client's home must always be able to record that they are there; problems
     with the visit surface as compliance exceptions afterwards, not as a blocked clock-in.
     """
+    visit = await _lock_visit(session, visit=visit, principal=principal)
+    await require_current_epoch(
+        session, visit=visit, principal=principal, captured_epoch=assignment_epoch
+    )
+    if visit.status is VisitStatus.cancelled:
+        raise ConflictError("Cancelled visit; preserve offline evidence for office review")
     if visit.caregiver_id is None:
         raise ConflictError("Cannot clock in to a visit with no assigned caregiver")
 
@@ -418,6 +874,7 @@ async def clock_out(
     lat: float | None = None,
     lng: float | None = None,
     client_local_uuid: str | None = None,
+    assignment_epoch: int | None = None,
 ) -> EVVRecord:
     """Record a clock-out and mark the visit complete.
 
@@ -425,6 +882,10 @@ async def clock_out(
     must not sit between the caregiver and a completed clock-out — see
     :func:`transmit_evv_record`, which the queue worker drives.
     """
+    visit = await _lock_visit(session, visit=visit, principal=principal)
+    await require_current_epoch(
+        session, visit=visit, principal=principal, captured_epoch=assignment_epoch
+    )
     record = (
         await session.execute(select(EVVRecord).where(EVVRecord.scheduled_visit_id == visit.id))
     ).scalar_one_or_none()

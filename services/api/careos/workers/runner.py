@@ -50,6 +50,7 @@ from careos.workers import (
     reconciliation,
     screening,
     webhook_delivery,
+    workforce,
 )
 
 # `careos.db.models` is imported for its side effect, exactly as `careos.main` does it. The
@@ -180,7 +181,7 @@ async def run_tick(jobs: list[Job], *, stop: asyncio.Event | None = None) -> Tic
 
 
 def default_jobs() -> list[Job]:
-    """The six jobs, with the cadence each one's failure mode argues for.
+    """Recurring jobs and their operational cadences.
 
     EVV transmission is the tightest: `06_Compliance_and_Regulatory_Requirements.md` treats
     late transmission as a compliance problem, and the adapter has its own backoff, so polling
@@ -227,6 +228,11 @@ def default_jobs() -> list[Job]:
             name="screening_rescreen",
             interval_seconds=settings.worker_screening_rescreen_interval_seconds,
             run=screening.order_screening_rescreens,
+        ),
+        Job(
+            name="workforce_monitor",
+            interval_seconds=settings.worker_workforce_interval_seconds,
+            run=workforce.monitor_agency,
         ),
         Job(
             name="evv_reconciliation",

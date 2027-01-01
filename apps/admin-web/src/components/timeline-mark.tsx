@@ -26,11 +26,15 @@ export function TimelineMark({
   style,
   label,
   detail,
+  visitId,
+  tooltipAlign = "center",
 }: {
   className: string;
   style: React.CSSProperties;
   label: string;
   detail: string;
+  visitId?: string;
+  tooltipAlign?: "start" | "center" | "end";
 }) {
   const [open, setOpen] = useState(false);
 
@@ -38,17 +42,20 @@ export function TimelineMark({
     <button
       type="button"
       className={className}
+      data-visit-id={visitId}
       style={style}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
       onFocus={() => setOpen(true)}
       onBlur={() => setOpen(false)}
+      onClick={() => setOpen(true)}
+      onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }}
       aria-label={`${label}. ${detail}`}
     >
       {/* Invisible padded hit area — the mark stays thin, the target does not. */}
       <span className="timeline__hit" aria-hidden="true" />
       {open && (
-        <span className="tooltip" role="tooltip">
+        <span className={`tooltip tooltip--${tooltipAlign}`} role="tooltip">
           <span className="tooltip__title">{label}</span>
           <span className="tooltip__detail">{detail}</span>
         </span>

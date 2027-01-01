@@ -108,6 +108,8 @@ class Settings(BaseSettings):
     #: not having happened for at least `DEFAULT_GRACE`, so a tighter schedule would re-derive
     #: the same answer without any of it being newer.
     worker_reconciliation_interval_seconds: float = 86_400.0
+    worker_workforce_interval_seconds: float = Field(default=300.0, ge=60)
+    worker_confirmation_lead_hours: int = Field(default=24, ge=1, le=336)
     #: Port for the worker's own metrics endpoint. 0 disables it.
     worker_metrics_port: int = 9101
     #: Bind address for that endpoint. A collector in another container needs 0.0.0.0; a

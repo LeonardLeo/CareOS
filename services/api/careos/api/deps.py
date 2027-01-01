@@ -136,9 +136,9 @@ async def enforce_platform_session_revocation(principal: PlatformPrincipal) -> N
     try:
         row = (
             await session.execute(
-                select(
-                    PlatformOperator.sessions_revoked_at, PlatformOperator.status
-                ).where(PlatformOperator.id == principal.operator_id)
+                select(PlatformOperator.sessions_revoked_at, PlatformOperator.status).where(
+                    PlatformOperator.id == principal.operator_id
+                )
             )
         ).first()
     finally:

@@ -16,6 +16,7 @@ from careos.modules.audit.compliance_log_models import ReviewOutcome, ReviewType
 from careos.modules.credentialing import service as credentialing
 from careos.modules.credentialing.models import (
     Caregiver,
+    Credential,
     EmploymentStatus,
     ExclusionCheckStatus,
     VerificationStatus,
@@ -294,6 +295,15 @@ async def _visit_for_matching(tenant: TenantFixture) -> ScheduledVisit:
         plan.authorized_tasks = [
             {"code": "bathing", "label": "Assist with bathing", "required_credential": "HHA"}
         ]
+        session.add(
+            Credential(
+                agency_id=tenant.agency_id,
+                caregiver_id=tenant.caregiver_id,
+                credential_type="HHA",
+                verification_status=VerificationStatus.verified,
+                expiration_date=tomorrow + timedelta(days=365),
+            )
+        )
         await session.flush()
         visits = await scheduling.generate_visits(
             session,

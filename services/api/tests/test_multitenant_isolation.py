@@ -53,9 +53,7 @@ async def test_every_tenant_table_has_forced_rls(database: None) -> None:
         assert forced, f"{table} does not have FORCE ROW LEVEL SECURITY"
 
 
-@pytest.mark.parametrize(
-    "role", ["careos_app", "careos_platform", "careos_platform_views"]
-)
+@pytest.mark.parametrize("role", ["careos_app", "careos_platform", "careos_platform_views"])
 async def test_request_path_roles_lack_bypassrls(database: None, role: str) -> None:
     """None of the roles the application connects as may bypass RLS or be a superuser.
 
@@ -182,8 +180,8 @@ WHERE n.nspname = 'public' AND r.rolname = :role
 async def _reachable_relations(role: str) -> set[str]:
     async with tenant_session(None) as session:
         rows = (
-            await session.execute(text(_REACHABLE_RELATIONS_SQL), {"role": role})
-        ).scalars().all()
+            (await session.execute(text(_REACHABLE_RELATIONS_SQL), {"role": role})).scalars().all()
+        )
     return set(rows)
 
 

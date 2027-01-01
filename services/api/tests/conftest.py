@@ -82,15 +82,15 @@ from careos.db.session import (  # noqa: E402
 )
 from careos.main import create_app  # noqa: E402
 from careos.modules.agency.models import Agency, AppUser, Role, UserStatus  # noqa: E402
-from careos.modules.platform.models import (  # noqa: E402
-    PlatformOperator,
-    PlatformOperatorStatus,
-    PlatformRole,
-)
 from careos.modules.credentialing.models import (  # noqa: E402
     Caregiver,
     EmploymentStatus,
     ExclusionCheckStatus,
+)
+from careos.modules.platform.models import (  # noqa: E402
+    PlatformOperator,
+    PlatformOperatorStatus,
+    PlatformRole,
 )
 from careos.modules.reference.models import (  # noqa: E402
     EVVAggregatorRef,

@@ -1,0 +1,81 @@
+name: Dependency remediation candidate
+# Read-only candidate generation; never pushes or deploys.
+# The audited lockfiles are committed. Keep this as an explicitly requested
+# remediation workflow, rather than regenerating candidates on unrelated PR edits.
+# Mandatory npm audits and application builds remain in CI on every PR.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [admin-web, site, caregiver-app]
+    defaults:
+      run:
+        working-directory: apps/${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve compatible security updates
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.app }}" != caregiver-app ]; then
+            npm install --package-lock-only --ignore-scripts --save-exact 'next@16.5.1' 'react@19.3.1' 'react-dom@19.3.1'
+          else
+            npm install --package-lock-only --ignore-scripts --save-exact 'react@19.3.1' 'react-dom@19.3.1'
+            npm install --package-lock-only --ignore-scripts --save-dev --save-exact 'vite@8.4.2' 'vitest@5.1.2' '@vitejs/plugin-react@6.3.1' '@types/node@22' '@playwright/test@1' 'typescript@5'
+          fi
+          # Explicit major targets above; do not permit uncontrolled forced changes.
+          npm audit fix --package-lock-only --ignore-scripts --audit-level=high || echo 'Residual findings will be checked below'
+      - name: Capture candidate and audit
+        run: |
+          mkdir -p candidate
+          cp package.json package-lock.json candidate/
+          git diff -- package.json package-lock.json > candidate/dependencies.patch
+          npm audit --json --audit-level=high > candidate/audit.json
+      - name: Install candidate and check application
+        run: |
+          npm ci
+          if [ "${{ matrix.app }}" != caregiver-app ]; then
+            npm pkg set 'scripts.build=next build --webpack'
+            if [ "${{ matrix.app }}" = admin-web ]; then
+              npm pkg delete scripts.lint
+            fi
+          fi
+          npm run build
+          npm run typecheck
+          case "${{ matrix.app }}" in
+            admin-web)
+              npm run i18n:check
+              npm run check:qr
+              node scripts/check-schedule-layout.mjs
+              node scripts/check-availability-series.mjs
+              ;;
+            caregiver-app) npm test ;;
+            site) test -f out/index.html ;;
+          esac
+      - name: Preserve final tested manifest and configuration diff
+        if: always()
+        run: |
+          mkdir -p candidate
+          cp package.json package-lock.json candidate/
+          git diff -- package.json package-lock.json tsconfig.json next-env.d.ts > candidate/dependencies.patch
+      - name: Emit verified dependency files for review
+        if: success()
+        run: |
+          node -e 'const fs=require("node:fs"); for (const p of ["package.json","package-lock.json","tsconfig.json"]) { const s=fs.readFileSync(p,"utf8"); for (let i=0;i<s.length;i+=3000) console.log("CAREOS_FILE "+p+" "+i+" "+JSON.stringify(s.slice(i,i+3000))); }'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-candidate-${{ matrix.app }}
+          path: apps/${{ matrix.app }}/candidate/
+          if-no-files-found: error

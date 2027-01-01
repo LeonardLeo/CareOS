@@ -46,9 +46,9 @@ function tx<T>(
       new Promise<T>((resolve, reject) => {
         const transaction = db.transaction(store, mode);
         const request = run(transaction.objectStore(store));
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-        transaction.oncomplete = () => db.close();
+        transaction.oncomplete = () => { db.close(); resolve(request.result); };
+        transaction.onabort = () => { db.close(); reject(transaction.error ?? new Error("Storage transaction aborted")); };
+        transaction.onerror = () => reject(transaction.error ?? request.error);
       }),
   );
 }
@@ -73,27 +73,37 @@ export class IndexedDbOutboxStorage implements OutboxStorage {
    * actions cannot hand out a number already used. Ordering only has to hold within a device.
    */
   async nextSequence(): Promise<number> {
-    const stored = await tx<number | undefined>(CACHE_STORE, "readonly", (s) =>
-      s.get("outbox:sequence"),
-    );
-    const next = (stored ?? 0) + 1;
-    await tx(CACHE_STORE, "readwrite", (s) => s.put(next, "outbox:sequence"));
-    return next;
+    const db = await openDb();
+    // Read and increment within one transaction so concurrent tabs cannot allocate
+    // the same sequence. Resolve only after the counter is durably committed.
+    return new Promise<number>((resolve, reject) => {
+      const transaction = db.transaction(CACHE_STORE, "readwrite");
+      const store = transaction.objectStore(CACHE_STORE);
+      const request = store.get("outbox:sequence");
+      let next = 0;
+      request.onsuccess = () => {
+        next = (Number(request.result) || 0) + 1;
+        store.put(next, "outbox:sequence");
+      };
+      transaction.oncomplete = () => { db.close(); resolve(next); };
+      transaction.onabort = () => { db.close(); reject(transaction.error ?? new Error("Sequence allocation aborted")); };
+      transaction.onerror = () => reject(transaction.error ?? new Error("Sequence allocation failed"));
+    });
   }
 }
 
 /** Cached schedule, so the app opens to a usable day with no network at all. */
-export async function cacheSchedule(payload: unknown): Promise<void> {
+export async function cacheSchedule(payload: unknown, owner?: string): Promise<void> {
   await tx(CACHE_STORE, "readwrite", (s) =>
-    s.put({ payload, cachedAt: new Date().toISOString() }, "schedule"),
+    s.put({ payload, owner, cachedAt: new Date().toISOString() }, "schedule"),
   );
 }
 
-export async function readCachedSchedule<T>(): Promise<{ payload: T; cachedAt: string } | null> {
-  const row = await tx<{ payload: T; cachedAt: string } | undefined>(CACHE_STORE, "readonly", (s) =>
+export async function readCachedSchedule<T>(owner?: string): Promise<{ payload: T; cachedAt: string } | null> {
+  const row = await tx<{ payload: T; cachedAt: string; owner?: string } | undefined>(CACHE_STORE, "readonly", (s) =>
     s.get("schedule"),
   );
-  return row ?? null;
+  return row && (owner === undefined || row.owner === owner) ? row : null;
 }
 
 /**
