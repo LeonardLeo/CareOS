@@ -9,6 +9,7 @@ from careos.modules.billing.synthetic_batch import (
     BatchReport,
     _canonical,
     _digest,
+    _is_sha256,
     build_batch_report,
     verify_batch_report_json,
 )
@@ -18,12 +19,6 @@ MAX_REVISIONS = 12
 MAX_HISTORY_ROWS = 20_000
 MAX_HISTORY_BYTES = 32 * 1024 * 1024
 MAX_MANIFEST_BYTES = 64 * 1024
-
-
-def _is_sha256(value: object) -> bool:
-    if type(value) is not str:
-        return False
-    return len(value) == 64 and all(char in "0123456789abcdef" for char in value)
 
 
 def verify_against_source(
