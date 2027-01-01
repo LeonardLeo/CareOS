@@ -39,6 +39,12 @@ def _digest(value: object) -> str:
     return hashlib.sha256(_canonical(value)).hexdigest()
 
 
+def _is_sha256(value: object) -> bool:
+    if type(value) is not str:
+        return False
+    return len(value) == 64 and all(char in "0123456789abcdef" for char in value)
+
+
 @dataclass(frozen=True, slots=True)
 class RowVariant:
     sha256: str
@@ -291,7 +297,10 @@ def verify_batch_report_json(report_json: str, *, expected_sha256: str | None = 
         return False
     try:
         encoded = report_json.encode("ascii")
-        if expected_sha256 is not None and hashlib.sha256(encoded).hexdigest() != expected_sha256:
+        if expected_sha256 is not None and (
+            not _is_sha256(expected_sha256)
+            or hashlib.sha256(encoded).hexdigest() != expected_sha256
+        ):
             return False
         payload = json.loads(report_json)
         if not isinstance(payload, dict) or payload.get("schema_version") != REPORT_VERSION:
