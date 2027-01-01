@@ -16,7 +16,7 @@ from careos.modules.billing.synthetic_evidence import (
     verify_revision_archive_json,
     verify_revision_manifest,
 )
-from careos.modules.billing.synthetic_reconciliation import Allocation, Charge, Deposit
+from careos.modules.billing.synthetic_reconciliation import Allocation, Charge, Deposit, reconcile
 
 
 class SourceEvidenceTests(unittest.TestCase):
@@ -67,6 +67,34 @@ class SourceEvidenceTests(unittest.TestCase):
                 allocations=(*self.rows, replace(unknown, cents=99)),
             )
         )
+
+    def test_string_subclasses_do_not_override_identity_or_digest(self) -> None:
+        class ForgedString(str):
+            def __eq__(self, other: object) -> bool:
+                return True
+
+            def __ne__(self, other: object) -> bool:
+                return False
+
+        forged = ForgedString("0" * 64)
+        self.assertFalse(verify_batch_report_json(self.report.to_json(), expected_sha256=forged))
+        self.assertFalse(self.verify(expected_sha256=forged))
+        with self.assertRaises(ValueError):
+            Charge(ForgedString("SYN-C"), 100)
+
+    def test_nonconstructor_rows_are_rejected_at_arithmetic_boundary(self) -> None:
+        bad_charge = Charge("SYN-C", 100)
+        bad_payment = replace(self.payment)
+        object.__setattr__(bad_charge, "cents", True)
+        object.__setattr__(bad_payment, "kind", "unknown")
+        for charges, rows in (
+            ((bad_charge,), self.rows),
+            (self.charges, (bad_payment,)),
+            ((object.__new__(Charge),), self.rows),
+        ):
+            with self.subTest(charges=len(charges)), self.assertRaises(ValueError):
+                reconcile(charges, self.deposits, rows)
+            self.assertFalse(self.verify(charges=charges, allocations=rows))
 
     def test_bad_anchor_source_and_document_rejected(self) -> None:
         for changes in (
