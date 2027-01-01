@@ -10,6 +10,10 @@ from careos.modules.billing.synthetic_batch import (
     verify_batch_report_json,
 )
 from careos.modules.billing.synthetic_comparison import compare_batch_reports
+from careos.modules.billing.synthetic_evidence import (
+    build_revision_manifest,
+    verify_revision_archive_json,
+)
 from careos.modules.billing.synthetic_reconciliation import Allocation, Charge, Deposit
 
 
@@ -43,6 +47,14 @@ def evidence_json() -> str:
     previous = replace(reports[1], fixture_reference="SYN-REVISION-DEMO")
     current = replace(reports[0], fixture_reference="SYN-REVISION-DEMO")
     comparison = compare_batch_reports(previous, current)
+    revisions = (previous, current)
+    manifest = build_revision_manifest(revisions)
+    if not verify_revision_archive_json(
+        manifest.to_json(),
+        tuple(report.to_json() for report in revisions),
+        expected_sha256=manifest.manifest_sha256,
+    ):
+        raise RuntimeError("Synthetic revision archive failed reconstruction")
     # Reports are separate fixtures, not a single financial ledger. Never sum
     # balances across examples sharing identities.
     return json.dumps(
@@ -56,6 +68,10 @@ def evidence_json() -> str:
                 "previous": json.loads(previous.to_json()),
                 "current": json.loads(current.to_json()),
                 "comparison": json.loads(comparison.to_json()),
+                "archive": {
+                    "manifest": json.loads(manifest.to_json()),
+                    "manifest_sha256": manifest.manifest_sha256,
+                },
             },
             "fixtures": [
                 {"report_sha256": report.report_sha256, "report": json.loads(report.to_json())}
